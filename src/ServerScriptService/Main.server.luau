@@ -4,3 +4,6 @@ local Constants = require(ReplicatedStorage.Shared.Constants)
 require(ReplicatedStorage.Remotes)
 
 print(("[%s] server started with %d zones"):format(Constants.GAME_NAME, #Constants.ZONES))
+
+local MapBuilder = require(script.Parent.Systems.MapBuilder)
+MapBuilder.build()

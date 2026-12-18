@@ -13,6 +13,24 @@ An escape-room survival game: spawn in the centre of a walled city and fight out
 
 Models, maps and terrain are built in Studio and are not stored in `src/`.
 
+## Map greybox
+`MapBuilder` (`src/ServerScriptService/Systems/MapBuilder.luau`, called from `Main.server.luau`) generates `workspace.Map` in code on server start. It does nothing if `workspace.Map` already exists. Every part is anchored. `Map` holds `Ground`, `Roads`, `Blockouts`, `Wall`, `Gate`, `Regions` and a `DowntownSpawn` SpawnLocation. Layout maths lives in `ReplicatedStorage/Shared/ZoneMap.luau`.
+
+Zones are concentric squares, measured as half-size in studs (max of |x|, |z|):
+
+| Zone | Half-size range |
+|---|---|
+| Downtown | 0-300 |
+| Suburbs | 300-700 |
+| Industrial | 700-1100 |
+| Wastes | 1100-1500 |
+| DeadZone | 1500-1800 |
+| Wall | 1800-1830 (Gate: 40-stud opening in the +X wall, centred on z=0) |
+
+Four 24-stud arterial roads run from the centre to the wall (the +X one passes through the Gate), and a ring road lies on each zone boundary. `Map.Regions` holds invisible `<Zone>Region_<n>` parts with a `ZoneName` attribute for spawning and UI. `default.project.json` enables StreamingEnabled (target radius 1024, min radius 256); `Wall`, `Gate` use Persistent streaming.
+
+**[HUMAN]** Open the place in Studio (Rojo connected), press Play, and check the map visually (zones, roads, gate opening, spawn) and its performance (streaming, memory, frame rate with several players). This can't be done on the Linux dev machine.
+
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
 ```

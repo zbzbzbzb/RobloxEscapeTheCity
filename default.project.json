@@ -2,13 +2,31 @@
   "name": "EscapeTheCity",
   "tree": {
     "$className": "DataModel",
-    "ServerScriptService": { "$path": "src/ServerScriptService" },
-    "ReplicatedStorage": { "$path": "src/ReplicatedStorage" },
-    "ServerStorage": { "$path": "src/ServerStorage" },
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "StreamingEnabled": true,
+        "StreamingTargetRadius": 1024,
+        "StreamingMinRadius": 256
+      }
+    },
+    "ServerScriptService": {
+      "$path": "src/ServerScriptService"
+    },
+    "ReplicatedStorage": {
+      "$path": "src/ReplicatedStorage"
+    },
+    "ServerStorage": {
+      "$path": "src/ServerStorage"
+    },
     "StarterPlayer": {
       "$className": "StarterPlayer",
-      "StarterPlayerScripts": { "$path": "src/StarterPlayer/StarterPlayerScripts" },
-      "StarterCharacterScripts": { "$path": "src/StarterPlayer/StarterCharacterScripts" }
+      "StarterPlayerScripts": {
+        "$path": "src/StarterPlayer/StarterPlayerScripts"
+      },
+      "StarterCharacterScripts": {
+        "$path": "src/StarterPlayer/StarterCharacterScripts"
+      }
     }
   }
 }
