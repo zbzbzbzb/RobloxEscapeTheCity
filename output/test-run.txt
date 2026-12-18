@@ -1,0 +1,22 @@
+PASS  config: every weapon passes validate
+PASS  config: includes a melee weapon
+PASS  fire-rate: firing faster than fireRate is rejected
+PASS  ammo: mag empties then fire is refused
+PASS  reload: takes reloadTime, refills from reserve
+PASS  reload: never exceeds reserve
+PASS  reload: firing during a reload is refused
+PASS  melee: swings use no ammo
+PASS  hitvalidator: accepts a valid hit
+PASS  hitvalidator: rejects out-of-range hit
+PASS  hitvalidator: rejects hit outside spread cone
+PASS  hitvalidator: rejects rate-limit violation
+PASS  hitvalidator: rejects self-hit
+PASS  hitvalidator: rejects unknown weapon
+PASS  hitvalidator: rejects dead shooter
+PASS  damage: headshot applies multiplier
+PASS  damage: gun range falloff, none for melee
+PASS  damage: shotgun pellets scale and are capped
+PASS  damage: melee and gun hits both go through Damage.apply
+PASS  source: server has one Damage.apply path and no own damage math
+
+20 passed, 0 failed
