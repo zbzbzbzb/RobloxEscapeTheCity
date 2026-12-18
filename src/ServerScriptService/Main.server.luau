@@ -7,3 +7,6 @@ print(("[%s] server started with %d zones"):format(Constants.GAME_NAME, #Constan
 
 local MapBuilder = require(script.Parent.Systems.MapBuilder)
 MapBuilder.build()
+
+local ZoneService = require(script.Parent.Systems.ZoneService)
+ZoneService.start()

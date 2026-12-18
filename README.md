@@ -31,6 +31,32 @@ Four 24-stud arterial roads run from the centre to the wall (the +X one passes t
 
 **[HUMAN]** Open the place in Studio (Rojo connected), press Play, and check the map visually (zones, roads, gate opening, spawn) and its performance (streaming, memory, frame rate with several players). This can't be done on the Linux dev machine.
 
+## Zone detection
+`ServerScriptService/Systems/ZoneService.luau` tracks each player's zone (Downtown, Suburbs, Industrial, Wastes, DeadZone, Gate) using `ZoneMap.getZoneAt`, polled every `CHECK_INTERVAL` (0.35s). A nil zone (solid wall, dead, no character) never fires; the last known zone is kept.
+
+API:
+- `ZoneService.start()` - begins polling; safe to call twice (called from `Main.server.luau` after `MapBuilder.build()`).
+- `ZoneService.getZoneAt(pos: Vector3): string?`
+- `ZoneService.getPlayerZone(player): string?`
+- `ZoneService.getPlayersInZone(zone): {Player}`
+- `ZoneService.ZoneChanged:Connect(function(player, newZone, oldZone) ... end)` - server signal.
+- `ZoneService._computeTransition(prev, new) -> (changed, zone)` - pure decision function.
+
+On change it sets player attribute `Zone`, fires the signal and calls `Remotes.ZoneChanged:FireClient(player, newZone, oldZone)`.
+
+Events (both carry `newZone: string, oldZone: string?`; the server signal also passes `player` first):
+- Server signal `ZoneService.ZoneChanged` -> `(player, newZone, oldZone)`. Use it in server code.
+- Client remote `Remotes.ZoneChanged` (RemoteEvent) -> client receives `(newZone, oldZone)` via `OnClientEvent`.
+- Attribute `Zone` on the Player, readable on both sides (`GetAttributeChangedSignal("Zone")`).
+
+Consumers:
+- Monster spawner (server): call `getPlayersInZone(zone)` each spawn tick, and/or `ZoneService.ZoneChanged:Connect` to start/stop spawning when players enter or leave a zone.
+- Difficulty scaling (server): subscribe to the server signal and rescale per player from `newZone`.
+- UI "Entering the Wastes" (client): `Remotes.ZoneChanged.OnClientEvent:Connect(function(newZone, oldZone) if newZone == "Wastes" then ... end end)`.
+- Music (client): use the same remote, or `GetAttributeChangedSignal("Zone")`, to crossfade tracks.
+
+**[HUMAN] Studio play-test:** run `rojo serve`, connect, press Play, walk from Downtown outwards (e.g. along the +X road) and check the player's `Zone` attribute in the Explorer changes at each ring boundary and the Output shows no errors. Not verified on this machine.
+
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
 ```
