@@ -1,0 +1,3468 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..29a5c24
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,8 @@
++*.rbxl
++*.rbxlx
++*.rbxm
++*.rbxmx
++*.lock
++sourcemap.json
++Packages/
++ServerPackages/
+diff --git a/NAMING.md b/NAMING.md
+new file mode 100644
+index 0000000..488b72b
+--- /dev/null
++++ b/NAMING.md
+@@ -0,0 +1,35 @@
++# Naming conventions
++
++## Casing
++- **PascalCase**: services, folders, ModuleScripts, Scripts, instances, types (`ZoneService`, `MonsterTemplates`).
++- **camelCase**: local variables, functions, parameters, table fields (`local currentZone`, `function spawnMonster()`).
++- **UPPER_SNAKE_CASE**: constants (`MAX_MONSTERS_PER_ZONE`). Constants shared by server and client live in `Shared/Constants.luau`.
++
++## File suffixes
++| Suffix | Becomes | Where |
++|---|---|---|
++| `.server.luau` | Script (server) | ServerScriptService |
++| `.client.luau` | LocalScript | StarterPlayerScripts / StarterCharacterScripts |
++| `.luau` | ModuleScript | anywhere |
++
++A folder containing `init.luau` (or `init.server.luau`) becomes that script. Use `init.meta.json` with `{"className":"Folder"}` for plain folders that must be kept.
++
++## Remotes
++- Named **VerbNoun** in PascalCase: `RequestFireWeapon`, `ZoneChanged`, `DamageDealt`.
++- Client-to-server requests start with `Request`; server-to-client notifications use a past-tense or event noun (`ZoneChanged`).
++- Use RemoteEvent by default; RemoteFunction only when a reply is essential, with the suffix `Func` (`GetInventoryFunc`).
++- All remotes are created in `ReplicatedStorage/Remotes/init.luau`. The server validates every argument.
++
++## Configs
++- Modules in `ReplicatedStorage/Configs/<Weapons|Monsters|Zones>/`, named `<Thing>Config`: `PistolConfig`, `RunnerConfig`, `DowntownConfig`.
++- A config returns a plain table of data with no behaviour.
++
++## Templates (ServerStorage)
++- Monsters in `MonsterTemplates`: `<Zone>_<Monster>`, e.g. `Downtown_Shambler`, `DeadZone_Elite`. Zone names match `Constants.ZONES`.
++- Loot in `LootTemplates`: `<Tier>_<Item>`, e.g. `Common_Pistol`, `Legendary_Rifle`, `Super_PlasmaCannon`.
++- Tiers: Common, Uncommon, Rare, Epic, Legendary, Super.
++
++## Git
++- Branches: `<type>/<short-kebab-description>` (`feat/zone-spawner`, `fix/remote-validation`).
++- Commits: imperative mood, subject under 72 chars, optional prefix (`feat:`, `fix:`, `docs:`, `chore:`).
++- Do not commit `.rbxl`/`.rbxlx` build output.
+diff --git a/README.md b/README.md
+index f140bb6..157d911 100644
+--- a/README.md
++++ b/README.md
+@@ -1 +1,180 @@
+-# RobloxEscapeTheCity
+\ No newline at end of file
++# Escape the City (Roblox)
++
++An escape-room survival game: spawn in the centre of a walled city and fight outwards through six zones (Downtown, Suburbs, Industrial, Wastes, Dead Zone, Gate). Code lives in Git and is synced into Studio with [Rojo](https://rojo.space). See [NAMING.md](NAMING.md) for conventions.
++
++## Layout
++| Path | Roblox service | Contents |
++|---|---|---|
++| `src/ServerScriptService` | ServerScriptService | Server game logic: `Main.server.luau`, `Systems/` |
++| `src/ReplicatedStorage` | ReplicatedStorage | `Shared/` modules (Constants), `Configs/{Weapons,Monsters,Zones}`, `Remotes/` |
++| `src/StarterPlayer/StarterPlayerScripts` | StarterPlayer.StarterPlayerScripts | Client code: `Client.client.luau`, `UI/`, `Input/` |
++| `src/StarterPlayer/StarterCharacterScripts` | StarterPlayer.StarterCharacterScripts | Per-character scripts |
++| `src/ServerStorage` | ServerStorage | `MonsterTemplates/`, `LootTemplates/` (server-only) |
++
++Models, maps and terrain are built in Studio and are not stored in `src/`.
++
++## Map greybox
++`MapBuilder` (`src/ServerScriptService/Systems/MapBuilder.luau`, called from `Main.server.luau`) generates `workspace.Map` in code on server start. It does nothing if `workspace.Map` already exists. Every part is anchored. `Map` holds `Ground`, `Roads`, `Blockouts`, `Wall`, `Gate`, `Regions` and a `DowntownSpawn` SpawnLocation. Layout maths lives in `ReplicatedStorage/Shared/ZoneMap.luau`.
++
++Zones are concentric squares, measured as half-size in studs (max of |x|, |z|):
++
++| Zone | Half-size range |
++|---|---|
++| Downtown | 0-300 |
++| Suburbs | 300-700 |
++| Industrial | 700-1100 |
++| Wastes | 1100-1500 |
++| DeadZone | 1500-1800 |
++| Wall | 1800-1830 (Gate: 40-stud opening in the +X wall, centred on z=0) |
++
++Four 24-stud arterial roads run from the centre to the wall (the +X one passes through the Gate), and a ring road lies on each zone boundary. `Map.Regions` holds invisible `<Zone>Region_<n>` parts with a `ZoneName` attribute for spawning and UI. `default.project.json` enables StreamingEnabled (target radius 1024, min radius 256); `Wall`, `Gate` use Persistent streaming.
++
++**[HUMAN]** Open the place in Studio (Rojo connected), press Play, and check the map visually (zones, roads, gate opening, spawn) and its performance (streaming, memory, frame rate with several players). This can't be done on the Linux dev machine.
++
++## Zone detection
++`ServerScriptService/Systems/ZoneService.luau` tracks each player's zone (Downtown, Suburbs, Industrial, Wastes, DeadZone, Gate) using `ZoneMap.getZoneAt`, polled every `CHECK_INTERVAL` (0.35s). A nil zone (solid wall, dead, no character) never fires; the last known zone is kept.
++
++API:
++- `ZoneService.start()` - begins polling; safe to call twice (called from `Main.server.luau` after `MapBuilder.build()`).
++- `ZoneService.getZoneAt(pos: Vector3): string?`
++- `ZoneService.getPlayerZone(player): string?`
++- `ZoneService.getPlayersInZone(zone): {Player}`
++- `ZoneService.ZoneChanged:Connect(function(player, newZone, oldZone) ... end)` - server signal.
++- `ZoneService._computeTransition(prev, new) -> (changed, zone)` - pure decision function.
++
++On change it sets player attribute `Zone`, fires the signal and calls `Remotes.ZoneChanged:FireClient(player, newZone, oldZone)`.
++
++Events (both carry `newZone: string, oldZone: string?`; the server signal also passes `player` first):
++- Server signal `ZoneService.ZoneChanged` -> `(player, newZone, oldZone)`. Use it in server code.
++- Client remote `Remotes.ZoneChanged` (RemoteEvent) -> client receives `(newZone, oldZone)` via `OnClientEvent`.
++- Attribute `Zone` on the Player, readable on both sides (`GetAttributeChangedSignal("Zone")`).
++
++Consumers:
++- Monster spawner (server): call `getPlayersInZone(zone)` each spawn tick, and/or `ZoneService.ZoneChanged:Connect` to start/stop spawning when players enter or leave a zone.
++- Difficulty scaling (server): subscribe to the server signal and rescale per player from `newZone`.
++- UI "Entering the Wastes" (client): `Remotes.ZoneChanged.OnClientEvent:Connect(function(newZone, oldZone) if newZone == "Wastes" then ... end end)`.
++- Music (client): use the same remote, or `GetAttributeChangedSignal("Zone")`, to crossfade tracks.
++
++**[HUMAN] Studio play-test:** run `rojo serve`, connect, press Play, walk from Downtown outwards (e.g. along the +X road) and check the player's `Zone` attribute in the Explorer changes at each ring boundary and the Output shows no errors. Not verified on this machine.
++
++## Day/night cycle
++Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s = 840s.
++
++- **Config** (`Shared/DayNightConfig.luau`): `DAY_SECONDS`, `NIGHT_SECONDS`, `DUSK_SECONDS`, `DAWN_SECONDS`, `CLOCK` ranges, `DAY_LIGHTING`/`NIGHT_LIGHTING` (Ambient, OutdoorAmbient, Brightness, fog), `DAY_DENSITY`/`NIGHT_DENSITY`, `DANGER_ZONES_AT_NIGHT`.
++- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
++- **Service** (`Systems/DayNightService.luau`, started from `Main.server.luau`): `start()` (idempotent), `getPhase()`, `isNight()`, `isDangerFor(zone)`, signal `PhaseChanged:Connect(function(new, old) end)`. Only the server writes `Lighting.ClockTime`; clients never do.
++- **Events:** `Remotes.PhaseChanged` (FireAllClients with `'day'|'dusk'|'night'|'dawn'`) and the server signal above.
++- **Attributes on Workspace:** `DayPhase` (string) and `NightStartsAt` (server time, compare with `workspace:GetServerTimeNow()`).
++- **Danger:** `isNightDanger` is true for Downtown, Suburbs and Industrial at night only.
++- **Street lights:** `MapBuilder` places lamps tagged `StreetLight` with a disabled `PointLight`. The service enables them at dusk/night and disables them at dawn/day, including lamps added later.
++- **HUD:** `UI/DayNightHud.client.luau` shows the countdown and a phase banner.
++- **Tests:** `tests/DayNightMath.spec.luau` (needs Lune or Luau; output in `output/test-run.txt`).
++
++**[HUMAN] Studio play-test:** run `rojo serve`, press Play and wait through a full cycle (or lower `DAY_SECONDS`/`NIGHT_SECONDS`). Check that the sky, ambient and fog darken at dusk, street lights switch on and off at the right phases, the HUD countdown matches, and the banner appears. Lighting, fog and lights cannot be checked on this machine.
++
++## Health, armour, death and respawn
++- **Config** (`Shared/HealthConfig.luau`): `MAX_HEALTH` 100, `MAX_ARMOUR` 100, `HEALING_ITEMS` (Bandage heal 25 / 2s, Medkit heal 75 / 5s), `HEAL_COOLDOWN`, `RESPAWN_DELAY`, `LOOT_ON_DEATH = "keep"`, and `DOWNED` (`ENABLED`, `BLEEDOUT_SECONDS`, `REVIVE_SECONDS`, `REVIVE_RANGE`, ...).
++- **Pure maths** (`Shared/HealthMath.luau`): `applyDamage(health, armour, dmg) -> (health, armour, absorbed)` (armour first, floor 0, negative/NaN damage ignored), `heal`, `addArmour` (clamped), `shouldGoDowned`, `pickRespawnPoint` (falls back to `DowntownSpawn`).
++- **Service** (`Systems/HealthService.luau`, `HealthService.start()` from `Main.server.luau`, idempotent). Any drop in `Humanoid.Health` is re-run through armour. Server API: `damage(player, amount)`, `addArmour(player, amount)`, `revive(target, rescuer?)`.
++- **HUD:** `UI/HealthHud.client.luau` (bars, heal progress, downed text; keys 4 = Bandage, 5 = Medkit; Downed banner with bleed-out countdown).
++- **Checkpoints:** `MapBuilder` makes one `Checkpoint_<Zone>` safehouse marker per zone (Downtown to DeadZone) in `Map.Checkpoints`, tagged `Checkpoint`. Touching one while alive sets the player attribute `LastCheckpoint`. On respawn the character is moved to that marker, or to `DowntownSpawn` if there is none (or it is missing).
++
++**Loot is kept on death (`LOOT_ON_DEATH = "keep"`).** Why: there is no inventory system yet, so dropping has nothing to drop; the map is huge and the core loop is pushing outwards, so losing a legendary gun to a far-away corpse would punish players harshly; and a respawn at the last safehouse already costs time and distance. Armour is worn gear and resets to 0 on respawn. Revisit when inventory exists (`"drop"` is not implemented). Healing items are not consumed yet for the same reason: the server validates and applies them, but there is no stock to decrement.
++
++Healing: `UseHealingItem` is accepted only if the name is whitelisted in `HEALING_ITEMS`, the player is alive and not downed, no heal is in progress (busy), the cooldown has passed and health is below max. Any damage (even fully absorbed by armour) cancels a heal in progress.
++
++Downed (co-op, `DOWNED.ENABLED`): a lethal hit while another living, non-downed player exists leaves the player at 1 HP, WalkSpeed 0, with attribute `Downed = true`. A teammate holds the `RevivePrompt` (ProximityPrompt on the root part, `REVIVE_SECONDS`, `REVIVE_RANGE`) to revive them at `REVIVE_HEALTH`. After `BLEEDOUT_SECONDS` they die. A hit while already downed kills. Solo players die normally.
++
++Remotes (`ReplicatedStorage/Remotes`, all in `NAMES`):
++| Remote | Direction | Args |
++|---|---|---|
++| `UseHealingItem` | client -> server | `itemName: string` (validated against the whitelist) |
++| `HealingStarted` | server -> client | `itemName, useTime` |
++| `HealingFinished` | server -> client | `itemName` |
++| `HealingCancelled` | server -> client | `reason: "damaged"\|"downed"\|"died"` |
++| `HealthChanged` | server -> client | `health, armour` |
++| `PlayerDowned` | server -> all clients | `userId, downed: bool` |
++| `ReviveRequest` | client -> server | `target: Player`; server runs the `REVIVE_SECONDS` timer and re-checks range/state |
++
++Server API: `HealthService.damage(player, amount, source?)`, `useHealingItem(player, itemName)`, `addArmour(player, amount)`, `revive(target, rescuer?)`. Requests are rate-limited to one per `REQUEST_MIN_INTERVAL`. Checkpoint parts carry a `CheckpointName` attribute.
++
++Attributes on Player: `Armour` (number), `Downed` (bool), `Healing` (item name or nil), `LastCheckpoint` (checkpoint part name or nil).
++
++**Tests:** `tests/HealthMath.spec.luau` (see `output/test-run.txt` for whether it ran).
++
++**[HUMAN] Studio play-test checklist** (not verifiable on this machine):
++- [ ] Press Play: first spawn is at DowntownSpawn; HUD shows HP 100 and Armour 0.
++- [ ] Walk onto `Checkpoint_Suburbs`; `LastCheckpoint` appears on the player in Explorer; reset the character (or die) and confirm you respawn on that marker after `RESPAWN_DELAY`.
++- [ ] Press 4 and 5: heal bar text counts down, health rises by 25 / 75 and clamps at 100; re-pressing mid-heal or during cooldown does nothing.
++- [ ] Take damage during a heal: it is cancelled and no health is restored.
++- [ ] Set Armour to 50 in Explorer, take a 30 hit: armour 20, health unchanged; take 40: armour 0, health -10 more.
++- [ ] Two-player test: lethal hit downs one player (red Downed banner counts down); the other holds the prompt and revives; letting `BLEEDOUT_SECONDS` pass kills them.
++- [ ] Solo: a lethal hit kills and respawns normally. No errors in Output.
++
++## Weapons
++Config-driven, server-authoritative guns and melee.
++- **Configs** (`Configs/Weapons/<Name>Config.luau`): `PistolConfig`, `RifleConfig`, `ShotgunConfig`, `BatConfig` (melee). Fields: `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread, pellets, headshotMultiplier, sounds`. `tier` must be in NAMING.md's list; `ammoType` follows the class (`Shared/AmmoTypes.luau`: Pistol -> PistolAmmo, Rifle -> RifleAmmo, Shotgun -> Shells, Melee -> None). `WeaponConfigs` loads and validates every config via `WeaponConfigCheck`; invalid ones are skipped with a warning.
++- **Pure modules** (`Shared/`): `WeaponDamage` (the only damage arithmetic: falloff, headshot, pellets), `WeaponState` (ammo, cooldown, reload lock), `HitValidator` (rate, range, cone, self-hit, NaN checks).
++- **Service** (`Systems/WeaponService.luau`, `WeaponService.start()` from `Main.server.luau`): the client sends `RequestFireWeapon(weaponId, origin, aimPoint, targetModel)` / `RequestReloadWeapon(weaponId)`. The server checks the player holds a Tool with attribute `WeaponId`, runs `WeaponState` (ammo, cooldown, reload lock), `HitValidator`, then its own `workspace:Raycast` from the client origin if within 5 studs of the Head (else the Head) toward `aimPoint` (shotgun pellets get server-chosen spread, single shots follow the client aim bounded by the cone check; melee adds an OverlapParams-based a `GetPartBoundsInRadius` overlap), then `WeaponDamage.compute`, then `HealthService.damage` (players) or `Humanoid:TakeDamage` (NPCs). Guns and melee share this path.
++- **Client** (`StarterPlayerScripts/Input/WeaponController.client.luau`): click to fire, R to reload, muzzle flash (PointLight/ParticleEmitter on an Attachment named `Muzzle`), sounds, hit marker and ammo HUD. Server replies via `AmmoChanged`, `DamageDealt` (hit markers) and `WeaponFired` (other players' flash/sound).
++- **Limits:** ammo and reserve are per player per weapon and reset on respawn; there is no ammo pickup/inventory yet. The cone check uses a 3-stud body radius so close limb hits pass. Sound ids are placeholders (`rbxassetid://0`).
++- **Tests:** `tests/Weapons.spec.luau` (see `output/test-run.txt` for how it was run).
++
++### Adding a weapon
++1. Add `src/ReplicatedStorage/Configs/Weapons/<Name>Config.luau` returning `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread` (plus optional `pellets, automatic, headshotMultiplier, sounds`). `WeaponConfigs` picks it up on its own; a bad config is skipped with a warning.
++2. In Studio make a Tool with the attribute `WeaponId = "<id>"`, a `Handle`, and an Attachment named `Muzzle` (optionally with a ParticleEmitter).
++
++### Remotes (`ReplicatedStorage.Remotes`)
++| Remote | Direction | Payload |
++|---|---|---|
++| `RequestFireWeapon` | client -> server | weaponId, origin, aimPoint, targetModel |
++| `RequestReloadWeapon` | client -> server | weaponId |
++| `AmmoChanged` | server -> shooter | weaponId, mag, reserve |
++| `WeaponFired` | server -> other clients | shooter, weaponId, muzzle position (flash and sound) |
++| `DamageDealt` | server -> shooter | weaponId, amount, headshot, killed (hit marker) |
++
++### Anti-exploit checks
++- Argument types are checked (string weaponId, finite vectors, Model target). The player must be alive, not downed, and hold a Tool whose `WeaponId` attribute matches.
++- Ammo, fire-rate cooldown (small jitter tolerance) and the reload lock are owned by the server (`WeaponState`); the client never reports ammo.
++- `HitValidator`: rate, range, cone (3-stud body radius), self-hit and origin-distance checks.
++- A client ray origin is used only within 5 studs of the Head, otherwise the Head is used. The server picks spread and runs its own `workspace:Raycast` (melee also uses an overlap check), so a claimed hit through a wall does nothing.
++- Damage is computed once, in `WeaponDamage`, then applied through `HealthService.damage` (players, armour) or `Humanoid:TakeDamage` (monsters).
++
++**[HUMAN] Studio play-test checklist** (not verifiable on this machine):
++- [ ] Rojo sync: `rojo serve` and connect; the Weapons modules and `WeaponController` appear with no sync errors.
++- [ ] Make Tools named like the config ids with attribute `WeaponId` (e.g. `Pistol`), a `Handle` and an Attachment `Muzzle` (optionally a ParticleEmitter); put them in StarterPack or ServerStorage.
++- [ ] Replace the `rbxassetid://0` sounds in the configs with real ids.
++- [ ] Hold mouse 1 with the Rifle (`automatic = true`) keeps firing; Pistol, Shotgun and Bat fire once per click. R reloads; ammo counter bottom-right; hit marker on damage; a second client sees muzzle flash and hears the shot.
++- [ ] Press Play: the `RequestFireWeapon`, `RequestReloadWeapon`, `WeaponFired`, `AmmoChanged` remotes exist under `ReplicatedStorage.Remotes`; Output shows no errors and no "rejected" warnings.
++- [ ] Shoot a dummy NPC (a Model with Humanoid) with each gun: health drops by the expected amount; headshots hit harder; hit marker and flash show.
++- [ ] Shoot another player: armour absorbs first (HealthService), then health; a downed player cannot fire.
++- [ ] Shoot a monster: `Humanoid:TakeDamage` applies and the kill shows on the hit marker.
++- [ ] Try first person and third person (and shoulder/near-cover shots): server-confirmed hits match what you see. Shots through walls do nothing.
++- [ ] VFX and sounds: muzzle flash, fire, reload and hit sounds play for you, and flash and fire sound play for a second client.
++- [ ] Empty a magazine: firing stops, R reloads after `reloadTime`, firing during the reload does nothing; ammo HUD matches.
++- [ ] Bat swing damages a target within 7 studs, not further.
++- [ ] Remote spam: fire `RequestFireWeapon` in a loop faster than `fireRate`; only the rate-allowed shots deal damage and there are no errors.
++- [ ] Exploit tries (e.g. a command-bar `FireServer` loop, far or self targets, fake weaponId): no damage, no errors.
++
++## Tooling
++`aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
++```
++stylua src
++selene src
++```
++
++## Rojo workflow
++1. `aftman install`
++2. `rojo serve` in the repo root.
++3. In Studio, open the Rojo plugin and click **Connect**.
++4. Edit files in `src/`. Changes sync live.
++5. To build a place file: `rojo build default.project.json -o EscapeTheCity.rbxl`
++
++## Manual steps (HUMAN)
++These need the Roblox Studio GUI and a Roblox account. They cannot be done on the Linux dev machine or by automation.
++1. Install Roblox Studio (Windows/macOS) and sign in.
++2. Create a new Baseplate place, or open `EscapeTheCity.rbxl` from `rojo build`.
++3. Install the Rojo plugin (Rojo 7.4.x, matching `aftman.toml`).
++4. Run `rojo serve`, then click Connect in the plugin.
++5. Save the place, then **File > Publish to Roblox** to create or update the experience.
++6. Set up place settings (Studio API access for DataStores, max players) as needed.
+diff --git a/aftman.toml b/aftman.toml
+new file mode 100644
+index 0000000..4bf7d92
+--- /dev/null
++++ b/aftman.toml
+@@ -0,0 +1,4 @@
++[tools]
++rojo = "rojo-rbx/rojo@7.4.4"
++stylua = "JohnnyMorganz/StyLua@0.20.0"
++selene = "Kampfkarren/selene@0.27.1"
+diff --git a/default.project.json b/default.project.json
+new file mode 100644
+index 0000000..cc347d7
+--- /dev/null
++++ b/default.project.json
+@@ -0,0 +1,32 @@
++{
++  "name": "EscapeTheCity",
++  "tree": {
++    "$className": "DataModel",
++    "Workspace": {
++      "$className": "Workspace",
++      "$properties": {
++        "StreamingEnabled": true,
++        "StreamingTargetRadius": 1024,
++        "StreamingMinRadius": 256
++      }
++    },
++    "ServerScriptService": {
++      "$path": "src/ServerScriptService"
++    },
++    "ReplicatedStorage": {
++      "$path": "src/ReplicatedStorage"
++    },
++    "ServerStorage": {
++      "$path": "src/ServerStorage"
++    },
++    "StarterPlayer": {
++      "$className": "StarterPlayer",
++      "StarterPlayerScripts": {
++        "$path": "src/StarterPlayer/StarterPlayerScripts"
++      },
++      "StarterCharacterScripts": {
++        "$path": "src/StarterPlayer/StarterCharacterScripts"
++      }
++    }
++  }
++}
+diff --git a/selene.toml b/selene.toml
+new file mode 100644
+index 0000000..c4ddb46
+--- /dev/null
++++ b/selene.toml
+@@ -0,0 +1 @@
++std = "roblox"
+diff --git a/src/ReplicatedStorage/Configs/Monsters/.gitkeep b/src/ReplicatedStorage/Configs/Monsters/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ReplicatedStorage/Configs/Weapons/BatConfig.luau b/src/ReplicatedStorage/Configs/Weapons/BatConfig.luau
+new file mode 100644
+index 0000000..3ca2535
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Weapons/BatConfig.luau
+@@ -0,0 +1,18 @@
++--!strict
++return {
++	id = "Bat",
++	name = "Baseball Bat",
++	class = "Melee",
++	tier = "Common",
++	ammoType = "None",
++	damage = 30,
++	fireRate = 1.5, -- shots (or swings) per second
++	range = 7, -- studs
++	magSize = 0,
++	reloadTime = 0, -- seconds
++	spread = 20, -- degrees, half-angle cone
++	pellets = 1,
++	automatic = false, -- one shot per click
++	headshotMultiplier = 1.25,
++	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
++}
+diff --git a/src/ReplicatedStorage/Configs/Weapons/PistolConfig.luau b/src/ReplicatedStorage/Configs/Weapons/PistolConfig.luau
+new file mode 100644
+index 0000000..43b9b84
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Weapons/PistolConfig.luau
+@@ -0,0 +1,18 @@
++--!strict
++return {
++	id = "Pistol",
++	name = "Pistol",
++	class = "Pistol",
++	tier = "Common",
++	ammoType = "PistolAmmo",
++	damage = 18,
++	fireRate = 4, -- shots (or swings) per second
++	range = 120, -- studs
++	magSize = 12,
++	reloadTime = 1.4, -- seconds
++	spread = 1.5, -- degrees, half-angle cone
++	pellets = 1,
++	automatic = false, -- one shot per click
++	headshotMultiplier = 2,
++	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
++}
+diff --git a/src/ReplicatedStorage/Configs/Weapons/RifleConfig.luau b/src/ReplicatedStorage/Configs/Weapons/RifleConfig.luau
+new file mode 100644
+index 0000000..9f1b07f
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Weapons/RifleConfig.luau
+@@ -0,0 +1,18 @@
++--!strict
++return {
++	id = "Rifle",
++	name = "Assault Rifle",
++	class = "Rifle",
++	tier = "Rare",
++	ammoType = "RifleAmmo",
++	damage = 24,
++	fireRate = 9, -- shots (or swings) per second
++	range = 300, -- studs
++	magSize = 30,
++	reloadTime = 2.2, -- seconds
++	spread = 2.5, -- degrees, half-angle cone
++	pellets = 1,
++	automatic = true, -- hold mouse 1 to keep firing
++	headshotMultiplier = 1.75,
++	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
++}
+diff --git a/src/ReplicatedStorage/Configs/Weapons/ShotgunConfig.luau b/src/ReplicatedStorage/Configs/Weapons/ShotgunConfig.luau
+new file mode 100644
+index 0000000..92e0cb3
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Weapons/ShotgunConfig.luau
+@@ -0,0 +1,18 @@
++--!strict
++return {
++	id = "Shotgun",
++	name = "Pump Shotgun",
++	class = "Shotgun",
++	tier = "Uncommon",
++	ammoType = "Shells",
++	damage = 9,
++	fireRate = 1.2, -- shots (or swings) per second
++	range = 60, -- studs
++	magSize = 6,
++	reloadTime = 2.8, -- seconds
++	spread = 7, -- degrees, half-angle cone
++	pellets = 8,
++	automatic = false, -- one shot per click
++	headshotMultiplier = 1.5,
++	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
++}
+diff --git a/src/ReplicatedStorage/Configs/Zones/DeadZoneConfig.luau b/src/ReplicatedStorage/Configs/Zones/DeadZoneConfig.luau
+new file mode 100644
+index 0000000..fd184c5
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Zones/DeadZoneConfig.luau
+@@ -0,0 +1,9 @@
++--!strict
++-- Concentric square ring: covers max(|x|,|z|) in [inner, outer) studs.
++return {
++	name = "DeadZone",
++	order = 5,
++	innerHalfSize = 1500,
++	outerHalfSize = 1800,
++	color = Color3.fromRGB(120,50,50),
++}
+diff --git a/src/ReplicatedStorage/Configs/Zones/DowntownConfig.luau b/src/ReplicatedStorage/Configs/Zones/DowntownConfig.luau
+new file mode 100644
+index 0000000..97a2b1a
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Zones/DowntownConfig.luau
+@@ -0,0 +1,9 @@
++--!strict
++-- Concentric square ring: covers max(|x|,|z|) in [inner, outer) studs.
++return {
++	name = "Downtown",
++	order = 1,
++	innerHalfSize = 0,
++	outerHalfSize = 300,
++	color = Color3.fromRGB(200,200,210),
++}
+diff --git a/src/ReplicatedStorage/Configs/Zones/IndustrialConfig.luau b/src/ReplicatedStorage/Configs/Zones/IndustrialConfig.luau
+new file mode 100644
+index 0000000..b26ae8f
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Zones/IndustrialConfig.luau
+@@ -0,0 +1,9 @@
++--!strict
++-- Concentric square ring: covers max(|x|,|z|) in [inner, outer) studs.
++return {
++	name = "Industrial",
++	order = 3,
++	innerHalfSize = 700,
++	outerHalfSize = 1100,
++	color = Color3.fromRGB(150,150,130),
++}
+diff --git a/src/ReplicatedStorage/Configs/Zones/SuburbsConfig.luau b/src/ReplicatedStorage/Configs/Zones/SuburbsConfig.luau
+new file mode 100644
+index 0000000..bd7cc79
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Zones/SuburbsConfig.luau
+@@ -0,0 +1,9 @@
++--!strict
++-- Concentric square ring: covers max(|x|,|z|) in [inner, outer) studs.
++return {
++	name = "Suburbs",
++	order = 2,
++	innerHalfSize = 300,
++	outerHalfSize = 700,
++	color = Color3.fromRGB(120,180,110),
++}
+diff --git a/src/ReplicatedStorage/Configs/Zones/WastesConfig.luau b/src/ReplicatedStorage/Configs/Zones/WastesConfig.luau
+new file mode 100644
+index 0000000..c08aee2
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Zones/WastesConfig.luau
+@@ -0,0 +1,9 @@
++--!strict
++-- Concentric square ring: covers max(|x|,|z|) in [inner, outer) studs.
++return {
++	name = "Wastes",
++	order = 4,
++	innerHalfSize = 1100,
++	outerHalfSize = 1500,
++	color = Color3.fromRGB(90,110,60),
++}
+diff --git a/src/ReplicatedStorage/Configs/init.meta.json b/src/ReplicatedStorage/Configs/init.meta.json
+new file mode 100644
+index 0000000..4d48b5b
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/init.meta.json
+@@ -0,0 +1 @@
++{"className":"Folder"}
+diff --git a/src/ReplicatedStorage/Remotes/init.luau b/src/ReplicatedStorage/Remotes/init.luau
+new file mode 100644
+index 0000000..6707476
+--- /dev/null
++++ b/src/ReplicatedStorage/Remotes/init.luau
+@@ -0,0 +1,37 @@
++--!strict
++-- Returns named RemoteEvents, creating them on the server if missing.
++local RunService = game:GetService("RunService")
++
++local NAMES = {
++	"ZoneChanged",
++	"DamageDealt",
++	"PhaseChanged",
++	"UseHealingItem",
++	"HealingStarted",
++	"HealingFinished",
++	"HealingCancelled",
++	"HealthChanged",
++	"PlayerDowned",
++	"ReviveRequest",
++	"RequestFireWeapon",
++	"RequestReloadWeapon",
++	"WeaponFired",
++	"AmmoChanged",
++}
++
++local container = script
++local remotes: { [string]: RemoteEvent } = {}
++
++for _, name in NAMES do
++	local ev = container:FindFirstChild(name)
++	if not ev and RunService:IsServer() then
++		ev = Instance.new("RemoteEvent")
++		ev.Name = name
++		ev.Parent = container
++	elseif not ev then
++		ev = container:WaitForChild(name)
++	end
++	remotes[name] = ev :: RemoteEvent
++end
++
++return remotes
+diff --git a/src/ReplicatedStorage/Shared/AmmoTypes.luau b/src/ReplicatedStorage/Shared/AmmoTypes.luau
+new file mode 100644
+index 0000000..2f2bef2
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/AmmoTypes.luau
+@@ -0,0 +1,22 @@
++--!strict
++-- Ammo types per weapon class and the tier list. Plain data plus one lookup; no Roblox globals.
++local AmmoTypes = {
++	-- Order matches NAMING.md (lowest to highest).
++	TIERS = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Super" },
++	-- Ammo type per weapon class. Melee uses none.
++	AMMO_BY_CLASS = {
++		Pistol = "PistolAmmo",
++		Rifle = "RifleAmmo",
++		Shotgun = "Shells",
++		Melee = "None",
++	},
++}
++
++function AmmoTypes.forClass(class: any): string?
++	if type(class) ~= "string" then
++		return nil
++	end
++	return AmmoTypes.AMMO_BY_CLASS[class]
++end
++
++return AmmoTypes
+diff --git a/src/ReplicatedStorage/Shared/Constants.luau b/src/ReplicatedStorage/Shared/Constants.luau
+new file mode 100644
+index 0000000..c4c368b
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/Constants.luau
+@@ -0,0 +1,6 @@
++--!strict
++return {
++	GAME_NAME = "Escape the City",
++	-- Parent-plan order, centre to edge.
++	ZONES = { "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone", "Gate" },
++}
+diff --git a/src/ReplicatedStorage/Shared/DayNightConfig.luau b/src/ReplicatedStorage/Shared/DayNightConfig.luau
+new file mode 100644
+index 0000000..4c7611a
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/DayNightConfig.luau
+@@ -0,0 +1,51 @@
++--!strict
++-- Tunable day/night values. Colours are {r,g,b} 0-255 arrays so the maths stays Roblox-free.
++export type RGB = { number }
++export type LightingValues = {
++	Ambient: RGB,
++	OutdoorAmbient: RGB,
++	Brightness: number,
++	FogColor: RGB,
++	FogStart: number,
++	FogEnd: number,
++}
++
++local Config = {
++	DAY_SECONDS = 480, -- full daylight
++	NIGHT_SECONDS = 300, -- full night
++	DUSK_SECONDS = 30, -- short transition day -> night
++	DAWN_SECONDS = 30, -- short transition night -> day
++
++	-- ClockTime (hours). Night runs past 24 and is wrapped with modulo 24 (19 -> 29 == 5).
++	CLOCK = {
++		day = { from = 7, to = 17 },
++		dusk = { from = 17, to = 19 },
++		night = { from = 19, to = 29 },
++		dawn = { from = 5, to = 7 },
++	},
++
++	DAY_LIGHTING = {
++		Ambient = { 120, 120, 120 },
++		OutdoorAmbient = { 140, 140, 140 },
++		Brightness = 2.5,
++		FogColor = { 192, 205, 220 },
++		FogStart = 400,
++		FogEnd = 3000,
++	} :: LightingValues,
++
++	NIGHT_LIGHTING = {
++		Ambient = { 15, 18, 35 },
++		OutdoorAmbient = { 20, 24, 45 },
++		Brightness = 0.4,
++		FogColor = { 8, 10, 20 },
++		FogStart = 20,
++		FogEnd = 450,
++	} :: LightingValues,
++
++	DAY_DENSITY = 0.25, -- Atmosphere.Density
++	NIGHT_DENSITY = 0.5,
++
++	DANGER_ZONES_AT_NIGHT = { Downtown = true, Suburbs = true, Industrial = true } :: { [string]: boolean },
++}
++
++return Config
+diff --git a/src/ReplicatedStorage/Shared/DayNightMath.luau b/src/ReplicatedStorage/Shared/DayNightMath.luau
+new file mode 100644
+index 0000000..a2a87e6
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/DayNightMath.luau
+@@ -0,0 +1,115 @@
++--!strict
++-- Pure day/night maths. No Roblox services. t = seconds into the cycle, wraps by modulo.
++local Config = require(script.Parent.DayNightConfig)
++
++local DayNightMath = {}
++
++export type Phase = "day" | "dusk" | "night" | "dawn"
++
++-- Order of phases within one cycle: day, dusk, night, dawn.
++local function lengths(): { number }
++	return { Config.DAY_SECONDS, Config.DUSK_SECONDS, Config.NIGHT_SECONDS, Config.DAWN_SECONDS }
++end
++local NAMES: { Phase } = { "day", "dusk", "night", "dawn" }
++
++function DayNightMath.cycleLength(): number
++	local L = lengths()
++	return L[1] + L[2] + L[3] + L[4]
++end
++
++local function wrap(t: number): number
++	return t % DayNightMath.cycleLength()
++end
++
++-- Returns phase, seconds into the phase, phase length.
++function DayNightMath.locate(t: number): (Phase, number, number)
++	local c = wrap(t)
++	local L = lengths()
++	for i = 1, 4 do
++		if c < L[i] then
++			return NAMES[i], c, L[i]
++		end
++		c -= L[i]
++	end
++	return "dawn", L[4], L[4] -- unreachable barring float edge cases
++end
++
++function DayNightMath.getPhase(t: number): Phase
++	local p = DayNightMath.locate(t)
++	return p
++end
++
++-- 0..1 progress through the current phase.
++function DayNightMath.getPhaseProgress(t: number): number
++	local _, into, len = DayNightMath.locate(t)
++	if len <= 0 then
++		return 0
++	end
++	return into / len
++end
++
++function DayNightMath.getClockTime(t: number): number
++	local phase, into, len = DayNightMath.locate(t)
++	local r = Config.CLOCK[phase]
++	local a = if len > 0 then into / len else 0
++	return (r.from + (r.to - r.from) * a) % 24
++end
++
++-- Seconds until the next dusk-end (night start). 0 while it is night.
++-- Dusk counts as "before night", so it returns the remaining dusk time.
++function DayNightMath.secondsUntilNight(t: number): number
++	local phase, into = DayNightMath.locate(t)
++	local L = lengths()
++	if phase == "night" then
++		return 0
++	elseif phase == "day" then
++		return (L[1] - into) + L[2]
++	elseif phase == "dusk" then
++		return L[2] - into
++	end
++	-- dawn: remaining dawn + full day + dusk
++	return (L[4] - into) + L[1] + L[2]
++end
++
++function DayNightMath.isNightDanger(zone: string, phase: string): boolean
++	return phase == "night" and Config.DANGER_ZONES_AT_NIGHT[zone] == true
++end
++
++local function lerp(a: number, b: number, k: number): number
++	return a + (b - a) * k
++end
++
++local function lerpRGB(a: { number }, b: { number }, k: number): { number }
++	return { lerp(a[1], b[1], k), lerp(a[2], b[2], k), lerp(a[3], b[3], k) }
++end
++
++-- nightAmount: 0 = full day lighting, 1 = full night lighting (clamped).
++-- Use dusk progress directly, 1 - dawn progress for dawn, 0 for day, 1 for night.
++function DayNightMath.lerpLighting(nightAmount: number): Config.LightingValues
++	local k = math.clamp(nightAmount, 0, 1)
++	local D, N = Config.DAY_LIGHTING, Config.NIGHT_LIGHTING
++	return {
++		Ambient = lerpRGB(D.Ambient, N.Ambient, k),
++		OutdoorAmbient = lerpRGB(D.OutdoorAmbient, N.OutdoorAmbient, k),
++		Brightness = lerp(D.Brightness, N.Brightness, k),
++		FogColor = lerpRGB(D.FogColor, N.FogColor, k),
++		FogStart = lerp(D.FogStart, N.FogStart, k),
++		FogEnd = lerp(D.FogEnd, N.FogEnd, k),
++	}
++end
++
++-- Convenience: night amount for time t.
++function DayNightMath.nightAmount(t: number): number
++	local phase = DayNightMath.getPhase(t)
++	local p = DayNightMath.getPhaseProgress(t)
++	if phase == "day" then
++		return 0
++	elseif phase == "dusk" then
++		return p
++	elseif phase == "night" then
++		return 1
++	end
++	return 1 - p
++end
++
++return DayNightMath
+diff --git a/src/ReplicatedStorage/Shared/HealthConfig.luau b/src/ReplicatedStorage/Shared/HealthConfig.luau
+new file mode 100644
+index 0000000..30d91d5
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/HealthConfig.luau
+@@ -0,0 +1,35 @@
++--!strict
++-- Tunable health, armour, healing, respawn and downed values. Plain data, no behaviour.
++export type HealingItem = { heal: number, useTime: number }
++
++local Config = {
++	MAX_HEALTH = 100,
++	MAX_ARMOUR = 100,
++
++	-- Whitelist for UseHealingItem. Keys are the only item names the server accepts.
++	-- useTime = seconds the player must stay undamaged for the heal to land.
++	HEALING_ITEMS = {
++		Bandage = { heal = 25, useTime = 2 },
++		Medkit = { heal = 75, useTime = 5 },
++	} :: { [string]: HealingItem },
++	REQUEST_MIN_INTERVAL = 0.25, -- per-player rate limit on UseHealingItem / ReviveRequest
++	HEAL_COOLDOWN = 1, -- seconds after a heal finishes/cancels before the next one can start
++
++	RESPAWN_DELAY = 5, -- seconds between death and respawn (Players.RespawnTime)
++	-- "keep": a dead player keeps their loot. "drop" is not implemented (no inventory yet).
++	LOOT_ON_DEATH = "keep",
++	FALLBACK_SPAWN = "DowntownSpawn", -- used when the player has no LastCheckpoint
++	CHECKPOINT_TAG = "Checkpoint",
++
++	DOWNED = {
++		ENABLED = true, -- needs at least one other living, non-downed player
++		BLEEDOUT_SECONDS = 30, -- downed -> dead if nobody revives in time
++		REVIVE_SECONDS = 4, -- hold time on the revive prompt
++		REVIVE_RANGE = 8, -- studs
++		REVIVE_HEALTH = 30, -- health after being revived
++		DOWNED_HEALTH = 1, -- humanoid health while downed
++		DOWNED_WALK_SPEED = 0,
++	},
++}
++
++return Config
+diff --git a/src/ReplicatedStorage/Shared/HealthMath.luau b/src/ReplicatedStorage/Shared/HealthMath.luau
+new file mode 100644
+index 0000000..ad6220b
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/HealthMath.luau
+@@ -0,0 +1,58 @@
++--!strict
++-- Pure health/armour maths. No Instances, no services.
++
++local HealthMath = {}
++
++local function isValidAmount(n: number): boolean
++	return n == n and n > 0 -- false for NaN, zero and negatives
++end
++
++local function clamp(n: number, lo: number, hi: number): number
++	return math.max(lo, math.min(hi, n))
++end
++
++-- Armour absorbs damage first; the rest hits health. Nothing goes below 0.
++-- Negative, zero or NaN damage is ignored. Returns (newHealth, newArmour, absorbed by armour).
++function HealthMath.applyDamage(health: number, armour: number, dmg: number): (number, number, number)
++	if not isValidAmount(dmg) then
++		return health, armour, 0
++	end
++	local absorbed = math.min(math.max(armour, 0), dmg)
++	local newArmour = math.max(armour - absorbed, 0)
++	local newHealth = math.max(health - (dmg - absorbed), 0)
++	return newHealth, newArmour, absorbed
++end
++
++-- Adds healing, clamped to [0, max]. Invalid amounts change nothing.
++function HealthMath.heal(health: number, max: number, amount: number): number
++	if not isValidAmount(amount) then
++		return health
++	end
++	return clamp(health + amount, 0, max)
++end
++
++function HealthMath.addArmour(armour: number, max: number, amount: number): number
++	if not isValidAmount(amount) then
++		return armour
++	end
++	return clamp(armour + amount, 0, max)
++end
++
++-- A lethal hit puts the player down only if a teammate can revive them and they are not down already.
++function HealthMath.shouldGoDowned(health: number, aliveTeammates: number, alreadyDowned: boolean): boolean
++	return health <= 0 and aliveTeammates > 0 and not alreadyDowned
++end
++
++-- Picks the respawn point: the named checkpoint if it exists, else the "DowntownSpawn" entry.
++-- Returns (point or nil if even the fallback is missing, name used).
++function HealthMath.pickRespawnPoint<T>(checkpoints: { [string]: T }, lastCheckpointName: string?): (T?, string)
++	if lastCheckpointName ~= nil then
++		local found = checkpoints[lastCheckpointName]
++		if found ~= nil then
++			return found, lastCheckpointName
++		end
++	end
++	return checkpoints.DowntownSpawn, "DowntownSpawn"
++end
++
++return HealthMath
+diff --git a/src/ReplicatedStorage/Shared/HitValidator.luau b/src/ReplicatedStorage/Shared/HitValidator.luau
+new file mode 100644
+index 0000000..8b0c6be
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/HitValidator.luau
+@@ -0,0 +1,93 @@
++--!strict
++-- First gate for a client-reported hit. The server must still do its own raycast/overlap.
++-- Vectors are { x, y, z } tables so this stays pure.
++
++export type Vec = { x: number, y: number, z: number }
++export type Claim = {
++	config: any,
++	now: number,
++	lastShotTime: number?,
++	shooterId: number,
++	shooterAlive: boolean,
++	targetId: number,
++	shooterPos: Vec,
++	targetPos: Vec,
++	targetRadius: number, -- body size, so close shots at a limb are not rejected
++	direction: Vec, -- aim direction from the shooter's origin
++}
++
++local HitValidator = {}
++
++HitValidator.RANGE_TOLERANCE = 3 -- studs of lag slack
++HitValidator.ANGLE_TOLERANCE = 3 -- degrees of slack added to spread
++HitValidator.FIRE_RATE_TOLERANCE = 0.9 -- allow 10% timing jitter
++
++local function dot(a: Vec, b: Vec): number
++	return a.x * b.x + a.y * b.y + a.z * b.z
++end
++
++local function length(a: Vec): number
++	return math.sqrt(dot(a, a))
++end
++
++local function isFinite(n: any): boolean
++	return type(n) == "number" and n == n and math.abs(n) < 1e9
++end
++
++local function isVec(v: any): boolean
++	return type(v) == "table" and isFinite(v.x) and isFinite(v.y) and isFinite(v.z)
++end
++
++function HitValidator.angleBetween(a: Vec, b: Vec): number
++	local la, lb = length(a), length(b)
++	if la == 0 or lb == 0 then
++		return 0
++	end
++	return math.deg(math.acos(math.clamp(dot(a, b) / (la * lb), -1, 1)))
++end
++
++-- Returns (true, "") or (false, reason).
++function HitValidator.validate(claim: Claim): (boolean, string)
++	local config = claim.config
++	if type(config) ~= "table" or not isFinite(claim.now) then
++		return false, "bad_claim"
++	end
++	if not isVec(claim.shooterPos) or not isVec(claim.targetPos) or not isVec(claim.direction) then
++		return false, "bad_vector"
++	end
++	if not isFinite(claim.targetRadius) or claim.targetRadius < 0 then
++		return false, "bad_claim"
++	end
++	if not claim.shooterAlive then
++		return false, "shooter_dead"
++	end
++	if claim.shooterId == claim.targetId then
++		return false, "self_hit"
++	end
++	local last = claim.lastShotTime
++	if last ~= nil and claim.now - last < (1 / config.fireRate) * HitValidator.FIRE_RATE_TOLERANCE then
++		return false, "rate_limited"
++	end
++	local toTarget: Vec = {
++		x = claim.targetPos.x - claim.shooterPos.x,
++		y = claim.targetPos.y - claim.shooterPos.y,
++		z = claim.targetPos.z - claim.shooterPos.z,
++	}
++	local dist = length(toTarget)
++	if dist > config.range + HitValidator.RANGE_TOLERANCE + claim.targetRadius then
++		return false, "out_of_range"
++	end
++	if length(claim.direction) == 0 then
++		return false, "bad_vector"
++	end
++	if dist > 0 then
++		local bodyAngle = math.deg(math.atan2(claim.targetRadius, dist))
++		local limit = config.spread + HitValidator.ANGLE_TOLERANCE + bodyAngle
++		if HitValidator.angleBetween(claim.direction, toTarget) > limit then
++			return false, "outside_cone"
++		end
++	end
++	return true, ""
++end
++
++return HitValidator
+diff --git a/src/ReplicatedStorage/Shared/WeaponConfigCheck.luau b/src/ReplicatedStorage/Shared/WeaponConfigCheck.luau
+new file mode 100644
+index 0000000..d3dd79b
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/WeaponConfigCheck.luau
+@@ -0,0 +1,59 @@
++--!strict
++-- Pure validation of a weapon config table. Types data is passed in so this has no requires.
++
++export type Types = { TIERS: { string }, AMMO_BY_CLASS: { [string]: string } }
++
++local WeaponConfigCheck = {}
++
++local NUMBER_FIELDS = { "damage", "fireRate", "range", "magSize", "reloadTime", "spread", "pellets", "headshotMultiplier" }
++
++-- Returns (true, "") or (false, reason).
++function WeaponConfigCheck.validate(config: any, types: Types): (boolean, string)
++	if type(config) ~= "table" then
++		return false, "config is not a table"
++	end
++	for _, key in ipairs(NUMBER_FIELDS) do
++		local v = config[key]
++		if type(v) ~= "number" or v ~= v then
++			return false, "missing or non-numeric field: " .. key
++		end
++	end
++	if type(config.id) ~= "string" or config.id == "" then
++		return false, "missing id"
++	end
++	local expectedAmmo = nil
++	if type(config.class) == "string" then
++		expectedAmmo = types.AMMO_BY_CLASS[config.class]
++	end
++	if expectedAmmo == nil then
++		return false, "invalid class"
++	end
++	if config.ammoType ~= expectedAmmo then
++		return false, "ammoType does not match class"
++	end
++	if table.find(types.TIERS, config.tier) == nil then
++		return false, "tier not in NAMING.md list"
++	end
++	if config.damage <= 0 or config.fireRate <= 0 or config.range <= 0 then
++		return false, "damage, fireRate and range must be > 0"
++	end
++	if config.spread < 0 or config.spread >= 90 then
++		return false, "spread must be in [0, 90)"
++	end
++	if config.pellets < 1 or config.pellets % 1 ~= 0 then
++		return false, "pellets must be a positive integer"
++	end
++	if config.headshotMultiplier < 1 then
++		return false, "headshotMultiplier must be >= 1"
++	end
++	if config.class == "Melee" then
++		if config.magSize ~= 0 or config.reloadTime ~= 0 then
++			return false, "melee needs magSize 0 and reloadTime 0"
++		end
++	elseif config.magSize < 1 or config.magSize % 1 ~= 0 or config.reloadTime <= 0 then
++		return false, "guns need magSize >= 1 and reloadTime > 0"
++	end
++	return true, ""
++end
++
++return WeaponConfigCheck
+diff --git a/src/ReplicatedStorage/Shared/WeaponConfigs.luau b/src/ReplicatedStorage/Shared/WeaponConfigs.luau
+new file mode 100644
+index 0000000..6e6f73a
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/WeaponConfigs.luau
+@@ -0,0 +1,40 @@
++--!strict
++-- Loads every module in Configs/Weapons, validates it, and indexes it by config.id.
++-- Roblox-only (reads ReplicatedStorage). Safe on server and client.
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++
++local WeaponConfigCheck = require(script.Parent.WeaponConfigCheck)
++local AmmoTypes = require(script.Parent.AmmoTypes)
++
++local WeaponConfigs = {}
++
++function WeaponConfigs.validate(config: any): (boolean, string)
++	return WeaponConfigCheck.validate(config, AmmoTypes)
++end
++
++local byId: { [string]: any } = {}
++
++for _, module in ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Weapons"):GetChildren() do
++	if module:IsA("ModuleScript") then
++		local config = (require(module) :: any)
++		local ok, why = WeaponConfigs.validate(config)
++		if ok then
++			byId[config.id] = config
++		else
++			warn(("[WeaponConfigs] %s rejected: %s"):format(module.Name, why))
++		end
++	end
++end
++
++function WeaponConfigs.get(id: any): any?
++	if type(id) ~= "string" then
++		return nil
++	end
++	return byId[id]
++end
++
++function WeaponConfigs.all(): { [string]: any }
++	return byId
++end
++
++return WeaponConfigs
+diff --git a/src/ReplicatedStorage/Shared/WeaponDamage.luau b/src/ReplicatedStorage/Shared/WeaponDamage.luau
+new file mode 100644
+index 0000000..bd68541
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/WeaponDamage.luau
+@@ -0,0 +1,42 @@
++--!strict
++-- The ONLY damage arithmetic. Guns and melee both go through WeaponDamage.compute.
++-- Pure: no Instances, no services.
++
++export type Hit = { distance: number, headshot: boolean, pellets: number }
++
++local FALLOFF_START = 0.5 -- fraction of range where falloff begins
++local FALLOFF_MIN = 0.5 -- fraction of damage left at max range
++
++local WeaponDamage = {}
++
++-- Guns lose damage linearly from FALLOFF_START * range to range. Melee has none.
++function WeaponDamage.falloff(config: any, distance: number): number
++	if config.class == "Melee" or distance ~= distance then
++		return 1
++	end
++	local startAt = FALLOFF_START * config.range
++	if distance <= startAt then
++		return 1
++	end
++	if distance >= config.range then
++		return FALLOFF_MIN
++	end
++	local t = (distance - startAt) / (config.range - startAt)
++	return 1 - t * (1 - FALLOFF_MIN)
++end
++
++-- Total damage for one shot. Pellets are clamped to [0, config.pellets]; invalid input gives 0.
++function WeaponDamage.compute(config: any, hit: Hit): number
++	local n = hit.pellets
++	if n ~= n then
++		return 0
++	end
++	n = math.clamp(n, 0, config.pellets)
++	local dmg = config.damage * WeaponDamage.falloff(config, hit.distance)
++	if hit.headshot then
++		dmg = dmg * config.headshotMultiplier
++	end
++	return math.floor(dmg * n * 100 + 0.5) / 100
++end
++
++return WeaponDamage
+diff --git a/src/ReplicatedStorage/Shared/WeaponState.luau b/src/ReplicatedStorage/Shared/WeaponState.luau
+new file mode 100644
+index 0000000..e6ec7c7
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/WeaponState.luau
+@@ -0,0 +1,92 @@
++--!strict
++-- Pure per-weapon ammo / cooldown / reload state. Time is passed in (seconds).
++
++export type State = {
++	config: any,
++	ammo: number,
++	reserve: number,
++	lastFireTime: number?,
++	reloading: boolean,
++	reloadEnd: number,
++}
++
++local EPS = 1e-9
++
++local WeaponState = {}
++
++function WeaponState.new(config: any, reserve: number): State
++	return {
++		config = config,
++		ammo = config.magSize,
++		reserve = reserve,
++		lastFireTime = nil,
++		reloading = false,
++		reloadEnd = 0,
++	}
++end
++
++function WeaponState.canFire(s: State, now: number): (boolean, string)
++	if s.reloading then
++		return false, "reloading"
++	end
++	if s.config.class ~= "Melee" and s.ammo <= 0 then
++		return false, "empty"
++	end
++	local last = s.lastFireTime
++	if last ~= nil and now - last < 1 / s.config.fireRate - EPS then
++		return false, "cooldown"
++	end
++	return true, ""
++end
++
++-- Consumes a round (none for melee) and records the time.
++function WeaponState.fire(s: State, now: number): (boolean, string)
++	local ok, why = WeaponState.canFire(s, now)
++	if not ok then
++		return false, why
++	end
++	s.lastFireTime = now
++	if s.config.class ~= "Melee" then
++		s.ammo -= 1
++	end
++	return true, ""
++end
++
++function WeaponState.startReload(s: State, now: number): (boolean, string)
++	if s.config.class == "Melee" then
++		return false, "melee"
++	end
++	if s.reloading then
++		return false, "already_reloading"
++	end
++	if s.ammo >= s.config.magSize then
++		return false, "full"
++	end
++	if s.reserve <= 0 then
++		return false, "no_reserve"
++	end
++	s.reloading = true
++	s.reloadEnd = now + s.config.reloadTime
++	return true, ""
++end
++
++function WeaponState.finishReload(s: State, now: number): (boolean, string)
++	if not s.reloading then
++		return false, "not_reloading"
++	end
++	if now < s.reloadEnd - EPS then
++		return false, "too_early"
++	end
++	local moved = math.min(s.config.magSize - s.ammo, s.reserve)
++	s.ammo += moved
++	s.reserve -= moved
++	s.reloading = false
++	return true, ""
++end
++
++-- Switching weapons or dying cancels a reload.
++function WeaponState.cancelReload(s: State)
++	s.reloading = false
++end
++
++return WeaponState
+diff --git a/src/ReplicatedStorage/Shared/ZoneMap.luau b/src/ReplicatedStorage/Shared/ZoneMap.luau
+new file mode 100644
+index 0000000..2b0eea9
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/ZoneMap.luau
+@@ -0,0 +1,97 @@
++--!strict
++-- Pure maths for the concentric-square zone layout. No Instances are created here.
++local Configs = script.Parent.Parent.Configs.Zones
++
++local ZONE_CONFIGS = {
++	require(Configs.DowntownConfig),
++	require(Configs.SuburbsConfig),
++	require(Configs.IndustrialConfig),
++	require(Configs.WastesConfig),
++	require(Configs.DeadZoneConfig),
++}
++
++local WALL_INNER = 1800
++local WALL_OUTER = 1830
++local GATE_WIDTH = 40 -- opening in the +X wall, centred on z = 0
++local ROAD_WIDTH = 24
++
++export type Box = { cx: number, cz: number, sx: number, sz: number }
++export type Road = { name: string, kind: string, cx: number, cz: number, sx: number, sz: number }
++type XZ = { X: number, Z: number }
++
++local ZoneMap = {
++	WALL_INNER = WALL_INNER,
++	WALL_OUTER = WALL_OUTER,
++	GATE_WIDTH = GATE_WIDTH,
++	ROAD_WIDTH = ROAD_WIDTH,
++	ZONE_CONFIGS = ZONE_CONFIGS,
++}
++
++-- Zone name for a position; "Gate" inside the wall opening; nil outside the map / in solid wall.
++function ZoneMap.getZoneAt(position: XZ): string?
++	local x, z = position.X, position.Z
++	local m = math.max(math.abs(x), math.abs(z))
++	for _, cfg in ZONE_CONFIGS do
++		if m >= cfg.innerHalfSize and m < cfg.outerHalfSize then
++			return cfg.name
++		end
++	end
++	if x >= WALL_INNER and x <= WALL_OUTER and math.abs(z) <= GATE_WIDTH / 2 then
++		return "Gate"
++	end
++	return nil
++end
++
++function ZoneMap.getConfig(zone: string)
++	for _, cfg in ZONE_CONFIGS do
++		if cfg.name == zone then
++			return cfg
++		end
++	end
++	return nil
++end
++
++-- 1 box for Downtown (solid square), 4 boxes (N, S, W, E strips) for a ring.
++function ZoneMap.getRingBoxes(zone: string): { Box }
++	local cfg = ZoneMap.getConfig(zone)
++	if not cfg then
++		return {}
++	end
++	local o, i = cfg.outerHalfSize, cfg.innerHalfSize
++	if i == 0 then
++		return { { cx = 0, cz = 0, sx = 2 * o, sz = 2 * o } }
++	end
++	local t = o - i
++	local mid = (o + i) / 2
++	return {
++		{ cx = 0, cz = -mid, sx = 2 * o, sz = t }, -- north (-Z)
++		{ cx = 0, cz = mid, sx = 2 * o, sz = t }, -- south (+Z)
++		{ cx = -mid, cz = 0, sx = t, sz = 2 * i }, -- west
++		{ cx = mid, cz = 0, sx = t, sz = 2 * i }, -- east
++	}
++end
++
++-- 4 arterials (centre to wall; +X one runs through the Gate) + a ring road on each zone boundary.
++function ZoneMap.getRoadSegments(): { Road }
++	local w = ROAD_WIDTH
++	local roads: { Road } = {}
++	-- Arterials run from -w/2 (overlap at centre) to the wall.
++	local gateEnd = WALL_OUTER
++	roads[#roads + 1] = { name = "Arterial_Gate", kind = "Arterial", cx = gateEnd / 2, cz = 0, sx = gateEnd, sz = w }
++	roads[#roads + 1] = { name = "Arterial_West", kind = "Arterial", cx = -WALL_INNER / 2, cz = 0, sx = WALL_INNER, sz = w }
++	roads[#roads + 1] = { name = "Arterial_North", kind = "Arterial", cx = 0, cz = -WALL_INNER / 2, sx = w, sz = WALL_INNER }
++	roads[#roads + 1] = { name = "Arterial_South", kind = "Arterial", cx = 0, cz = WALL_INNER / 2, sx = w, sz = WALL_INNER }
++	-- Ring roads on each boundary between zones (outer edge of every zone but the last).
++	for index = 1, #ZONE_CONFIGS - 1 do
++		local h = ZONE_CONFIGS[index].outerHalfSize
++		local len = 2 * h + w
++		local n = ZONE_CONFIGS[index].name
++		roads[#roads + 1] = { name = "Ring_" .. n .. "_N", kind = "Ring", cx = 0, cz = -h, sx = len, sz = w }
++		roads[#roads + 1] = { name = "Ring_" .. n .. "_S", kind = "Ring", cx = 0, cz = h, sx = len, sz = w }
++		roads[#roads + 1] = { name = "Ring_" .. n .. "_W", kind = "Ring", cx = -h, cz = 0, sx = w, sz = len }
++		roads[#roads + 1] = { name = "Ring_" .. n .. "_E", kind = "Ring", cx = h, cz = 0, sx = w, sz = len }
++	end
++	return roads
++end
++
++return ZoneMap
+diff --git a/src/ReplicatedStorage/Shared/init.meta.json b/src/ReplicatedStorage/Shared/init.meta.json
+new file mode 100644
+index 0000000..4d48b5b
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/init.meta.json
+@@ -0,0 +1 @@
++{"className":"Folder"}
+diff --git a/src/ServerScriptService/Main.server.luau b/src/ServerScriptService/Main.server.luau
+new file mode 100644
+index 0000000..64aad7a
+--- /dev/null
++++ b/src/ServerScriptService/Main.server.luau
+@@ -0,0 +1,21 @@
++--!strict
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local Constants = require(ReplicatedStorage.Shared.Constants)
++require(ReplicatedStorage.Remotes)
++
++print(("[%s] server started with %d zones"):format(Constants.GAME_NAME, #Constants.ZONES))
++
++local MapBuilder = require(script.Parent.Systems.MapBuilder)
++MapBuilder.build()
++
++local ZoneService = require(script.Parent.Systems.ZoneService)
++ZoneService.start()
++
++local DayNightService = require(script.Parent.Systems.DayNightService)
++DayNightService.start()
++
++local HealthService = require(script.Parent.Systems.HealthService)
++HealthService.start()
++
++local WeaponService = require(script.Parent.Systems.WeaponService)
++WeaponService.start()
+diff --git a/src/ServerScriptService/Systems/.gitkeep b/src/ServerScriptService/Systems/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ServerScriptService/Systems/DayNightService.luau b/src/ServerScriptService/Systems/DayNightService.luau
+new file mode 100644
+index 0000000..0ec616b
+--- /dev/null
++++ b/src/ServerScriptService/Systems/DayNightService.luau
+@@ -0,0 +1,166 @@
++--!strict
++-- Server-owned day/night clock. The only code that writes Lighting.ClockTime.
++-- Publishes Workspace attributes DayPhase and NightStartsAt (server time) for client HUDs.
++local CollectionService = game:GetService("CollectionService")
++local Lighting = game:GetService("Lighting")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local RunService = game:GetService("RunService")
++local Workspace = game:GetService("Workspace")
++
++local Remotes = require(ReplicatedStorage.Remotes)
++local Config = require(ReplicatedStorage.Shared.DayNightConfig)
++local DayNightMath = require(ReplicatedStorage.Shared.DayNightMath)
++
++local STREET_LIGHT_TAG = "StreetLight"
++local UPDATE_INTERVAL = 0.25 -- seconds between lighting updates
++
++type Listener = (newPhase: string, oldPhase: string?) -> ()
++
++local listeners: { Listener } = {}
++local PhaseChanged = {}
++function PhaseChanged:Connect(fn: Listener)
++	table.insert(listeners, fn)
++	local connected = true
++	return {
++		Disconnect = function()
++			if connected then
++				connected = false
++				local i = table.find(listeners, fn)
++				if i then
++					table.remove(listeners, i)
++				end
++			end
++		end,
++	}
++end
++
++local started = false
++local startTime = 0 -- server time when the cycle began (t = 0, start of day)
++local currentPhase: string = "day"
++local lightsOn = false
++local atmosphere: Atmosphere? = nil
++local accumulator = 0
++
++local DayNightService = {
++	PhaseChanged = PhaseChanged,
++}
++
++local function toColor(c: { number }): Color3
++	return Color3.fromRGB(math.round(c[1]), math.round(c[2]), math.round(c[3]))
++end
++
++local function cycleTime(): number
++	return (Workspace:GetServerTimeNow() - startTime) % DayNightMath.cycleLength()
++end
++
++local function setStreetLight(inst: Instance, on: boolean)
++	for _, d in inst:GetDescendants() do
++		if d:IsA("Light") then
++			d.Enabled = on
++		end
++	end
++	if inst:IsA("Light") then
++		inst.Enabled = on
++	end
++end
++
++local function setAllStreetLights(on: boolean)
++	lightsOn = on
++	for _, lamp in CollectionService:GetTagged(STREET_LIGHT_TAG) do
++		setStreetLight(lamp, on)
++	end
++end
++
++local function applyLighting(t: number)
++	local v = DayNightMath.lerpLighting(DayNightMath.nightAmount(t))
++	Lighting.ClockTime = DayNightMath.getClockTime(t)
++	Lighting.Ambient = toColor(v.Ambient)
++	Lighting.OutdoorAmbient = toColor(v.OutdoorAmbient)
++	Lighting.Brightness = v.Brightness
++	Lighting.FogColor = toColor(v.FogColor)
++	Lighting.FogStart = v.FogStart
++	Lighting.FogEnd = v.FogEnd
++	local atmo = atmosphere
++	if atmo then
++		local k = DayNightMath.nightAmount(t)
++		atmo.Density = Config.DAY_DENSITY + (Config.NIGHT_DENSITY - Config.DAY_DENSITY) * k
++		atmo.Color = toColor(v.FogColor)
++	end
++end
++
++local function publishNightStart(t: number)
++	Workspace:SetAttribute("NightStartsAt", Workspace:GetServerTimeNow() + DayNightMath.secondsUntilNight(t))
++end
++
++local function setPhase(newPhase: string, t: number)
++	local oldPhase = currentPhase
++	currentPhase = newPhase
++	Workspace:SetAttribute("DayPhase", newPhase)
++	publishNightStart(t)
++	setAllStreetLights(newPhase == "dusk" or newPhase == "night")
++	Remotes.PhaseChanged:FireAllClients(newPhase)
++	for _, fn in table.clone(listeners) do
++		task.spawn(fn, newPhase, oldPhase)
++	end
++end
++
++local function step()
++	local t = cycleTime()
++	applyLighting(t)
++	local phase = DayNightMath.getPhase(t)
++	if phase ~= currentPhase then
++		setPhase(phase, t)
++	elseif phase ~= "night" then
++		publishNightStart(t) -- keeps the target stable against drift
++	end
++end
++
++function DayNightService.getPhase(): string
++	return currentPhase
++end
++
++function DayNightService.isNight(): boolean
++	return currentPhase == "night"
++end
++
++function DayNightService.isDangerFor(zone: string): boolean
++	return DayNightMath.isNightDanger(zone, currentPhase)
++end
++
++-- Safe to call more than once.
++function DayNightService.start()
++	if started then
++		return
++	end
++	started = true
++
++	local existing = Lighting:FindFirstChildOfClass("Atmosphere")
++	if not existing then
++		existing = Instance.new("Atmosphere")
++		existing.Parent = Lighting
++	end
++	atmosphere = existing
++
++	startTime = Workspace:GetServerTimeNow()
++	local t = 0
++	currentPhase = DayNightMath.getPhase(t)
++	Workspace:SetAttribute("DayPhase", currentPhase)
++	publishNightStart(t)
++	applyLighting(t)
++	setAllStreetLights(currentPhase == "dusk" or currentPhase == "night")
++
++	-- Lamps added later pick up the current state.
++	CollectionService:GetInstanceAddedSignal(STREET_LIGHT_TAG):Connect(function(lamp)
++		setStreetLight(lamp, lightsOn)
++	end)
++
++	RunService.Heartbeat:Connect(function(dt)
++		accumulator += dt
++		if accumulator >= UPDATE_INTERVAL then
++			accumulator = 0
++			step()
++		end
++	end)
++end
++
++return DayNightService
+diff --git a/src/ServerScriptService/Systems/HealthService.luau b/src/ServerScriptService/Systems/HealthService.luau
+new file mode 100644
+index 0000000..6c64aa4
+--- /dev/null
++++ b/src/ServerScriptService/Systems/HealthService.luau
+@@ -0,0 +1,379 @@
++--!strict
++-- Server-authoritative health, armour, healing, downed/revive, checkpoints and respawn.
++-- Damage is intercepted at Humanoid.HealthChanged: any health drop is re-run through
++-- HealthMath.applyDamage so armour absorbs first. Maths live in Shared/HealthMath.
++local CollectionService = game:GetService("CollectionService")
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local Workspace = game:GetService("Workspace")
++
++local Remotes = require(ReplicatedStorage.Remotes)
++local Config = require(ReplicatedStorage.Shared.HealthConfig)
++local HealthMath = require(ReplicatedStorage.Shared.HealthMath)
++
++local DOWNED = Config.DOWNED
++
++type State = {
++	humanoid: Humanoid,
++	lastHealth: number,
++	downed: boolean,
++	healToken: number, -- bumped to cancel an in-progress heal
++	healing: string?, -- item name while a heal is in progress
++	nextHealAt: number, -- os.clock() before which no new heal may start
++	downToken: number,
++	adjusting: boolean, -- true while we write Humanoid.Health ourselves
++	lastRequestAt: number, -- rate limit
++	reviveToken: number,
++}
++
++local states: { [Player]: State } = {}
++local started = false
++
++local HealthService = {}
++
++local function isAlive(player: Player): boolean
++	local s = states[player]
++	return s ~= nil and s.humanoid.Health > 0 and s.humanoid.Parent ~= nil
++end
++
++local function getArmour(player: Player): number
++	local a = player:GetAttribute("Armour")
++	return if type(a) == "number" then a else 0
++end
++
++local function setArmour(player: Player, value: number)
++	player:SetAttribute("Armour", math.clamp(value, 0, Config.MAX_ARMOUR))
++	local s = states[player]
++	if s then
++		Remotes.HealthChanged:FireClient(player, s.humanoid.Health, math.clamp(value, 0, Config.MAX_ARMOUR))
++	end
++end
++
++local function cancelHeal(player: Player, state: State, reason: string)
++	if state.healing == nil then
++		return
++	end
++	state.healToken += 1
++	state.healing = nil
++	player:SetAttribute("Healing", nil)
++	Remotes.HealingCancelled:FireClient(player, reason)
++end
++
++local function countHelpers(except: Player): number
++	local n = 0
++	for other, s in states do
++		if other ~= except and not s.downed and s.humanoid.Health > 0 then
++			n += 1
++		end
++	end
++	return n
++end
++
++local function setDowned(player: Player, state: State, downed: boolean)
++	state.downed = downed
++	state.downToken += 1
++	player:SetAttribute("Downed", downed)
++	Remotes.PlayerDowned:FireAllClients(player.UserId, downed)
++	local char = state.humanoid.Parent
++	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
++	if root then
++		local prompt = root:FindFirstChild("RevivePrompt")
++		if downed and not prompt then
++			local p = Instance.new("ProximityPrompt")
++			p.Name = "RevivePrompt"
++			p.ActionText = "Revive"
++			p.ObjectText = player.DisplayName
++			p.HoldDuration = DOWNED.REVIVE_SECONDS
++			p.MaxActivationDistance = DOWNED.REVIVE_RANGE
++			p.RequiresLineOfSight = false
++			p.Triggered:Connect(function(rescuer: Player)
++				if rescuer ~= player then
++					HealthService.revive(player, rescuer)
++				end
++			end)
++			p.Parent = root
++		elseif not downed and prompt then
++			prompt:Destroy()
++		end
++	end
++	state.humanoid.WalkSpeed = if downed then DOWNED.DOWNED_WALK_SPEED else 16
++end
++
++local function goDowned(player: Player, state: State)
++	cancelHeal(player, state, "downed")
++	state.adjusting = true
++	state.humanoid.Health = DOWNED.DOWNED_HEALTH
++	state.adjusting = false
++	state.lastHealth = DOWNED.DOWNED_HEALTH
++	setDowned(player, state, true)
++	local token = state.downToken
++	task.delay(DOWNED.BLEEDOUT_SECONDS, function()
++		if states[player] == state and state.downed and state.downToken == token then
++			setDowned(player, state, false)
++			state.humanoid.Health = 0 -- bled out
++		end
++	end)
++end
++
++-- Revives a downed player. Returns true if it happened.
++function HealthService.revive(target: Player, rescuer: Player?): boolean
++	local state = states[target]
++	if not state or not state.downed or state.humanoid.Health <= 0 then
++		return false
++	end
++	if rescuer then
++		local rs = states[rescuer]
++		if not rs or rs.downed or rs.humanoid.Health <= 0 then
++			return false
++		end
++		local a = rs.humanoid.RootPart
++		local b = state.humanoid.RootPart
++		if not a or not b or (a.Position - b.Position).Magnitude > DOWNED.REVIVE_RANGE + 4 then
++			return false
++		end
++	end
++	setDowned(target, state, false)
++	state.adjusting = true
++	state.humanoid.Health = math.min(DOWNED.REVIVE_HEALTH, Config.MAX_HEALTH)
++	state.adjusting = false
++	state.lastHealth = state.humanoid.Health
++	return true
++end
++
++-- Server API for weapons/monsters: damage a player through armour.
++-- `source` is a label for the damage origin (e.g. "Zombie"), stored in LastDamageSource.
++function HealthService.damage(player: Player, amount: number, source: string?)
++	local state = states[player]
++	if state and isAlive(player) and amount == amount and amount > 0 then
++		player:SetAttribute("LastDamageSource", source or "Unknown")
++		state.humanoid:TakeDamage(amount)
++	end
++end
++
++function HealthService.addArmour(player: Player, amount: number)
++	setArmour(player, HealthMath.addArmour(getArmour(player), Config.MAX_ARMOUR, amount))
++end
++
++local function onHealthChanged(player: Player, state: State, newHealth: number)
++	if state.adjusting then
++		return
++	end
++	local old = state.lastHealth
++	if newHealth < old then
++		-- Damage: re-route through armour.
++		local dmg = old - newHealth
++		local h, a = HealthMath.applyDamage(old, getArmour(player), dmg)
++		setArmour(player, a)
++		cancelHeal(player, state, "damaged")
++		if h ~= newHealth then
++			state.adjusting = true
++			state.humanoid.Health = h
++			state.adjusting = false
++		end
++		newHealth = h
++		if
++			DOWNED.ENABLED
++			and HealthMath.shouldGoDowned(h, countHelpers(player), state.downed)
++		then
++			goDowned(player, state)
++			return
++		end
++	end
++	state.lastHealth = newHealth
++	Remotes.HealthChanged:FireClient(player, newHealth, getArmour(player))
++end
++
++local function cpName(part: Instance): string
++	local n = part:GetAttribute("CheckpointName")
++	return if type(n) == "string" then n else part.Name
++end
++
++local function lookupRespawnPoints(): { [string]: Vector3 }
++	local points: { [string]: Vector3 } = {}
++	for _, inst in CollectionService:GetTagged(Config.CHECKPOINT_TAG) do
++		if inst:IsA("BasePart") then
++			points[cpName(inst)] = inst.Position
++		end
++	end
++	local map = Workspace:FindFirstChild("Map")
++	local spawn = if map then map:FindFirstChild(Config.FALLBACK_SPAWN) else nil
++	if spawn and spawn:IsA("BasePart") then
++		points.DowntownSpawn = spawn.Position
++	end
++	return points
++end
++
++local function placeAtRespawn(player: Player, character: Model)
++	local last = player:GetAttribute("LastCheckpoint")
++	local point = HealthMath.pickRespawnPoint(lookupRespawnPoints(), if type(last) == "string" then last else nil)
++	if point then
++		character:PivotTo(CFrame.new(point + Vector3.new(0, 4, 0)))
++	end
++end
++
++local function onCharacter(player: Player, character: Model)
++	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
++	if not humanoid then
++		return
++	end
++	local state: State = {
++		humanoid = humanoid,
++		lastHealth = Config.MAX_HEALTH,
++		downed = false,
++		healToken = 0,
++		healing = nil,
++		nextHealAt = 0,
++		downToken = 0,
++		adjusting = false,
++		lastRequestAt = 0,
++		reviveToken = 0,
++	}
++	states[player] = state
++	humanoid.MaxHealth = Config.MAX_HEALTH
++	humanoid.Health = Config.MAX_HEALTH
++	state.lastHealth = Config.MAX_HEALTH
++	setArmour(player, 0) -- armour is worn gear, lost on death; loot is kept (see README)
++	player:SetAttribute("Downed", false)
++	player:SetAttribute("Healing", nil)
++
++	humanoid.HealthChanged:Connect(function(h)
++		onHealthChanged(player, state, h)
++	end)
++	humanoid.Died:Connect(function()
++		cancelHeal(player, state, "died")
++		state.downToken += 1
++		player:SetAttribute("Downed", false)
++	end)
++
++	if character:WaitForChild("HumanoidRootPart", 10) then
++		placeAtRespawn(player, character)
++	end
++end
++
++-- Starts a timed heal. Returns true if it started. Validates everything.
++function HealthService.useHealingItem(player: Player, itemName: any): boolean
++	if type(itemName) ~= "string" then
++		return false
++	end
++	local item = Config.HEALING_ITEMS[itemName] -- whitelist
++	local state = states[player]
++	if not item or not state or not isAlive(player) or state.downed then
++		return false
++	end
++	if state.healing ~= nil or os.clock() < state.nextHealAt then
++		return false -- busy or on cooldown
++	end
++	if state.humanoid.Health >= Config.MAX_HEALTH then
++		return false
++	end
++	state.healToken += 1
++	local token = state.healToken
++	state.healing = itemName
++	player:SetAttribute("Healing", itemName)
++	Remotes.HealingStarted:FireClient(player, itemName, item.useTime)
++	task.delay(item.useTime, function()
++		if states[player] ~= state or state.healToken ~= token or state.healing ~= itemName then
++			return -- cancelled by damage, death or respawn
++		end
++		state.healing = nil
++		state.nextHealAt = os.clock() + Config.HEAL_COOLDOWN
++		player:SetAttribute("Healing", nil)
++		if state.humanoid.Health <= 0 or state.downed then
++			return
++		end
++		local newHealth = HealthMath.heal(state.humanoid.Health, Config.MAX_HEALTH, item.heal)
++		state.adjusting = true
++		state.humanoid.Health = newHealth
++		state.adjusting = false
++		state.lastHealth = newHealth
++		Remotes.HealingFinished:FireClient(player, itemName)
++		Remotes.HealthChanged:FireClient(player, newHealth, getArmour(player))
++	end)
++	return true
++end
++
++local function rateLimited(player: Player): boolean
++	local state = states[player]
++	if not state then
++		return true
++	end
++	local now = os.clock()
++	if now - state.lastRequestAt < Config.REQUEST_MIN_INTERVAL then
++		return true
++	end
++	state.lastRequestAt = now
++	return false
++end
++
++-- Client asks to revive `target`; the server runs the hold timer and re-checks range.
++local function onReviveRequest(player: Player, target: any)
++	if typeof(target) ~= "Instance" or not target:IsA("Player") or target == player then
++		return
++	end
++	if rateLimited(player) then
++		return
++	end
++	local ts, rs = states[target], states[player]
++	if not ts or not rs or not ts.downed or rs.downed or not isAlive(player) then
++		return
++	end
++	rs.reviveToken += 1
++	local token = rs.reviveToken
++	task.delay(DOWNED.REVIVE_SECONDS, function()
++		if states[player] == rs and rs.reviveToken == token and states[target] == ts then
++			HealthService.revive(target, player)
++		end
++	end)
++end
++
++local function watchCheckpoint(part: Instance)
++	if not part:IsA("BasePart") then
++		return
++	end
++	part.Touched:Connect(function(hit)
++		local player = Players:GetPlayerFromCharacter(hit.Parent)
++		if player and isAlive(player) and player:GetAttribute("LastCheckpoint") ~= cpName(part) then
++			player:SetAttribute("LastCheckpoint", cpName(part))
++		end
++	end)
++end
++
++-- Safe to call more than once.
++function HealthService.start()
++	if started then
++		return
++	end
++	started = true
++
++	Players.RespawnTime = Config.RESPAWN_DELAY
++
++	for _, part in CollectionService:GetTagged(Config.CHECKPOINT_TAG) do
++		watchCheckpoint(part)
++	end
++	CollectionService:GetInstanceAddedSignal(Config.CHECKPOINT_TAG):Connect(watchCheckpoint)
++
++	local function onPlayer(player: Player)
++		player.CharacterAdded:Connect(function(char)
++			onCharacter(player, char)
++		end)
++		if player.Character then
++			task.spawn(onCharacter, player, player.Character)
++		end
++	end
++	Players.PlayerAdded:Connect(onPlayer)
++	for _, p in Players:GetPlayers() do
++		onPlayer(p)
++	end
++	Players.PlayerRemoving:Connect(function(player)
++		states[player] = nil
++	end)
++
++	Remotes.UseHealingItem.OnServerEvent:Connect(function(player: Player, itemName: any)
++		if not rateLimited(player) then
++			HealthService.useHealingItem(player, itemName)
++		end
++	end)
++	Remotes.ReviveRequest.OnServerEvent:Connect(onReviveRequest)
++end
++
++return HealthService
+diff --git a/src/ServerScriptService/Systems/MapBuilder.luau b/src/ServerScriptService/Systems/MapBuilder.luau
+new file mode 100644
+index 0000000..65186b6
+--- /dev/null
++++ b/src/ServerScriptService/Systems/MapBuilder.luau
+@@ -0,0 +1,257 @@
++--!strict
++-- Generates the greybox city map in code. Does nothing if workspace.Map already exists.
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local Workspace = game:GetService("Workspace")
++local CollectionService = game:GetService("CollectionService")
++
++local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
++
++local MapBuilder = {}
++
++local SEED = 20240601
++local GROUND_THICKNESS = 4
++local WALL_HEIGHT = 80
++local ROAD_THICKNESS = 0.4
++local ROAD_CLEARANCE = 20
++local BUILDINGS_PER_ZONE = { Downtown = 14, Suburbs = 24, Industrial = 16, Wastes = 10, DeadZone = 8 }
++
++local function makePart(name: string, size: Vector3, position: Vector3, color: Color3, parent: Instance): Part
++	local part = Instance.new("Part")
++	part.Name = name
++	part.Anchored = true
++	part.Size = size
++	part.Position = position
++	part.Color = color
++	part.Material = Enum.Material.SmoothPlastic
++	part.TopSurface = Enum.SurfaceType.Smooth
++	part.BottomSurface = Enum.SurfaceType.Smooth
++	part.Parent = parent
++	return part
++end
++
++local function makeContainer(className: string, name: string, parent: Instance, persistent: boolean?): Instance
++	local container = Instance.new(className)
++	container.Name = name
++	if persistent and container:IsA("Model") then
++		container.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
++	end
++	container.Parent = parent
++	return container
++end
++
++local function buildGround(map: Instance)
++	local folder = makeContainer("Folder", "Ground", map)
++	for _, cfg in ZoneMap.ZONE_CONFIGS do
++		for index, box in ZoneMap.getRingBoxes(cfg.name) do
++			makePart(
++				("%sGround_%d"):format(cfg.name, index),
++				Vector3.new(box.sx, GROUND_THICKNESS, box.sz),
++				Vector3.new(box.cx, -GROUND_THICKNESS / 2, box.cz),
++				cfg.color,
++				folder
++			)
++		end
++	end
++end
++
++local function buildRoads(map: Instance, roads: { ZoneMap.Road })
++	local folder = makeContainer("Folder", "Roads", map)
++	for _, road in roads do
++		makePart(
++			road.name,
++			Vector3.new(road.sx, ROAD_THICKNESS, road.sz),
++			Vector3.new(road.cx, ROAD_THICKNESS / 2, road.cz),
++			Color3.fromRGB(45, 45, 50),
++			folder
++		)
++	end
++end
++
++local LAMP_SPACING = 120
++local LAMP_HEIGHT = 16
++
++local function makeLamp(name: string, x: number, z: number, parent: Instance)
++	local pole = makePart(name .. "_Pole", Vector3.new(1, LAMP_HEIGHT, 1), Vector3.new(x, LAMP_HEIGHT / 2, z), Color3.fromRGB(40, 40, 45), parent)
++	local lamp = makePart(name, Vector3.new(2, 1, 2), Vector3.new(x, LAMP_HEIGHT + 0.5, z), Color3.fromRGB(255, 236, 170), parent)
++	lamp.Material = Enum.Material.Neon
++	local light = Instance.new("PointLight")
++	light.Name = "Light"
++	light.Range = 45
++	light.Brightness = 2
++	light.Color = Color3.fromRGB(255, 220, 150)
++	light.Enabled = false -- DayNightService switches it on at dusk/night
++	light.Parent = lamp
++	CollectionService:AddTag(lamp, "StreetLight")
++	pole.CanCollide = false
++end
++
++local function buildStreetLights(map: Instance, roads: { ZoneMap.Road })
++	local folder = makeContainer("Folder", "StreetLights", map)
++	local count = 0
++	for _, road in roads do
++		local alongX = road.sx >= road.sz
++		local length = if alongX then road.sx else road.sz
++		local side = (if alongX then road.sz else road.sx) / 2 + 2
++		local n = math.max(1, math.floor(length / LAMP_SPACING))
++		for i = 1, n do
++			local offset = -length / 2 + (i - 0.5) * (length / n)
++			local x = if alongX then road.cx + offset else road.cx + side
++			local z = if alongX then road.cz + side else road.cz + offset
++			count += 1
++			makeLamp(("StreetLight_%d"):format(count), x, z, folder)
++		end
++	end
++end
++
++local function nearRoad(x: number, z: number, halfX: number, halfZ: number, roads: { ZoneMap.Road }): boolean
++	for _, road in roads do
++		if
++			math.abs(x - road.cx) < road.sx / 2 + halfX + ROAD_CLEARANCE
++			and math.abs(z - road.cz) < road.sz / 2 + halfZ + ROAD_CLEARANCE
++		then
++			return true
++		end
++	end
++	return false
++end
++
++local function buildBlockouts(map: Instance, roads: { ZoneMap.Road })
++	local folder = makeContainer("Folder", "Blockouts", map)
++	local rng = Random.new(SEED)
++	for _, cfg in ZoneMap.ZONE_CONFIGS do
++		local boxes = ZoneMap.getRingBoxes(cfg.name)
++		local wanted = BUILDINGS_PER_ZONE[cfg.name] or 8
++		local placed, attempts = 0, 0
++		while placed < wanted and attempts < wanted * 30 do
++			attempts += 1
++			local box = boxes[rng:NextInteger(1, #boxes)]
++			local sx, sz = rng:NextInteger(16, 50), rng:NextInteger(16, 50)
++			local height = rng:NextInteger(12, 60)
++			local x = box.cx + rng:NextNumber(-1, 1) * math.max(box.sx / 2 - sx / 2 - 4, 0)
++			local z = box.cz + rng:NextNumber(-1, 1) * math.max(box.sz / 2 - sz / 2 - 4, 0)
++			if not nearRoad(x, z, sx / 2, sz / 2, roads) then
++				placed += 1
++				makePart(
++					("%sBuilding_%d"):format(cfg.name, placed),
++					Vector3.new(sx, height, sz),
++					Vector3.new(x, height / 2, z),
++					cfg.color:Lerp(Color3.fromRGB(90, 90, 90), 0.6),
++					folder
++				)
++			end
++		end
++	end
++end
++
++local function buildWallAndGate(map: Instance)
++	local wall = makeContainer("Model", "Wall", map, true)
++	local gate = makeContainer("Model", "Gate", map, true)
++	local inner, outer = ZoneMap.WALL_INNER, ZoneMap.WALL_OUTER
++	local thick = outer - inner
++	local mid = (outer + inner) / 2
++	local y = WALL_HEIGHT / 2
++	local color = Color3.fromRGB(70, 70, 75)
++	local halfGap = ZoneMap.GATE_WIDTH / 2
++	makePart("Wall_North", Vector3.new(2 * outer, WALL_HEIGHT, thick), Vector3.new(0, y, -mid), color, wall)
++	makePart("Wall_South", Vector3.new(2 * outer, WALL_HEIGHT, thick), Vector3.new(0, y, mid), color, wall)
++	makePart("Wall_West", Vector3.new(thick, WALL_HEIGHT, 2 * inner), Vector3.new(-mid, y, 0), color, wall)
++	-- East wall is split by the Gate opening centred on z = 0.
++	local eastLen = inner - halfGap
++	local eastOffset = halfGap + eastLen / 2
++	makePart("Wall_East_A", Vector3.new(thick, WALL_HEIGHT, eastLen), Vector3.new(mid, y, -eastOffset), color, wall)
++	makePart("Wall_East_B", Vector3.new(thick, WALL_HEIGHT, eastLen), Vector3.new(mid, y, eastOffset), color, wall)
++
++	makePart(
++		"GateDoor",
++		Vector3.new(thick, WALL_HEIGHT, ZoneMap.GATE_WIDTH),
++		Vector3.new(mid, y, 0),
++		Color3.fromRGB(150, 40, 40),
++		gate
++	)
++	local trigger = makePart(
++		"GateTrigger",
++		Vector3.new(30, 20, ZoneMap.GATE_WIDTH),
++		Vector3.new(inner - 20, 10, 0),
++		Color3.fromRGB(255, 200, 0),
++		gate
++	)
++	trigger.Transparency = 1
++	trigger.CanCollide = false
++	trigger.CanQuery = true
++	trigger.CanTouch = true
++end
++
++local function buildRegions(map: Instance)
++	local folder = makeContainer("Folder", "Regions", map)
++	for _, cfg in ZoneMap.ZONE_CONFIGS do
++		for index, box in ZoneMap.getRingBoxes(cfg.name) do
++			local height = 200
++			local part = makePart(
++				("%sRegion_%d"):format(cfg.name, index),
++				Vector3.new(box.sx, height, box.sz),
++				Vector3.new(box.cx, height / 2 - GROUND_THICKNESS, box.cz),
++				cfg.color,
++				folder
++			)
++			part.Transparency = 1
++			part.CanCollide = false
++			part.CanQuery = true
++			part.CanTouch = false
++			part:SetAttribute("ZoneName", cfg.name)
++		end
++	end
++end
++
++local function buildSpawn(map: Instance)
++	local spawn = Instance.new("SpawnLocation")
++	spawn.Name = "DowntownSpawn"
++	spawn.Anchored = true
++	spawn.Size = Vector3.new(12, 1, 12)
++	spawn.Position = Vector3.new(40, 0.5, 40) -- Downtown, clear of the arterial roads
++	spawn.Neutral = true
++	spawn.Parent = map
++end
++
++-- One safehouse marker per zone, mid-ring and clear of the arterial roads.
++-- HealthService listens for the "Checkpoint" tag and records the touched one as LastCheckpoint.
++local function buildCheckpoints(map: Instance)
++	local folder = makeContainer("Folder", "Checkpoints", map)
++	for _, cfg in ZoneMap.ZONE_CONFIGS do
++		local mid = (cfg.innerHalfSize + cfg.outerHalfSize) / 2
++		local marker = makePart(
++			"Checkpoint_" .. cfg.name,
++			Vector3.new(14, 1, 14),
++			Vector3.new(mid, 0.5, 60),
++			Color3.fromRGB(80, 200, 120),
++			folder
++		)
++		marker.Material = Enum.Material.Neon
++		marker.CanCollide = false
++		marker.CanTouch = true
++		marker:SetAttribute("ZoneName", cfg.name)
++		marker:SetAttribute("CheckpointName", marker.Name)
++		CollectionService:AddTag(marker, "Checkpoint")
++	end
++end
++
++-- Returns the new Map model, or nil if workspace.Map already existed.
++function MapBuilder.build(): Instance?
++	if Workspace:FindFirstChild("Map") then
++		return nil
++	end
++	local map = Instance.new("Model")
++	map.Name = "Map"
++	local roads = ZoneMap.getRoadSegments()
++	buildGround(map)
++	buildRoads(map, roads)
++	buildStreetLights(map, roads)
++	buildBlockouts(map, roads)
++	buildWallAndGate(map)
++	buildRegions(map)
++	buildSpawn(map)
++	buildCheckpoints(map)
++	map.Parent = Workspace
++	return map
++end
++
++return MapBuilder
+diff --git a/src/ServerScriptService/Systems/WeaponService.luau b/src/ServerScriptService/Systems/WeaponService.luau
+new file mode 100644
+index 0000000..f60cb7f
+--- /dev/null
++++ b/src/ServerScriptService/Systems/WeaponService.luau
+@@ -0,0 +1,263 @@
++--!strict
++-- Server-authoritative weapons. The client only reports a shot (weapon id, aim point, claimed target).
++-- Flow: ownership/ammo/cooldown (WeaponState) -> HitValidator -> the server's own raycast/overlap
++-- -> WeaponDamage.compute -> HealthService.damage (players) or Humanoid:TakeDamage (NPCs).
++-- Guns and melee share this one path.
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++
++local Remotes = require(ReplicatedStorage.Remotes)
++local HitValidator = require(ReplicatedStorage.Shared.HitValidator)
++local WeaponDamage = require(ReplicatedStorage.Shared.WeaponDamage)
++local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
++local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
++local HealthService = require(script.Parent.HealthService)
++
++local STARTING_RESERVE_MAGS = 3
++local RAY_SLACK = 3 -- studs added to the server ray
++local TARGET_RADIUS = 3 -- studs, body size used by the cone check
++local MAX_AIM_DISTANCE = 2000
++local MAX_ORIGIN_OFFSET = 5 -- studs a client ray origin may differ from the head
++
++local states: { [Player]: { [string]: WeaponState.State } } = {}
++local started = false
++
++local WeaponService = {}
++
++local function getState(player: Player, config: any): WeaponState.State
++	local perPlayer = states[player]
++	if not perPlayer then
++		perPlayer = {}
++		states[player] = perPlayer
++	end
++	local st = perPlayer[config.id]
++	if not st then
++		st = WeaponState.new(config, config.magSize * STARTING_RESERVE_MAGS)
++		perPlayer[config.id] = st
++	end
++	return st
++end
++
++local function toVec(v: Vector3): HitValidator.Vec
++	return { x = v.X, y = v.Y, z = v.Z }
++end
++
++local function isFiniteVector(v: any): boolean
++	return typeof(v) == "Vector3"
++		and v.X == v.X
++		and v.Y == v.Y
++		and v.Z == v.Z
++		and v.Magnitude < MAX_AIM_DISTANCE * 4
++end
++
++local function getHumanoid(model: Instance?): Humanoid?
++	return if model then model:FindFirstChildOfClass("Humanoid") else nil
++end
++
++local function isAlive(character: Model?): boolean
++	local hum = getHumanoid(character)
++	return hum ~= nil and hum.Health > 0 and character ~= nil and character:FindFirstChild("HumanoidRootPart") ~= nil
++end
++
++-- The player must hold a Tool whose WeaponId attribute matches.
++local function holdsWeapon(character: Model, weaponId: string): boolean
++	local tool = character:FindFirstChildOfClass("Tool")
++	return tool ~= nil and tool:GetAttribute("WeaponId") == weaponId
++end
++
++local function spreadDirection(dir: Vector3, maxDeg: number): Vector3
++	local angle = math.rad(maxDeg) * math.sqrt(math.random())
++	local roll = math.random() * math.pi * 2
++	local cf = CFrame.lookAt(Vector3.zero, dir)
++	return (cf * CFrame.Angles(0, 0, roll) * CFrame.Angles(angle, 0, 0)).LookVector
++end
++
++local function sendAmmo(player: Player, weaponId: string, st: WeaponState.State)
++	Remotes.AmmoChanged:FireClient(player, weaponId, st.ammo, st.reserve, st.reloading)
++end
++
++-- One server ray at the target. Returns (hit, distance, headshot).
++local function rayHits(origin: Vector3, dir: Vector3, reach: number, params: RaycastParams, target: Model)
++	local result = workspace:Raycast(origin, dir.Unit * reach, params)
++	if result and result.Instance:IsDescendantOf(target) then
++		return true, (result.Position - origin).Magnitude, result.Instance.Name == "Head"
++	end
++	return false, 0, false
++end
++
++-- Melee: a short ray first, then a sphere overlap in front of the swing.
++local function meleeHits(origin: Vector3, dir: Vector3, config: any, params: RaycastParams, target: Model)
++	local hit, dist, head = rayHits(origin, dir, config.range + RAY_SLACK, params, target)
++	if hit then
++		return true, dist, head
++	end
++	local radius = config.range * 0.5 + 1
++	local center = origin + dir.Unit * (config.range * 0.5)
++	local overlap = OverlapParams.new()
++	overlap.FilterType = params.FilterType
++	overlap.FilterDescendantsInstances = params.FilterDescendantsInstances
++	for _, part in workspace:GetPartBoundsInRadius(center, radius, overlap) do
++		if part:IsDescendantOf(target) then
++			return true, (part.Position - origin).Magnitude, false
++		end
++	end
++	return false, 0, false
++end
++
++local function applyToTarget(shooter: Player, targetModel: Model, amount: number, weaponName: string)
++	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
++	if targetPlayer then
++		HealthService.damage(targetPlayer, amount, weaponName)
++	else
++		local hum = getHumanoid(targetModel)
++		if hum then
++			hum:TakeDamage(amount)
++		end
++	end
++end
++
++local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint: any, targetModel: any)
++	if type(weaponId) ~= "string" then
++		return
++	end
++	local config = WeaponConfigs.get(weaponId)
++	if not config or not isFiniteVector(clientOrigin) or not isFiniteVector(aimPoint) then
++		return
++	end
++	if targetModel ~= nil and (typeof(targetModel) ~= "Instance" or not targetModel:IsA("Model")) then
++		return
++	end
++	local character = player.Character
++	if not character or not isAlive(character) or not holdsWeapon(character, config.id) then
++		return
++	end
++	if player:GetAttribute("Downed") == true then
++		return
++	end
++
++	local st = getState(player, config)
++	local now = os.clock()
++	local prevShot = st.lastFireTime
++	local fired = WeaponState.fire(st, now) -- server owns ammo, cooldown and the reload lock
++	if not fired then
++		return
++	end
++	sendAmmo(player, config.id, st)
++	for _, other in Players:GetPlayers() do
++		if other ~= player then
++			Remotes.WeaponFired:FireClient(other, player, config.id)
++		end
++	end
++
++	if targetModel == nil or targetModel == character then
++		return -- shot at nothing (or yourself): ammo spent, no damage
++	end
++	local targetHum = getHumanoid(targetModel)
++	local targetRoot = targetModel:FindFirstChild("HumanoidRootPart")
++	if not targetHum or targetHum.Health <= 0 or not targetRoot or not targetRoot:IsA("BasePart") then
++		return
++	end
++
++	local head = character:FindFirstChild("Head")
++	local headPos = if head and head:IsA("BasePart") then head.Position else (character :: any).HumanoidRootPart.Position
++	-- Use the client's ray origin (camera) only if it is within a few studs of the head.
++	local origin = if (clientOrigin :: Vector3 - headPos).Magnitude <= MAX_ORIGIN_OFFSET then clientOrigin :: Vector3 else headPos
++	local aim = aimPoint - origin
++	if aim.Magnitude < 0.01 or aim.Magnitude > MAX_AIM_DISTANCE then
++		return
++	end
++	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
++
++	local ok = HitValidator.validate({
++		config = config,
++		now = now,
++		lastShotTime = prevShot,
++		shooterId = player.UserId,
++		shooterAlive = true,
++		targetId = if targetPlayer then targetPlayer.UserId else math.huge,
++		shooterPos = toVec(origin),
++		targetPos = toVec(targetRoot.Position),
++		targetRadius = TARGET_RADIUS,
++		direction = toVec(aim),
++	})
++	if not ok then
++		return
++	end
++
++	-- Server-side hit check from the real character position.
++	local params = RaycastParams.new()
++	params.FilterType = Enum.RaycastFilterType.Exclude
++	params.FilterDescendantsInstances = { character }
++	local hits, distance, headshot = 0, 0, false
++	if config.class == "Melee" then
++		local hit, d, hs = meleeHits(origin, aim, config, params, targetModel)
++		if hit then
++			hits, distance, headshot = 1, d, hs
++		end
++	else
++		local reach = config.range + RAY_SLACK
++		for _ = 1, config.pellets do
++			-- Single shots follow the client's aim (the cone check bounds it);
++			-- only multi-pellet weapons get server-chosen pellet spread.
++			local dir = if config.pellets > 1 then spreadDirection(aim.Unit, config.spread) else aim.Unit
++			local hit, d, hs = rayHits(origin, dir, reach, params, targetModel)
++			if hit then
++				hits += 1
++				distance = math.max(distance, d)
++				headshot = headshot or hs
++			end
++		end
++	end
++	if hits == 0 then
++		return
++	end
++
++	local amount = WeaponDamage.compute(config, { distance = distance, headshot = headshot, pellets = hits })
++	if amount <= 0 then
++		return
++	end
++	applyToTarget(player, targetModel, amount, config.name)
++	Remotes.DamageDealt:FireClient(player, config.id, amount, headshot, targetHum.Health <= 0)
++end
++
++local function onReload(player: Player, weaponId: any)
++	local config = WeaponConfigs.get(weaponId)
++	local character = player.Character
++	if not config or not character or not isAlive(character) or not holdsWeapon(character, config.id) then
++		return
++	end
++	local st = getState(player, config)
++	if not WeaponState.startReload(st, os.clock()) then
++		return
++	end
++	sendAmmo(player, config.id, st)
++	task.delay(config.reloadTime, function()
++		if states[player] ~= nil and st.reloading and WeaponState.finishReload(st, os.clock()) then
++			sendAmmo(player, config.id, st)
++		end
++	end)
++end
++
++-- Safe to call more than once.
++function WeaponService.start()
++	if started then
++		return
++	end
++	started = true
++	Remotes.RequestFireWeapon.OnServerEvent:Connect(onFire)
++	Remotes.RequestReloadWeapon.OnServerEvent:Connect(onReload)
++	Players.PlayerRemoving:Connect(function(player)
++		states[player] = nil
++	end)
++	local function hookPlayer(player: Player)
++		player.CharacterAdded:Connect(function()
++			states[player] = nil -- respawn resets ammo (loot is kept, see README)
++		end)
++	end
++	Players.PlayerAdded:Connect(hookPlayer)
++	for _, player in Players:GetPlayers() do
++		hookPlayer(player)
++	end
++end
++
++return WeaponService
+diff --git a/src/ServerScriptService/Systems/ZoneService.luau b/src/ServerScriptService/Systems/ZoneService.luau
+new file mode 100644
+index 0000000..a345df8
+--- /dev/null
++++ b/src/ServerScriptService/Systems/ZoneService.luau
+@@ -0,0 +1,111 @@
++--!strict
++-- Tracks which zone each player is in and announces changes.
++-- Zone maths come from ZoneMap (no second copy of the boundaries).
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++
++local Remotes = require(ReplicatedStorage.Remotes)
++local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
++
++local CHECK_INTERVAL = 0.35 -- seconds between zone checks
++
++type Listener = (player: Player, newZone: string, oldZone: string?) -> ()
++
++-- Small Connect-style signal.
++local listeners: { Listener } = {}
++local ZoneChanged = {}
++function ZoneChanged:Connect(fn: Listener)
++	table.insert(listeners, fn)
++	local connected = true
++	return {
++		Disconnect = function()
++			if connected then
++				connected = false
++				local i = table.find(listeners, fn)
++				if i then
++					table.remove(listeners, i)
++				end
++			end
++		end,
++	}
++end
++
++local playerZones: { [Player]: string } = {}
++local started = false
++
++local ZoneService = {
++	ZoneChanged = ZoneChanged,
++	CHECK_INTERVAL = CHECK_INTERVAL,
++}
++
++-- Pure: returns (changed, zoneToKeep). A nil new zone keeps the previous one and never fires.
++function ZoneService._computeTransition(prevZone: string?, newZone: string?): (boolean, string?)
++	if newZone == nil then
++		return false, prevZone
++	end
++	if newZone == prevZone then
++		return false, prevZone
++	end
++	return true, newZone
++end
++
++function ZoneService.getZoneAt(pos: Vector3): string?
++	return ZoneMap.getZoneAt(pos)
++end
++
++function ZoneService.getPlayerZone(player: Player): string?
++	return playerZones[player]
++end
++
++function ZoneService.getPlayersInZone(zone: string): { Player }
++	local result: { Player } = {}
++	for player, z in playerZones do
++		if z == zone then
++			table.insert(result, player)
++		end
++	end
++	return result
++end
++
++local function updatePlayer(player: Player)
++	local character = player.Character
++	local root = character and character:FindFirstChild("HumanoidRootPart")
++	if not root or not root:IsA("BasePart") then
++		return
++	end
++	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
++	if humanoid and humanoid.Health <= 0 then
++		return
++	end
++	local old = playerZones[player]
++	local changed, zone = ZoneService._computeTransition(old, ZoneMap.getZoneAt(root.Position))
++	if not changed or zone == nil then
++		return
++	end
++	playerZones[player] = zone
++	player:SetAttribute("Zone", zone)
++	for _, fn in table.clone(listeners) do
++		task.spawn(fn, player, zone, old)
++	end
++	Remotes.ZoneChanged:FireClient(player, zone, old)
++end
++
++function ZoneService.start()
++	if started then
++		return
++	end
++	started = true
++	Players.PlayerRemoving:Connect(function(player)
++		playerZones[player] = nil
++	end)
++	task.spawn(function()
++		while true do
++			for _, player in Players:GetPlayers() do
++				updatePlayer(player)
++			end
++			task.wait(CHECK_INTERVAL)
++		end
++	end)
++end
++
++return ZoneService
+diff --git a/src/ServerStorage/LootTemplates/.gitkeep b/src/ServerStorage/LootTemplates/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/ServerStorage/MonsterTemplates/.gitkeep b/src/ServerStorage/MonsterTemplates/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/StarterPlayer/StarterCharacterScripts/.gitkeep b/src/StarterPlayer/StarterCharacterScripts/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/StarterPlayer/StarterPlayerScripts/Client.client.luau b/src/StarterPlayer/StarterPlayerScripts/Client.client.luau
+new file mode 100644
+index 0000000..4d21bbb
+--- /dev/null
++++ b/src/StarterPlayer/StarterPlayerScripts/Client.client.luau
+@@ -0,0 +1,5 @@
++--!strict
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local Constants = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Constants"))
++
++print(("[%s] client started"):format(Constants.GAME_NAME))
+diff --git a/src/StarterPlayer/StarterPlayerScripts/Input/WeaponController.client.luau b/src/StarterPlayer/StarterPlayerScripts/Input/WeaponController.client.luau
+new file mode 100644
+index 0000000..a9eda42
+--- /dev/null
++++ b/src/StarterPlayer/StarterPlayerScripts/Input/WeaponController.client.luau
+@@ -0,0 +1,230 @@
++--!strict
++-- Sound ids come from Configs/Weapons and are PLACEHOLDERS (rbxassetid://0, silent) until HUMAN replaces them.
++-- Client weapon input, muzzle flash, sounds and hit markers. The client only REPORTS shots;
++-- the server decides ammo, hits and damage. Local WeaponState is prediction for the HUD only.
++local Debris = game:GetService("Debris")
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local UserInputService = game:GetService("UserInputService")
++
++local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
++local WeaponConfigs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponConfigs"))
++local WeaponState = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponState"))
++
++local player = Players.LocalPlayer
++local camera = workspace.CurrentCamera
++
++type Current = { tool: Tool, config: any, state: WeaponState.State }
++local current: Current? = nil
++local firing = false
++
++local gui = Instance.new("ScreenGui")
++gui.Name = "WeaponHud"
++gui.ResetOnSpawn = false
++gui.Parent = player:WaitForChild("PlayerGui")
++
++local marker = Instance.new("TextLabel")
++marker.AnchorPoint = Vector2.new(0.5, 0.5)
++marker.Position = UDim2.fromScale(0.5, 0.5)
++marker.Size = UDim2.fromOffset(40, 40)
++marker.BackgroundTransparency = 1
++marker.Text = "X"
++marker.Font = Enum.Font.GothamBold
++marker.TextSize = 32
++marker.TextTransparency = 1
++marker.Parent = gui
++
++local ammoLabel = Instance.new("TextLabel")
++ammoLabel.AnchorPoint = Vector2.new(1, 1)
++ammoLabel.Position = UDim2.new(1, -20, 1, -20)
++ammoLabel.Size = UDim2.fromOffset(160, 40)
++ammoLabel.BackgroundTransparency = 1
++ammoLabel.TextColor3 = Color3.new(1, 1, 1)
++ammoLabel.TextSize = 28
++ammoLabel.Font = Enum.Font.GothamBold
++ammoLabel.Text = ""
++ammoLabel.Parent = gui
++
++local function refreshAmmo()
++	local c = current
++	if not c or c.config.class == "Melee" then
++		ammoLabel.Text = ""
++	elseif c.state.reloading then
++		ammoLabel.Text = "Reloading..."
++	else
++		ammoLabel.Text = ("%d / %d"):format(c.state.ammo, c.state.reserve)
++	end
++end
++
++local function playSound(id: string?, parent: Instance?)
++	if not id or not parent then
++		return
++	end
++	local s = Instance.new("Sound")
++	s.SoundId = id
++	s.Parent = parent
++	s:Play()
++	Debris:AddItem(s, 3)
++end
++
++local function showHitMarker(headshot: boolean, killed: boolean)
++	marker.TextColor3 = if killed
++		then Color3.fromRGB(255, 60, 60)
++		elseif headshot then Color3.fromRGB(255, 200, 0)
++		else Color3.new(1, 1, 1)
++	marker.TextTransparency = 0
++	task.delay(0.12, function()
++		marker.TextTransparency = 1
++	end)
++end
++
++local function muzzleFlash(tool: Tool)
++	local muzzle = tool:FindFirstChild("Muzzle", true)
++	if not muzzle or not muzzle:IsA("Attachment") then
++		return
++	end
++	local light = muzzle:FindFirstChildOfClass("PointLight")
++	if not light then
++		light = Instance.new("PointLight")
++		light.Color = Color3.fromRGB(255, 200, 100)
++		light.Range = 10
++		light.Enabled = false
++		light.Parent = muzzle
++	end
++	local l = light :: PointLight
++	l.Enabled = true
++	local emitter = muzzle:FindFirstChildOfClass("ParticleEmitter")
++	if emitter then
++		emitter:Emit(8)
++	end
++	task.delay(0.05, function()
++		l.Enabled = false
++	end)
++end
++
++local function equip(tool: Tool)
++	local config = WeaponConfigs.get(tool:GetAttribute("WeaponId"))
++	if config then
++		current = { tool = tool, config = config, state = WeaponState.new(config, config.magSize * 3) }
++		refreshAmmo()
++	end
++end
++
++local function unequip(tool: Tool)
++	if current and current.tool == tool then
++		current = nil
++		firing = false
++		refreshAmmo()
++	end
++end
++
++local function tryFire()
++	local c = current
++	if not c or not WeaponState.fire(c.state, os.clock()) then
++		return
++	end
++	local origin = camera.CFrame.Position
++	local params = RaycastParams.new()
++	params.FilterType = Enum.RaycastFilterType.Exclude
++	params.FilterDescendantsInstances = { player.Character :: Instance }
++	local dir = camera.CFrame.LookVector * c.config.range
++	local result = workspace:Raycast(origin, dir, params)
++	local aimPoint = if result then result.Position else origin + dir
++	local targetModel: Model? = nil
++	if result then
++		local model = result.Instance:FindFirstAncestorOfClass("Model")
++		if model and model:FindFirstChildOfClass("Humanoid") then
++			targetModel = model
++		end
++	end
++	muzzleFlash(c.tool)
++	playSound(c.config.sounds.fire, c.tool:FindFirstChild("Handle"))
++	refreshAmmo()
++	Remotes.RequestFireWeapon:FireServer(c.config.id, origin, aimPoint, targetModel)
++end
++
++local function tryReload()
++	local c = current
++	if c and WeaponState.startReload(c.state, os.clock()) then
++		playSound(c.config.sounds.reload, c.tool:FindFirstChild("Handle"))
++		Remotes.RequestReloadWeapon:FireServer(c.config.id)
++		refreshAmmo()
++	end
++end
++
++local function watchCharacter(character: Model)
++	character.ChildAdded:Connect(function(child)
++		if child:IsA("Tool") then
++			equip(child)
++		end
++	end)
++	character.ChildRemoved:Connect(function(child)
++		if child:IsA("Tool") then
++			unequip(child)
++		end
++	end)
++end
++if player.Character then
++	watchCharacter(player.Character)
++end
++player.CharacterAdded:Connect(watchCharacter)
++
++UserInputService.InputBegan:Connect(function(input, processed)
++	if processed then
++		return
++	end
++	if input.UserInputType == Enum.UserInputType.MouseButton1 then
++		local c = current
++		if not c then
++			return
++		end
++		if c.config.automatic == true then
++			firing = true
++			task.spawn(function()
++				while firing and current == c do
++					tryFire()
++					task.wait(1 / c.config.fireRate)
++				end
++			end)
++		else
++			tryFire()
++		end
++	elseif input.KeyCode == Enum.KeyCode.R then
++		tryReload()
++	end
++end)
++UserInputService.InputEnded:Connect(function(input)
++	if input.UserInputType == Enum.UserInputType.MouseButton1 then
++		firing = false
++	end
++end)
++
++-- The server is authoritative for ammo: sync the local prediction.
++Remotes.AmmoChanged.OnClientEvent:Connect(function(weaponId: string, ammo: number, reserve: number, reloading: boolean)
++	local c = current
++	if c and c.config.id == weaponId then
++		c.state.ammo, c.state.reserve = ammo, reserve
++		if not reloading then
++			WeaponState.cancelReload(c.state)
++		end
++		refreshAmmo()
++	end
++end)
++
++Remotes.DamageDealt.OnClientEvent:Connect(function(weaponId: string, _amount: number, headshot: boolean, killed: boolean)
++	showHitMarker(headshot, killed)
++	local config = WeaponConfigs.get(weaponId)
++	if config then
++		playSound(config.sounds.hit, gui)
++	end
++end)
++
++-- Other players' shots: flash and sound on their equipped Tool.
++Remotes.WeaponFired.OnClientEvent:Connect(function(shooter: Player, weaponId: string)
++	local config = WeaponConfigs.get(weaponId)
++	local tool = if shooter.Character then shooter.Character:FindFirstChildOfClass("Tool") else nil
++	if config and tool then
++		muzzleFlash(tool)
++		playSound(config.sounds.fire, tool:FindFirstChild("Handle"))
++	end
++end)
+diff --git a/src/StarterPlayer/StarterPlayerScripts/UI/.gitkeep b/src/StarterPlayer/StarterPlayerScripts/UI/.gitkeep
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/StarterPlayer/StarterPlayerScripts/UI/DayNightHud.client.luau b/src/StarterPlayer/StarterPlayerScripts/UI/DayNightHud.client.luau
+new file mode 100644
+index 0000000..2dbbd8f
+--- /dev/null
++++ b/src/StarterPlayer/StarterPlayerScripts/UI/DayNightHud.client.luau
+@@ -0,0 +1,92 @@
++--!strict
++-- Day/night HUD. Read-only: derives countdowns from Workspace attributes
++-- (DayPhase, NightStartsAt) and workspace:GetServerTimeNow(). Never sets the clock.
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local RunService = game:GetService("RunService")
++local Workspace = game:GetService("Workspace")
++
++local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DayNightConfig"))
++local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
++
++local gui = Instance.new("ScreenGui")
++gui.Name = "DayNightHud"
++gui.ResetOnSpawn = false
++gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
++
++local label = Instance.new("TextLabel")
++label.Size = UDim2.fromOffset(280, 32)
++label.Position = UDim2.new(0.5, -140, 0, 8)
++label.BackgroundColor3 = Color3.new(0, 0, 0)
++label.BackgroundTransparency = 0.45
++label.TextColor3 = Color3.new(1, 1, 1)
++label.Font = Enum.Font.GothamBold
++label.TextSize = 18
++label.Text = ""
++label.Parent = gui
++
++local banner = Instance.new("TextLabel")
++banner.Size = UDim2.fromOffset(400, 50)
++banner.Position = UDim2.new(0.5, -200, 0.2, 0)
++banner.BackgroundTransparency = 1
++banner.TextColor3 = Color3.new(1, 1, 1)
++banner.TextStrokeTransparency = 0.3
++banner.Font = Enum.Font.GothamBlack
++banner.TextSize = 36
++banner.TextTransparency = 1
++banner.TextStrokeTransparency = 1
++banner.Text = ""
++banner.Parent = gui
++
++local BANNERS: { [string]: string } = {
++	dusk = "Dusk falls...",
++	night = "Night: survive!",
++	dawn = "Dawn breaks",
++	day = "Day",
++}
++
++local bannerToken = 0
++local function showBanner(phase: string)
++	local text = BANNERS[phase]
++	if not text then
++		return
++	end
++	bannerToken += 1
++	local token = bannerToken
++	banner.Text = text
++	banner.TextTransparency = 0
++	banner.TextStrokeTransparency = 0.3
++	task.delay(3, function()
++		if token ~= bannerToken then
++			return
++		end
++		banner.TextTransparency = 1
++		banner.TextStrokeTransparency = 1
++	end)
++end
++
++local function fmt(seconds: number): string
++	local s = math.max(0, math.ceil(seconds))
++	return string.format("%d:%02d", s // 60, s % 60)
++end
++
++local function refresh()
++	local phase = Workspace:GetAttribute("DayPhase")
++	local nightAt = Workspace:GetAttribute("NightStartsAt")
++	if type(phase) ~= "string" or type(nightAt) ~= "number" then
++		label.Text = ""
++		return
++	end
++	local now = Workspace:GetServerTimeNow()
++	if phase == "night" then
++		-- NightStartsAt is frozen at the moment night began
++		label.Text = "Night: survive! Dawn in " .. fmt(nightAt + Config.NIGHT_SECONDS - now)
++	elseif phase == "dawn" then
++		label.Text = "Dawn - night in " .. fmt(nightAt - now)
++	else
++		label.Text = "Night in " .. fmt(nightAt - now)
++	end
++end
++
++Remotes.PhaseChanged.OnClientEvent:Connect(showBanner)
++RunService.RenderStepped:Connect(refresh)
+diff --git a/src/StarterPlayer/StarterPlayerScripts/UI/HealthHud.client.luau b/src/StarterPlayer/StarterPlayerScripts/UI/HealthHud.client.luau
+new file mode 100644
+index 0000000..f830cfd
+--- /dev/null
++++ b/src/StarterPlayer/StarterPlayerScripts/UI/HealthHud.client.luau
+@@ -0,0 +1,124 @@
++--!strict
++-- Health/armour HUD. Read-only: reads Humanoid.Health and the Armour/Downed player attributes.
++-- Keys 4 = Bandage, 5 = Medkit send UseHealingItem; the server decides whether it is allowed.
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local RunService = game:GetService("RunService")
++local UserInputService = game:GetService("UserInputService")
++
++local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("HealthConfig"))
++local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
++
++local player = Players.LocalPlayer
++
++local gui = Instance.new("ScreenGui")
++gui.Name = "HealthHud"
++gui.ResetOnSpawn = false
++gui.Parent = player:WaitForChild("PlayerGui")
++
++local function makeBar(name: string, y: number, color: Color3): (Frame, TextLabel)
++	local back = Instance.new("Frame")
++	back.Name = name
++	back.Size = UDim2.fromOffset(240, 18)
++	back.Position = UDim2.new(0, 16, 1, y)
++	back.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
++	back.BorderSizePixel = 0
++	back.Parent = gui
++	local fill = Instance.new("Frame")
++	fill.Name = "Fill"
++	fill.Size = UDim2.fromScale(1, 1)
++	fill.BackgroundColor3 = color
++	fill.BorderSizePixel = 0
++	fill.Parent = back
++	local text = Instance.new("TextLabel")
++	text.Size = UDim2.fromScale(1, 1)
++	text.BackgroundTransparency = 1
++	text.TextColor3 = Color3.new(1, 1, 1)
++	text.Font = Enum.Font.GothamBold
++	text.TextSize = 13
++	text.Parent = back
++	return fill, text
++end
++
++local healthFill, healthText = makeBar("Health", -64, Color3.fromRGB(200, 50, 50))
++local armourFill, armourText = makeBar("Armour", -42, Color3.fromRGB(70, 130, 220))
++
++local status = Instance.new("TextLabel")
++status.Size = UDim2.fromOffset(240, 20)
++status.Position = UDim2.new(0, 16, 1, -88)
++status.BackgroundTransparency = 1
++status.TextColor3 = Color3.new(1, 1, 1)
++status.TextXAlignment = Enum.TextXAlignment.Left
++status.Font = Enum.Font.GothamBold
++status.TextSize = 14
++status.Text = ""
++status.Parent = gui
++
++local healingText: string? = nil
++local healingEndsAt = 0
++
++Remotes.HealingStarted.OnClientEvent:Connect(function(item: string, useTime: number)
++	healingText = item
++	healingEndsAt = os.clock() + useTime
++end)
++Remotes.HealingFinished.OnClientEvent:Connect(function()
++	healingText = nil
++end)
++Remotes.HealingCancelled.OnClientEvent:Connect(function()
++	healingText = nil
++end)
++
++local downedEndsAt = 0
++Remotes.PlayerDowned.OnClientEvent:Connect(function(userId: number, downed: boolean)
++	if userId == player.UserId then
++		downedEndsAt = if downed then os.clock() + Config.DOWNED.BLEEDOUT_SECONDS else 0
++	end
++end)
++
++local banner = Instance.new("TextLabel")
++banner.Name = "DownedBanner"
++banner.Size = UDim2.fromScale(0.5, 0.08)
++banner.Position = UDim2.fromScale(0.25, 0.12)
++banner.BackgroundColor3 = Color3.fromRGB(120, 0, 0)
++banner.BackgroundTransparency = 0.3
++banner.TextColor3 = Color3.new(1, 1, 1)
++banner.Font = Enum.Font.GothamBold
++banner.TextScaled = true
++banner.Visible = false
++banner.Parent = gui
++
++local KEYS: { [Enum.KeyCode]: string } = {
++	[Enum.KeyCode.Four] = "Bandage",
++	[Enum.KeyCode.Five] = "Medkit",
++}
++UserInputService.InputBegan:Connect(function(input, processed)
++	if processed then
++		return
++	end
++	local item = KEYS[input.KeyCode]
++	if item then
++		Remotes.UseHealingItem:FireServer(item)
++	end
++end)
++
++RunService.RenderStepped:Connect(function()
++	local char = player.Character
++	local humanoid = if char then char:FindFirstChildOfClass("Humanoid") else nil
++	local health = if humanoid then math.max(humanoid.Health, 0) else 0
++	local armourAttr = player:GetAttribute("Armour")
++	local armour = if type(armourAttr) == "number" then armourAttr else 0
++	healthFill.Size = UDim2.fromScale(math.clamp(health / Config.MAX_HEALTH, 0, 1), 1)
++	armourFill.Size = UDim2.fromScale(math.clamp(armour / Config.MAX_ARMOUR, 0, 1), 1)
++	healthText.Text = ("HP %d / %d"):format(math.ceil(health), Config.MAX_HEALTH)
++	armourText.Text = ("Armour %d / %d"):format(math.ceil(armour), Config.MAX_ARMOUR)
++	banner.Visible = false
++	if player:GetAttribute("Downed") == true then
++		status.Text = "DOWNED"
++		banner.Visible = true
++		banner.Text = ("DOWNED - bleeding out in %d s"):format(math.ceil(math.max(downedEndsAt - os.clock(), 0)))
++	elseif healingText then
++		status.Text = ("Using %s... %.1fs"):format(healingText, math.max(healingEndsAt - os.clock(), 0))
++	else
++		status.Text = ""
++	end
++end)
+diff --git a/stylua.toml b/stylua.toml
+new file mode 100644
+index 0000000..eb6b3e0
+--- /dev/null
++++ b/stylua.toml
+@@ -0,0 +1,4 @@
++column_width = 100
++indent_type = "Tabs"
++indent_width = 4
++quote_style = "AutoPreferDouble"
+diff --git a/tests/DayNightMath.spec.luau b/tests/DayNightMath.spec.luau
+new file mode 100644
+index 0000000..c7cfccc
+--- /dev/null
++++ b/tests/DayNightMath.spec.luau
+@@ -0,0 +1,103 @@
++--!nocheck
++-- Spec for DayNightMath. Run under Lune with Roblox-style requires, e.g. `lune run tests/DayNightMath.spec`.
++-- Requires use relative paths to the shared modules (no Roblox services needed).
++local Math = require("../src/ReplicatedStorage/Shared/DayNightMath")
++local Config = require("../src/ReplicatedStorage/Shared/DayNightConfig")
++
++local passed, failed = 0, 0
++local function test(name: string, fn: () -> ())
++	local ok, err = pcall(fn)
++	if ok then
++		passed += 1
++		print("PASS " .. name)
++	else
++		failed += 1
++		print("FAIL " .. name .. ": " .. tostring(err))
++	end
++end
++local function eq(a: any, b: any)
++	if a ~= b then
++		error(("expected %s, got %s"):format(tostring(b), tostring(a)), 2)
++	end
++end
++local function near(a: number, b: number)
++	if math.abs(a - b) > 1e-6 then
++		error(("expected ~%s, got %s"):format(tostring(b), tostring(a)), 2)
++	end
++end
++
++local D, U, N, W = Config.DAY_SECONDS, Config.DUSK_SECONDS, Config.NIGHT_SECONDS, Config.DAWN_SECONDS
++local CYCLE = D + U + N + W
++
++test("config defaults", function()
++	eq(D, 480)
++	eq(N, 300)
++	eq(Math.cycleLength(), CYCLE)
++end)
++
++test("phase boundaries", function()
++	eq(Math.getPhase(0), "day")
++	eq(Math.getPhase(D - 0.001), "day")
++	eq(Math.getPhase(D), "dusk")
++	eq(Math.getPhase(D + U - 0.001), "dusk")
++	eq(Math.getPhase(D + U), "night")
++	eq(Math.getPhase(D + U + N - 0.001), "night")
++	eq(Math.getPhase(D + U + N), "dawn")
++	eq(Math.getPhase(CYCLE - 0.001), "dawn")
++end)
++
++test("wrap-around", function()
++	eq(Math.getPhase(CYCLE), "day")
++	eq(Math.getPhase(CYCLE + D), "dusk")
++	eq(Math.getPhase(5 * CYCLE + D + U), "night")
++	near(Math.getClockTime(CYCLE), Math.getClockTime(0))
++end)
++
++test("clock time ranges", function()
++	near(Math.getClockTime(0), 7)
++	near(Math.getClockTime(D), 17)
++	near(Math.getClockTime(D + U), 19)
++	near(Math.getClockTime(D + U + N / 2), 24 % 24) -- 19 + 5 = 24 -> 0
++	near(Math.getClockTime(D + U + N), 5)
++end)
++
++test("secondsUntilNight", function()
++	near(Math.secondsUntilNight(0), D + U)
++	near(Math.secondsUntilNight(D - 10), 10 + U)
++	near(Math.secondsUntilNight(D), U)
++	near(Math.secondsUntilNight(D + U - 5), 5)
++	eq(Math.secondsUntilNight(D + U), 0)
++	eq(Math.secondsUntilNight(D + U + N - 1), 0)
++	near(Math.secondsUntilNight(D + U + N), W + D + U)
++end)
++
++test("isNightDanger true for zones 1-3 at night only", function()
++	for _, zone in { "Downtown", "Suburbs", "Industrial" } do
++		eq(Math.isNightDanger(zone, "night"), true)
++		eq(Math.isNightDanger(zone, "day"), false)
++		eq(Math.isNightDanger(zone, "dusk"), false)
++		eq(Math.isNightDanger(zone, "dawn"), false)
++	end
++end)
++
++test("isNightDanger false for other zones", function()
++	for _, zone in { "Wastes", "DeadZone", "Gate", "Nowhere" } do
++		eq(Math.isNightDanger(zone, "night"), false)
++		eq(Math.isNightDanger(zone, "day"), false)
++	end
++end)
++
++test("lerpLighting night is darker with closer fog", function()
++	local day, night = Math.lerpLighting(0), Math.lerpLighting(1)
++	eq(day.Brightness, Config.DAY_LIGHTING.Brightness)
++	eq(night.FogEnd, Config.NIGHT_LIGHTING.FogEnd)
++	eq(night.Brightness < day.Brightness, true)
++	eq(night.FogEnd < day.FogEnd, true)
++	eq(night.Ambient[1] < day.Ambient[1], true)
++	eq(Math.lerpLighting(5).Brightness, night.Brightness) -- clamped
++end)
++
++print(("%d passed, %d failed"):format(passed, failed))
++if failed > 0 then
++	error("tests failed")
++end
+diff --git a/tests/HealthMath.spec.luau b/tests/HealthMath.spec.luau
+new file mode 100644
+index 0000000..c4b6422
+--- /dev/null
++++ b/tests/HealthMath.spec.luau
+@@ -0,0 +1,89 @@
++--!nocheck
++-- Spec for HealthMath. Run under Lune/Luau from the repo root, e.g. `lune run tests/HealthMath.spec`.
++local Math = require("../src/ReplicatedStorage/Shared/HealthMath")
++
++local passed, failed = 0, 0
++local function test(name: string, fn: () -> ())
++	local ok, err = pcall(fn)
++	if ok then
++		passed += 1
++		print("PASS " .. name)
++	else
++		failed += 1
++		print("FAIL " .. name .. ": " .. tostring(err))
++	end
++end
++local function eq(a: any, b: any)
++	if a ~= b then
++		error(("expected %s, got %s"):format(tostring(b), tostring(a)), 2)
++	end
++end
++
++test("armour absorbs first and overflow hits health (50,30,40)", function()
++	local h, a, abs = Math.applyDamage(50, 30, 40)
++	eq(h, 40)
++	eq(a, 0)
++	eq(abs, 30)
++end)
++test("armour absorbs everything when enough (50,30,10)", function()
++	local h, a, abs = Math.applyDamage(50, 30, 10)
++	eq(h, 50)
++	eq(a, 20)
++	eq(abs, 10)
++end)
++test("negative damage changes nothing", function()
++	local h, a = Math.applyDamage(50, 30, -10)
++	eq(h, 50)
++	eq(a, 30)
++end)
++test("NaN damage changes nothing", function()
++	local h, a = Math.applyDamage(50, 30, 0 / 0)
++	eq(h, 50)
++	eq(a, 30)
++end)
++test("zero armour: all damage hits health", function()
++	local h, a, abs = Math.applyDamage(50, 0, 20)
++	eq(h, 30)
++	eq(a, 0)
++	eq(abs, 0)
++end)
++test("health never goes below 0", function()
++	local h, a = Math.applyDamage(10, 0, 999)
++	eq(h, 0)
++	eq(a, 0)
++end)
++test("heal clamps to max", function()
++	eq(Math.heal(90, 100, 25), 100)
++	eq(Math.heal(50, 100, 25), 75)
++	eq(Math.heal(50, 100, -5), 50)
++	eq(Math.heal(50, 100, 0 / 0), 50)
++end)
++test("addArmour clamps to max", function()
++	eq(Math.addArmour(90, 100, 50), 100)
++	eq(Math.addArmour(10, 100, 20), 30)
++	eq(Math.addArmour(10, 100, -20), 10)
++end)
++test("shouldGoDowned", function()
++	eq(Math.shouldGoDowned(0, 1, false), true) -- with a teammate
++	eq(Math.shouldGoDowned(0, 0, false), false)
++	eq(Math.shouldGoDowned(0, 2, true), false)
++	eq(Math.shouldGoDowned(10, 2, false), false)
++end)
++test("pickRespawnPoint uses checkpoint, falls back to DowntownSpawn", function()
++	local pts = { DowntownSpawn = "spawn", Checkpoint_Suburbs = "sub" }
++	local p, n = Math.pickRespawnPoint(pts, "Checkpoint_Suburbs")
++	eq(p, "sub")
++	eq(n, "Checkpoint_Suburbs")
++	p, n = Math.pickRespawnPoint(pts, nil)
++	eq(p, "spawn")
++	eq(n, "DowntownSpawn")
++	p, n = Math.pickRespawnPoint(pts, "Checkpoint_Missing")
++	eq(p, "spawn")
++	p = Math.pickRespawnPoint({}, nil)
++	eq(p, nil)
++end)
++
++print(("%d passed, %d failed"):format(passed, failed))
++if failed > 0 then
++	error("spec failed")
++end
+diff --git a/tests/Weapons.spec.luau b/tests/Weapons.spec.luau
+new file mode 100644
+index 0000000..275ac41
+--- /dev/null
++++ b/tests/Weapons.spec.luau
+@@ -0,0 +1,215 @@
++--!nocheck
++-- Spec for the pure weapon modules. Run under Lune/Luau from the repo root: `lune run tests/Weapons.spec`.
++local Check = require("../src/ReplicatedStorage/Shared/WeaponConfigCheck")
++local Damage = require("../src/ReplicatedStorage/Shared/WeaponDamage")
++local State = require("../src/ReplicatedStorage/Shared/WeaponState")
++local Validator = require("../src/ReplicatedStorage/Shared/HitValidator")
++local Types = require("../src/ReplicatedStorage/Shared/AmmoTypes")
++local Pistol = require("../src/ReplicatedStorage/Configs/Weapons/PistolConfig")
++local Rifle = require("../src/ReplicatedStorage/Configs/Weapons/RifleConfig")
++local Shotgun = require("../src/ReplicatedStorage/Configs/Weapons/ShotgunConfig")
++local Bat = require("../src/ReplicatedStorage/Configs/Weapons/BatConfig")
++
++local passed, failed = 0, 0
++local function test(name, fn)
++	local ok, err = pcall(fn)
++	if ok then
++		passed += 1
++		print("PASS " .. name)
++	else
++		failed += 1
++		print("FAIL " .. name .. ": " .. tostring(err))
++	end
++end
++local function eq(a, b)
++	if a ~= b then
++		error(("expected %s, got %s"):format(tostring(b), tostring(a)), 2)
++	end
++end
++
++local function claim(over)
++	local c = {
++		config = Rifle,
++		now = 10,
++		lastShotTime = nil,
++		shooterId = 1,
++		shooterAlive = true,
++		targetId = 2,
++		shooterPos = { x = 0, y = 0, z = 0 },
++		targetPos = { x = 50, y = 0, z = 0 },
++		targetRadius = 3,
++		direction = { x = 1, y = 0, z = 0 },
++	}
++	for k, v in pairs(over or {}) do
++		c[k] = v
++	end
++	return c
++end
++
++test("configs: 4 weapons, one melee, all valid", function()
++	local melee = 0
++	for _, cfg in ipairs({ Pistol, Rifle, Shotgun, Bat }) do
++		local ok, why = Check.validate(cfg, Types)
++		if not ok then
++			error(cfg.id .. ": " .. why)
++		end
++		if cfg.class == "Melee" then
++			melee += 1
++		end
++	end
++	eq(melee, 1)
++end)
++test("configs: bad tier, bad ammo and missing field are rejected", function()
++	local bad = {}
++	for k, v in pairs(Pistol) do
++		bad[k] = v
++	end
++	bad.tier = "Mythic"
++	eq((Check.validate(bad, Types)), false)
++	bad.tier = "Common"
++	bad.ammoType = "Shells"
++	eq((Check.validate(bad, Types)), false)
++	bad.ammoType = "PistolAmmo"
++	bad.damage = nil
++	eq((Check.validate(bad, Types)), false)
++	eq((Check.validate(nil, Types)), false)
++end)
++
++test("spam: firing faster than fireRate is refused by state and validator", function()
++	local s = State.new(Rifle, 90)
++	eq((State.fire(s, 0)), true)
++	local ok, why = State.fire(s, 0.05)
++	eq(ok, false)
++	eq(why, "cooldown")
++	eq((State.fire(s, 0.05 + 1 / Rifle.fireRate)), true)
++	local okV, whyV = Validator.validate(claim({ now = 10.01, lastShotTime = 10 }))
++	eq(okV, false)
++	eq(whyV, "rate_limited")
++	eq((Validator.validate(claim({ now = 11, lastShotTime = 10 }))), true)
++end)
++
++test("range: beyond range + tolerance is refused, inside is accepted", function()
++	local far = claim({ config = Pistol, targetPos = { x = 200, y = 0, z = 0 } })
++	local ok, why = Validator.validate(far)
++	eq(ok, false)
++	eq(why, "out_of_range")
++	eq((Validator.validate(claim({ config = Pistol, targetPos = { x = 119, y = 0, z = 0 } }))), true)
++end)
++
++test("cone: aiming away from the target is refused", function()
++	local ok, why = Validator.validate(claim({ direction = { x = 0, y = 0, z = 1 } }))
++	eq(ok, false)
++	eq(why, "outside_cone")
++	-- 2 degrees off still inside rifle spread (2.5) + tolerance
++	local a = math.rad(2)
++	eq((Validator.validate(claim({ direction = { x = math.cos(a), y = 0, z = math.sin(a) } }))), true)
++end)
++
++test("cone: close shot at a head 2 studs above the root is accepted", function()
++	local c = claim({ targetPos = { x = 5, y = 0, z = 0 }, direction = { x = 5, y = 2, z = 0 } })
++	eq((Validator.validate(c)), true)
++end)
++
++test("self-hit and dead shooter are refused", function()
++	local ok, why = Validator.validate(claim({ targetId = 1 }))
++	eq(ok, false)
++	eq(why, "self_hit")
++	local _, why2 = Validator.validate(claim({ shooterAlive = false }))
++	eq(why2, "shooter_dead")
++end)
++
++test("validator rejects NaN and malformed vectors", function()
++	local _, why = Validator.validate(claim({ direction = { x = 0 / 0, y = 0, z = 0 } }))
++	eq(why, "bad_vector")
++	local _, why2 = Validator.validate(claim({ targetPos = "x" }))
++	eq(why2, "bad_vector")
++	local _, why3 = Validator.validate(claim({ direction = { x = 0, y = 0, z = 0 } }))
++	eq(why3, "bad_vector")
++end)
++
++test("far-origin: a claimed shooter position far from the target is out of range", function()
++	-- WeaponService also clamps the client ray origin to 5 studs of the Head (Roblox-only, not run here);
++	-- the pure validator sees the claimed origin through shooterPos.
++	local _, why = Validator.validate(claim({ shooterPos = { x = -500, y = 0, z = 0 } }))
++	eq(why, "out_of_range")
++end)
++
++test("empty mag: firing is refused with no state change until reloaded", function()
++	local s = State.new(Pistol, 0)
++	for i = 1, Pistol.magSize do
++		eq((State.fire(s, i)), true)
++	end
++	local ok, why = State.fire(s, 50)
++	eq(ok, false)
++	eq(why, "empty")
++	eq(s.ammo, 0)
++end)
++
++test("reload-lock: cannot fire while reloading; reload completes only after reloadTime", function()
++	local s = State.new(Pistol, 24)
++	for i = 1, Pistol.magSize do
++		eq((State.fire(s, i)), true)
++	end
++	local ok, why = State.fire(s, 100)
++	eq(why, "empty")
++	eq((State.startReload(s, 100)), true)
++	local _, why2 = State.fire(s, 101)
++	eq(why2, "reloading")
++	local early = State.finishReload(s, 100.5)
++	eq(early, false)
++	eq((State.finishReload(s, 100 + Pistol.reloadTime)), true)
++	eq(s.ammo, Pistol.magSize)
++	eq(s.reserve, 12)
++	eq((State.fire(s, 200)), true)
++end)
++
++test("reload: refused when full, no reserve, or melee", function()
++	local s = State.new(Pistol, 10)
++	local _, why = State.startReload(s, 0)
++	eq(why, "full")
++	local s2 = State.new(Pistol, 0)
++	State.fire(s2, 0)
++	local _, why2 = State.startReload(s2, 5)
++	eq(why2, "no_reserve")
++	local _, why3 = State.startReload(State.new(Bat, 0), 0)
++	eq(why3, "melee")
++end)
++
++test("headshot multiplies damage", function()
++	local body = Damage.compute(Pistol, { distance = 10, headshot = false, pellets = 1 })
++	local head = Damage.compute(Pistol, { distance = 10, headshot = true, pellets = 1 })
++	eq(body, 18)
++	eq(head, 36)
++end)
++
++test("falloff reduces gun damage at long range, floor at 50%", function()
++	eq(Damage.compute(Pistol, { distance = 120, headshot = false, pellets = 1 }), 9)
++	eq(Damage.compute(Pistol, { distance = 90, headshot = false, pellets = 1 }), 13.5)
++end)
++
++test("shotgun pellets add up and are clamped to the config", function()
++	eq(Damage.compute(Shotgun, { distance = 5, headshot = false, pellets = 4 }), 36)
++	eq(Damage.compute(Shotgun, { distance = 5, headshot = false, pellets = 99 }), 72)
++	eq(Damage.compute(Shotgun, { distance = 5, headshot = false, pellets = -3 }), 0)
++	eq(Damage.compute(Shotgun, { distance = 5, headshot = false, pellets = 0 / 0 }), 0)
++end)
++
++test("melee: same pipeline, no ammo use, no falloff, no reload", function()
++	local s = State.new(Bat, 0)
++	eq((State.fire(s, 0)), true)
++	eq(s.ammo, 0)
++	local _, why = State.fire(s, 0.1)
++	eq(why, "cooldown")
++	eq((State.fire(s, 1)), true)
++	eq(Damage.compute(Bat, { distance = Bat.range, headshot = false, pellets = 1 }), 30)
++	eq(Damage.compute(Bat, { distance = 3, headshot = true, pellets = 1 }), 37.5)
++	local close = claim({ config = Bat, targetPos = { x = 4, y = 0, z = 0 } })
++	eq((Validator.validate(close)), true)
++	local far = claim({ config = Bat, targetPos = { x = 30, y = 0, z = 0 } })
++	eq((Validator.validate(far)), false)
++end)
++
++print(("%d passed, %d failed"):format(passed, failed))
++if failed > 0 then
++	error("tests failed")
++end

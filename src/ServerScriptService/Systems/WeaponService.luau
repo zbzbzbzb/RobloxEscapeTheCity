@@ -1,0 +1,263 @@
+--!strict
+-- Server-authoritative weapons. The client only reports a shot (weapon id, aim point, claimed target).
+-- Flow: ownership/ammo/cooldown (WeaponState) -> HitValidator -> the server's own raycast/overlap
+-- -> WeaponDamage.compute -> HealthService.damage (players) or Humanoid:TakeDamage (NPCs).
+-- Guns and melee share this one path.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = require(ReplicatedStorage.Remotes)
+local HitValidator = require(ReplicatedStorage.Shared.HitValidator)
+local WeaponDamage = require(ReplicatedStorage.Shared.WeaponDamage)
+local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
+local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
+local HealthService = require(script.Parent.HealthService)
+
+local STARTING_RESERVE_MAGS = 3
+local RAY_SLACK = 3 -- studs added to the server ray
+local TARGET_RADIUS = 3 -- studs, body size used by the cone check
+local MAX_AIM_DISTANCE = 2000
+local MAX_ORIGIN_OFFSET = 5 -- studs a client ray origin may differ from the head
+
+local states: { [Player]: { [string]: WeaponState.State } } = {}
+local started = false
+
+local WeaponService = {}
+
+local function getState(player: Player, config: any): WeaponState.State
+	local perPlayer = states[player]
+	if not perPlayer then
+		perPlayer = {}
+		states[player] = perPlayer
+	end
+	local st = perPlayer[config.id]
+	if not st then
+		st = WeaponState.new(config, config.magSize * STARTING_RESERVE_MAGS)
+		perPlayer[config.id] = st
+	end
+	return st
+end
+
+local function toVec(v: Vector3): HitValidator.Vec
+	return { x = v.X, y = v.Y, z = v.Z }
+end
+
+local function isFiniteVector(v: any): boolean
+	return typeof(v) == "Vector3"
+		and v.X == v.X
+		and v.Y == v.Y
+		and v.Z == v.Z
+		and v.Magnitude < MAX_AIM_DISTANCE * 4
+end
+
+local function getHumanoid(model: Instance?): Humanoid?
+	return if model then model:FindFirstChildOfClass("Humanoid") else nil
+end
+
+local function isAlive(character: Model?): boolean
+	local hum = getHumanoid(character)
+	return hum ~= nil and hum.Health > 0 and character ~= nil and character:FindFirstChild("HumanoidRootPart") ~= nil
+end
+
+-- The player must hold a Tool whose WeaponId attribute matches.
+local function holdsWeapon(character: Model, weaponId: string): boolean
+	local tool = character:FindFirstChildOfClass("Tool")
+	return tool ~= nil and tool:GetAttribute("WeaponId") == weaponId
+end
+
+local function spreadDirection(dir: Vector3, maxDeg: number): Vector3
+	local angle = math.rad(maxDeg) * math.sqrt(math.random())
+	local roll = math.random() * math.pi * 2
+	local cf = CFrame.lookAt(Vector3.zero, dir)
+	return (cf * CFrame.Angles(0, 0, roll) * CFrame.Angles(angle, 0, 0)).LookVector
+end
+
+local function sendAmmo(player: Player, weaponId: string, st: WeaponState.State)
+	Remotes.AmmoChanged:FireClient(player, weaponId, st.ammo, st.reserve, st.reloading)
+end
+
+-- One server ray at the target. Returns (hit, distance, headshot).
+local function rayHits(origin: Vector3, dir: Vector3, reach: number, params: RaycastParams, target: Model)
+	local result = workspace:Raycast(origin, dir.Unit * reach, params)
+	if result and result.Instance:IsDescendantOf(target) then
+		return true, (result.Position - origin).Magnitude, result.Instance.Name == "Head"
+	end
+	return false, 0, false
+end
+
+-- Melee: a short ray first, then a sphere overlap in front of the swing.
+local function meleeHits(origin: Vector3, dir: Vector3, config: any, params: RaycastParams, target: Model)
+	local hit, dist, head = rayHits(origin, dir, config.range + RAY_SLACK, params, target)
+	if hit then
+		return true, dist, head
+	end
+	local radius = config.range * 0.5 + 1
+	local center = origin + dir.Unit * (config.range * 0.5)
+	local overlap = OverlapParams.new()
+	overlap.FilterType = params.FilterType
+	overlap.FilterDescendantsInstances = params.FilterDescendantsInstances
+	for _, part in workspace:GetPartBoundsInRadius(center, radius, overlap) do
+		if part:IsDescendantOf(target) then
+			return true, (part.Position - origin).Magnitude, false
+		end
+	end
+	return false, 0, false
+end
+
+local function applyToTarget(shooter: Player, targetModel: Model, amount: number, weaponName: string)
+	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
+	if targetPlayer then
+		HealthService.damage(targetPlayer, amount, weaponName)
+	else
+		local hum = getHumanoid(targetModel)
+		if hum then
+			hum:TakeDamage(amount)
+		end
+	end
+end
+
+local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint: any, targetModel: any)
+	if type(weaponId) ~= "string" then
+		return
+	end
+	local config = WeaponConfigs.get(weaponId)
+	if not config or not isFiniteVector(clientOrigin) or not isFiniteVector(aimPoint) then
+		return
+	end
+	if targetModel ~= nil and (typeof(targetModel) ~= "Instance" or not targetModel:IsA("Model")) then
+		return
+	end
+	local character = player.Character
+	if not character or not isAlive(character) or not holdsWeapon(character, config.id) then
+		return
+	end
+	if player:GetAttribute("Downed") == true then
+		return
+	end
+
+	local st = getState(player, config)
+	local now = os.clock()
+	local prevShot = st.lastFireTime
+	local fired = WeaponState.fire(st, now) -- server owns ammo, cooldown and the reload lock
+	if not fired then
+		return
+	end
+	sendAmmo(player, config.id, st)
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			Remotes.WeaponFired:FireClient(other, player, config.id)
+		end
+	end
+
+	if targetModel == nil or targetModel == character then
+		return -- shot at nothing (or yourself): ammo spent, no damage
+	end
+	local targetHum = getHumanoid(targetModel)
+	local targetRoot = targetModel:FindFirstChild("HumanoidRootPart")
+	if not targetHum or targetHum.Health <= 0 or not targetRoot or not targetRoot:IsA("BasePart") then
+		return
+	end
+
+	local head = character:FindFirstChild("Head")
+	local headPos = if head and head:IsA("BasePart") then head.Position else (character :: any).HumanoidRootPart.Position
+	-- Use the client's ray origin (camera) only if it is within a few studs of the head.
+	local origin = if (clientOrigin :: Vector3 - headPos).Magnitude <= MAX_ORIGIN_OFFSET then clientOrigin :: Vector3 else headPos
+	local aim = aimPoint - origin
+	if aim.Magnitude < 0.01 or aim.Magnitude > MAX_AIM_DISTANCE then
+		return
+	end
+	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
+
+	local ok = HitValidator.validate({
+		config = config,
+		now = now,
+		lastShotTime = prevShot,
+		shooterId = player.UserId,
+		shooterAlive = true,
+		targetId = if targetPlayer then targetPlayer.UserId else math.huge,
+		shooterPos = toVec(origin),
+		targetPos = toVec(targetRoot.Position),
+		targetRadius = TARGET_RADIUS,
+		direction = toVec(aim),
+	})
+	if not ok then
+		return
+	end
+
+	-- Server-side hit check from the real character position.
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	local hits, distance, headshot = 0, 0, false
+	if config.class == "Melee" then
+		local hit, d, hs = meleeHits(origin, aim, config, params, targetModel)
+		if hit then
+			hits, distance, headshot = 1, d, hs
+		end
+	else
+		local reach = config.range + RAY_SLACK
+		for _ = 1, config.pellets do
+			-- Single shots follow the client's aim (the cone check bounds it);
+			-- only multi-pellet weapons get server-chosen pellet spread.
+			local dir = if config.pellets > 1 then spreadDirection(aim.Unit, config.spread) else aim.Unit
+			local hit, d, hs = rayHits(origin, dir, reach, params, targetModel)
+			if hit then
+				hits += 1
+				distance = math.max(distance, d)
+				headshot = headshot or hs
+			end
+		end
+	end
+	if hits == 0 then
+		return
+	end
+
+	local amount = WeaponDamage.compute(config, { distance = distance, headshot = headshot, pellets = hits })
+	if amount <= 0 then
+		return
+	end
+	applyToTarget(player, targetModel, amount, config.name)
+	Remotes.DamageDealt:FireClient(player, config.id, amount, headshot, targetHum.Health <= 0)
+end
+
+local function onReload(player: Player, weaponId: any)
+	local config = WeaponConfigs.get(weaponId)
+	local character = player.Character
+	if not config or not character or not isAlive(character) or not holdsWeapon(character, config.id) then
+		return
+	end
+	local st = getState(player, config)
+	if not WeaponState.startReload(st, os.clock()) then
+		return
+	end
+	sendAmmo(player, config.id, st)
+	task.delay(config.reloadTime, function()
+		if states[player] ~= nil and st.reloading and WeaponState.finishReload(st, os.clock()) then
+			sendAmmo(player, config.id, st)
+		end
+	end)
+end
+
+-- Safe to call more than once.
+function WeaponService.start()
+	if started then
+		return
+	end
+	started = true
+	Remotes.RequestFireWeapon.OnServerEvent:Connect(onFire)
+	Remotes.RequestReloadWeapon.OnServerEvent:Connect(onReload)
+	Players.PlayerRemoving:Connect(function(player)
+		states[player] = nil
+	end)
+	local function hookPlayer(player: Player)
+		player.CharacterAdded:Connect(function()
+			states[player] = nil -- respawn resets ammo (loot is kept, see README)
+		end)
+	end
+	Players.PlayerAdded:Connect(hookPlayer)
+	for _, player in Players:GetPlayers() do
+		hookPlayer(player)
+	end
+end
+
+return WeaponService

@@ -1,5 +1,29 @@
-tests/HealthMath.spec.luau was NOT run: no Luau runtime on this machine (`which luau lune` finds neither), and it cannot be installed here.
-The spec covers applyDamage(50,30,40) -> 40/0, applyDamage(50,30,10) -> 50/20, negative and NaN damage unchanged, plus heal, addArmour, shouldGoDowned, pickRespawnPoint.
-Expected results were worked out by hand, not by execution. Run `lune run tests/HealthMath.spec` to check.
-`stylua --check src` and `selene src`: not installed, not run.
-(Earlier note: tests/DayNightMath.spec.luau was also not run for the same reason.)
+PASS configs: 4 weapons, one melee, all valid
+PASS configs: bad tier, bad ammo and missing field are rejected
+PASS spam: firing faster than fireRate is refused by state and validator
+PASS range: beyond range + tolerance is refused, inside is accepted
+PASS cone: aiming away from the target is refused
+PASS cone: close shot at a head 2 studs above the root is accepted
+PASS self-hit and dead shooter are refused
+PASS validator rejects NaN and malformed vectors
+PASS far-origin: a claimed shooter position far from the target is out of range
+PASS empty mag: firing is refused with no state change until reloaded
+PASS reload-lock: cannot fire while reloading; reload completes only after reloadTime
+PASS reload: refused when full, no reserve, or melee
+PASS headshot multiplies damage
+PASS falloff reduces gun damage at long range, floor at 50%
+PASS shotgun pellets add up and are clamped to the config
+PASS melee: same pipeline, no ammo use, no falloff, no reload
+16 passed, 0 failed
+--- HOW THIS WAS RUN (read this) ---
+tests/Weapons.spec.luau was NOT run under Luau/Lune (neither is installed). It was run under plain Lua 5.4.6
+(from Ubuntu .deb, unpacked in /tmp) via output/strip_run.py, which strips the Luau-only syntax
+(type annotations, `export type`, `+=`) from copies of the pure modules and the spec, and shims math.clamp/table.find.
+So the logic is executed, but not by the real Luau VM; the stripped copies are not the committed files.
+WeaponService, WeaponConfigs and WeaponController (Roblox APIs) were NOT run at all.
+stylua / selene were not run (not installed).
+Command: LD_LIBRARY_PATH=<lib dir> python3 -I output/strip_run.py . <lua5.4>
+Luau/Lune: not installed (which luau lune empty). Re-run this session under Lua 5.4.6, 16 tests.
+
+--- Step 6 (docs only) ---
+No code changed and no tests were re-run in this step. The 16 passes above are from the step 5 run under Lua 5.4.6 on stripped copies, not real Luau.

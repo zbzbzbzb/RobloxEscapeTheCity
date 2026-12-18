@@ -111,6 +111,51 @@ Attributes on Player: `Armour` (number), `Downed` (bool), `Healing` (item name o
 - [ ] Two-player test: lethal hit downs one player (red Downed banner counts down); the other holds the prompt and revives; letting `BLEEDOUT_SECONDS` pass kills them.
 - [ ] Solo: a lethal hit kills and respawns normally. No errors in Output.
 
+## Weapons
+Config-driven, server-authoritative guns and melee.
+- **Configs** (`Configs/Weapons/<Name>Config.luau`): `PistolConfig`, `RifleConfig`, `ShotgunConfig`, `BatConfig` (melee). Fields: `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread, pellets, headshotMultiplier, sounds`. `tier` must be in NAMING.md's list; `ammoType` follows the class (`Shared/AmmoTypes.luau`: Pistol -> PistolAmmo, Rifle -> RifleAmmo, Shotgun -> Shells, Melee -> None). `WeaponConfigs` loads and validates every config via `WeaponConfigCheck`; invalid ones are skipped with a warning.
+- **Pure modules** (`Shared/`): `WeaponDamage` (the only damage arithmetic: falloff, headshot, pellets), `WeaponState` (ammo, cooldown, reload lock), `HitValidator` (rate, range, cone, self-hit, NaN checks).
+- **Service** (`Systems/WeaponService.luau`, `WeaponService.start()` from `Main.server.luau`): the client sends `RequestFireWeapon(weaponId, origin, aimPoint, targetModel)` / `RequestReloadWeapon(weaponId)`. The server checks the player holds a Tool with attribute `WeaponId`, runs `WeaponState` (ammo, cooldown, reload lock), `HitValidator`, then its own `workspace:Raycast` from the client origin if within 5 studs of the Head (else the Head) toward `aimPoint` (shotgun pellets get server-chosen spread, single shots follow the client aim bounded by the cone check; melee adds an OverlapParams-based a `GetPartBoundsInRadius` overlap), then `WeaponDamage.compute`, then `HealthService.damage` (players) or `Humanoid:TakeDamage` (NPCs). Guns and melee share this path.
+- **Client** (`StarterPlayerScripts/Input/WeaponController.client.luau`): click to fire, R to reload, muzzle flash (PointLight/ParticleEmitter on an Attachment named `Muzzle`), sounds, hit marker and ammo HUD. Server replies via `AmmoChanged`, `DamageDealt` (hit markers) and `WeaponFired` (other players' flash/sound).
+- **Limits:** ammo and reserve are per player per weapon and reset on respawn; there is no ammo pickup/inventory yet. The cone check uses a 3-stud body radius so close limb hits pass. Sound ids are placeholders (`rbxassetid://0`).
+- **Tests:** `tests/Weapons.spec.luau` (see `output/test-run.txt` for how it was run).
+
+### Adding a weapon
+1. Add `src/ReplicatedStorage/Configs/Weapons/<Name>Config.luau` returning `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread` (plus optional `pellets, automatic, headshotMultiplier, sounds`). `WeaponConfigs` picks it up on its own; a bad config is skipped with a warning.
+2. In Studio make a Tool with the attribute `WeaponId = "<id>"`, a `Handle`, and an Attachment named `Muzzle` (optionally with a ParticleEmitter).
+
+### Remotes (`ReplicatedStorage.Remotes`)
+| Remote | Direction | Payload |
+|---|---|---|
+| `RequestFireWeapon` | client -> server | weaponId, origin, aimPoint, targetModel |
+| `RequestReloadWeapon` | client -> server | weaponId |
+| `AmmoChanged` | server -> shooter | weaponId, mag, reserve |
+| `WeaponFired` | server -> other clients | shooter, weaponId, muzzle position (flash and sound) |
+| `DamageDealt` | server -> shooter | weaponId, amount, headshot, killed (hit marker) |
+
+### Anti-exploit checks
+- Argument types are checked (string weaponId, finite vectors, Model target). The player must be alive, not downed, and hold a Tool whose `WeaponId` attribute matches.
+- Ammo, fire-rate cooldown (small jitter tolerance) and the reload lock are owned by the server (`WeaponState`); the client never reports ammo.
+- `HitValidator`: rate, range, cone (3-stud body radius), self-hit and origin-distance checks.
+- A client ray origin is used only within 5 studs of the Head, otherwise the Head is used. The server picks spread and runs its own `workspace:Raycast` (melee also uses an overlap check), so a claimed hit through a wall does nothing.
+- Damage is computed once, in `WeaponDamage`, then applied through `HealthService.damage` (players, armour) or `Humanoid:TakeDamage` (monsters).
+
+**[HUMAN] Studio play-test checklist** (not verifiable on this machine):
+- [ ] Rojo sync: `rojo serve` and connect; the Weapons modules and `WeaponController` appear with no sync errors.
+- [ ] Make Tools named like the config ids with attribute `WeaponId` (e.g. `Pistol`), a `Handle` and an Attachment `Muzzle` (optionally a ParticleEmitter); put them in StarterPack or ServerStorage.
+- [ ] Replace the `rbxassetid://0` sounds in the configs with real ids.
+- [ ] Hold mouse 1 with the Rifle (`automatic = true`) keeps firing; Pistol, Shotgun and Bat fire once per click. R reloads; ammo counter bottom-right; hit marker on damage; a second client sees muzzle flash and hears the shot.
+- [ ] Press Play: the `RequestFireWeapon`, `RequestReloadWeapon`, `WeaponFired`, `AmmoChanged` remotes exist under `ReplicatedStorage.Remotes`; Output shows no errors and no "rejected" warnings.
+- [ ] Shoot a dummy NPC (a Model with Humanoid) with each gun: health drops by the expected amount; headshots hit harder; hit marker and flash show.
+- [ ] Shoot another player: armour absorbs first (HealthService), then health; a downed player cannot fire.
+- [ ] Shoot a monster: `Humanoid:TakeDamage` applies and the kill shows on the hit marker.
+- [ ] Try first person and third person (and shoulder/near-cover shots): server-confirmed hits match what you see. Shots through walls do nothing.
+- [ ] VFX and sounds: muzzle flash, fire, reload and hit sounds play for you, and flash and fire sound play for a second client.
+- [ ] Empty a magazine: firing stops, R reloads after `reloadTime`, firing during the reload does nothing; ammo HUD matches.
+- [ ] Bat swing damages a target within 7 studs, not further.
+- [ ] Remote spam: fire `RequestFireWeapon` in a loop faster than `fireRate`; only the rate-allowed shots deal damage and there are no errors.
+- [ ] Exploit tries (e.g. a command-bar `FireServer` loop, far or self targets, fake weaponId): no damage, no errors.
+
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
 ```

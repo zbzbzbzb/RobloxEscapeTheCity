@@ -13,6 +13,10 @@ local NAMES = {
 	"HealthChanged",
 	"PlayerDowned",
 	"ReviveRequest",
+	"RequestFireWeapon",
+	"RequestReloadWeapon",
+	"WeaponFired",
+	"AmmoChanged",
 }
 
 local container = script

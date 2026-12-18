@@ -16,3 +16,6 @@ DayNightService.start()
 
 local HealthService = require(script.Parent.Systems.HealthService)
 HealthService.start()
+
+local WeaponService = require(script.Parent.Systems.WeaponService)
+WeaponService.start()
