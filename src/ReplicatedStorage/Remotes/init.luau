@@ -1,0 +1,22 @@
+--!strict
+-- Returns named RemoteEvents, creating them on the server if missing.
+local RunService = game:GetService("RunService")
+
+local NAMES = { "ZoneChanged", "DamageDealt" }
+
+local container = script
+local remotes: { [string]: RemoteEvent } = {}
+
+for _, name in NAMES do
+	local ev = container:FindFirstChild(name)
+	if not ev and RunService:IsServer() then
+		ev = Instance.new("RemoteEvent")
+		ev.Name = name
+		ev.Parent = container
+	elseif not ev then
+		ev = container:WaitForChild(name)
+	end
+	remotes[name] = ev :: RemoteEvent
+end
+
+return remotes

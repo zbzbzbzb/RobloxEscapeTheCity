@@ -1,0 +1,12 @@
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Constants = require(ReplicatedStorage.Shared.Constants)
+require(ReplicatedStorage.Remotes)
+
+print(("[%s] server started with %d zones"):format(Constants.GAME_NAME, #Constants.ZONES))
+
+local MapBuilder = require(script.Parent.Systems.MapBuilder)
+MapBuilder.build()
+
+local ZoneService = require(script.Parent.Systems.ZoneService)
+ZoneService.start()
