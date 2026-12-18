@@ -223,6 +223,60 @@ Optional `splashRadius` (studs, > 0) is validated by `WeaponConfigCheck`: Grenad
 - [ ] Pickups sit on the ground on the real map; tune `randomSpot` and `PICKUPS_PER_REGION` if not.
 - [ ] Replace the placeholder handles with `LootTemplates` models, and the `rbxassetid://0` sounds.
 
+## Monster damage scaling and armour classes
+All numbers live in `src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau`. `Shared/MonsterDamage.luau` and `WeaponService` only read it.
+
+### Formula
+`MonsterDamage.apply(raw, weaponConfig, profile)`:
+1. `resistance` is clamped to `[0, MAX_RESISTANCE]` (0.95).
+2. `damage = raw * (1 - resistance)`.
+3. If weapon penetration `<` the monster's armour class, `damage *= UNDER_PENETRATION_MULTIPLIER` (0.1, i.e. 90% less).
+4. Rounded to 2 decimals. NaN, negative or zero input gives 0 (never heals).
+
+Penetration is the config's optional numeric `penetration`, else `TIER_PENETRATION[tier]`.
+
+### Armour classes and penetration
+| Armour class | Value | | Tier | Penetration |
+|---|---|---|---|---|
+| None | 0 | | Common | 1 |
+| Light | 1 | | Uncommon | 2 |
+| Medium | 2 | | Rare | 3 |
+| Heavy | 3 | | Epic | 4 |
+| Elite | 6 | | Legendary | 5 |
+| | | | Super | 6 |
+
+### Monster profiles (`MONSTERS`)
+| Id | Zone | HP | Resistance | Armour |
+|---|---|---|---|---|
+| Downtown_Shambler | Downtown | 60 | 0 | None |
+| Suburbs_Runner | Suburbs | 100 | 0.05 | Light |
+| Industrial_Brute | Industrial | 220 | 0.15 | Medium |
+| Wastes_Stalker | Wastes | 350 | 0.25 | Heavy |
+| DeadZone_Elite | DeadZone | 1200 | 0.5 | Elite |
+| Gate_Warden | Gate | 6000 | 0.6 | Elite |
+
+Elite is 6, so Legendary (5) does at most 5% of raw damage to DeadZone elites; only Super weapons do full damage.
+
+### Rebalancing
+Edit only `CombatBalanceConfig.luau` (values, new armour classes, new monster ids). Do not copy numbers into `MonsterDamage` or `WeaponService`. Re-run the specs afterwards (`tests/MonsterDamage.spec.luau`; runtime in `output/test-run.txt`).
+
+### Monster attributes read by `WeaponService`
+Applies to NPC hits only (single-hit and splash). Players still go through `HealthService`.
+- `MonsterId` (string): looks up `MONSTERS[id]` for armour and resistance.
+- Otherwise `ArmourClass` (number or `ARMOUR_CLASSES` key) and `DamageResistance` (0-1); a missing one counts as 0.
+- None of these: no reduction.
+`MONSTERS.hp` is not applied by `WeaponService`; set the Humanoid's health from it when spawning monsters.
+
+### [HUMAN] Studio checklist
+- [ ] Make two dummies (Model + Humanoid, MaxHealth/Health 2000). Set `MonsterId` = `DeadZone_Elite` on one and `Downtown_Shambler` on the other.
+- [ ] Shoot each with a Common weapon (e.g. 20 raw): Downtown takes 20; the elite takes 1 (20 x 0.5 x 0.1).
+- [ ] Repeat with a Legendary weapon: the elite still takes at most 10% of raw (5% here).
+- [ ] Give a config `penetration = 6` (or a Super tier): the elite takes raw x 0.5 (10 for 20 raw).
+- [ ] Splash weapon (grenade launcher): the same reductions apply per target, and `DamageDealt` shows the reduced numbers.
+- [ ] Set `ArmourClass`/`DamageResistance` attributes with no `MonsterId`: they take effect; a dummy with no attributes takes full damage.
+- [ ] Shooting a player is unchanged (armour/health via `HealthService`).
+- [ ] Change a number in `CombatBalanceConfig` only, re-sync, and confirm the in-game damage changes.
+
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
 ```

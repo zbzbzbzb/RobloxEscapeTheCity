@@ -38,3 +38,12 @@ Unverified (no Studio, no Luau/Lune):
 ## Step 6 (Task 07) - Docs
 README "Weapon tiers and loot" rewritten: tier/colour table, roster table, zone weights, LootService behaviour, LootTemplates `<Tier>_<Id>` how-to, [HUMAN] Studio checklist. Docs only; nothing new was run. Latest test run: 33 tests (Weapons 19, WeaponTiers 14) under Lua 5.4 on stripped copies, not real Luau.
 Still unverified (no Studio): LootService spawning/placement/prompt/Tool give, WeaponService splash, flamethrower feel, WeaponController HUD colour, the Color3 branch of colorOf, stylua/selene, HealthMath/DayNightMath specs. Unused `PICKUPS_PER_ZONE` remains in LootRules. Nothing pushed.
+
+# Task 08 - Monster damage scaling and armour classes
+Added: `Configs/Monsters/CombatBalanceConfig.luau` (all numbers), `Shared/MonsterDamage.luau`, optional `penetration` in `WeaponConfigCheck`, NPC scaling in `WeaponService` (single-hit and splash), `tests/MonsterDamage.spec.luau`, README section with [HUMAN] checklist.
+
+Unverified:
+- Tests ran under Lua 5.4 on type-stripped copies, not Luau/Lune (MonsterDamage 10, Weapons 19, WeaponTiers 14, 0 failures; see test-run.txt). `--!strict` never type-checked.
+- WeaponService wiring (monsterProfile, applyToTarget, DamageDealt amounts) never ran: no Studio.
+- stylua and selene not run.
+- `MONSTERS.hp` is not applied to Humanoids by any code yet; no monster spawner exists. Numbers are first guesses. Nothing pushed.

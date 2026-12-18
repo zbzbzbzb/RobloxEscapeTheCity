@@ -10,6 +10,8 @@ local Remotes = require(ReplicatedStorage.Remotes)
 local HitValidator = require(ReplicatedStorage.Shared.HitValidator)
 local WeaponDamage = require(ReplicatedStorage.Shared.WeaponDamage)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
+local MonsterDamage = require(ReplicatedStorage.Shared.MonsterDamage)
+local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local WeaponSplash = require(ReplicatedStorage.Shared.WeaponSplash)
 local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
 local HealthService = require(script.Parent.HealthService)
@@ -105,16 +107,42 @@ local function meleeHits(origin: Vector3, dir: Vector3, config: any, params: Ray
 	return false, 0, false
 end
 
-local function applyToTarget(shooter: Player, targetModel: Model, amount: number, weaponName: string)
-	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
-	if targetPlayer then
-		HealthService.damage(targetPlayer, amount, weaponName)
-	else
-		local hum = getHumanoid(targetModel)
-		if hum then
-			hum:TakeDamage(amount)
+-- Monster profile from model attributes: MonsterId -> MONSTERS entry, else explicit ArmourClass /
+-- DamageResistance attributes. nil means no reduction.
+local function monsterProfile(model: Model): { armourClass: any, resistance: number }?
+	local id = model:GetAttribute("MonsterId")
+	if type(id) == "string" then
+		local entry = (CombatBalanceConfig.MONSTERS :: { [string]: any })[id]
+		if entry then
+			return { armourClass = entry.armourClass, resistance = entry.resistance }
 		end
 	end
+	local armour = model:GetAttribute("ArmourClass")
+	local resist = model:GetAttribute("DamageResistance")
+	if armour == nil and resist == nil then
+		return nil
+	end
+	return { armourClass = if armour ~= nil then armour else 0, resistance = if type(resist) == "number" then resist else 0 }
+end
+
+-- Players go through HealthService unchanged; NPCs get MonsterDamage scaling.
+-- Returns the amount actually dealt (shown in DamageDealt).
+local function applyToTarget(shooter: Player, targetModel: Model, amount: number, config: any): number
+	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
+	if targetPlayer then
+		HealthService.damage(targetPlayer, amount, config.name)
+		return amount
+	end
+	local hum = getHumanoid(targetModel)
+	if not hum then
+		return amount
+	end
+	local profile = monsterProfile(targetModel)
+	local dealt = if profile then MonsterDamage.apply(amount, config, profile) else amount
+	if dealt > 0 then
+		hum:TakeDamage(dealt)
+	end
+	return dealt
 end
 
 -- Explosive weapons: ray to the impact point, then damage every model in the blast sphere once (never the shooter).
@@ -148,8 +176,8 @@ local function fireSplash(player: Player, character: Model, config: any, clientO
 		local hum = getHumanoid(model)
 		local amount = WeaponDamage.splash(config, target.distance)
 		if hum and hum.Health > 0 and amount > 0 then
-			applyToTarget(player, model, amount, config.name)
-			Remotes.DamageDealt:FireClient(player, config.id, amount, false, hum.Health <= 0)
+			local dealt = applyToTarget(player, model, amount, config)
+			Remotes.DamageDealt:FireClient(player, config.id, dealt, false, hum.Health <= 0)
 		end
 	end
 end
@@ -258,8 +286,8 @@ local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint
 	if amount <= 0 then
 		return
 	end
-	applyToTarget(player, targetModel, amount, config.name)
-	Remotes.DamageDealt:FireClient(player, config.id, amount, headshot, targetHum.Health <= 0)
+	local dealt = applyToTarget(player, targetModel, amount, config)
+	Remotes.DamageDealt:FireClient(player, config.id, dealt, headshot, targetHum.Health <= 0)
 end
 
 local function onReload(player: Player, weaponId: any)

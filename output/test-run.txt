@@ -45,3 +45,60 @@ Specs run: Weapons (19) and WeaponTiers (14, incl. 3 new: roster tier-in-list, 5
 HealthMath/DayNightMath not re-run (stripper limits).
 NOT run at all: LootService, WeaponService, WeaponConfigs, WeaponController (Roblox APIs). stylua/selene not run.
 colorOf's Color3 branch is untested (no Color3 outside Roblox).
+
+=== RE-RUN with MonsterDamage (task 08) ===
+Exact command:
+  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I output/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 MonsterDamage Weapons WeaponTiers
+=== MonsterDamage ===
+PASS pen >= class: full damage minus resistance
+PASS pen < class: a further x0.1 (90% reduction)
+PASS armourClass names resolve through ARMOUR_CLASSES; unknown name gives 0
+PASS penetrationOf: tier default, config override, bad input
+PASS every non-Super roster weapon does <=10% of raw to every DeadZone elite
+PASS Super tier and Super-penetration config do full damage (minus resistance) to DeadZone elites
+PASS Downtown monsters take full damage from Common
+PASS NaN, negative, zero and malformed input give 0
+PASS resistance is clamped to [0, MAX_RESISTANCE]; never heals
+PASS result is rounded to 2 decimals
+10 passed, 0 failed
+=== Weapons ===
+PASS configs: 11 weapons, all valid, ids match, all five tiers covered
+PASS configs: splashRadius is validated, and set on the launcher and flamethrower
+PASS configs: bad tier, bad ammo and missing field are rejected
+PASS spam: firing faster than fireRate is refused by state and validator
+PASS range: beyond range + tolerance is refused, inside is accepted
+PASS cone: aiming away from the target is refused
+PASS cone: close shot at a head 2 studs above the root is accepted
+PASS self-hit and dead shooter are refused
+PASS validator rejects NaN and malformed vectors
+PASS far-origin: a claimed shooter position far from the target is out of range
+PASS empty mag: firing is refused with no state change until reloaded
+PASS reload-lock: cannot fire while reloading; reload completes only after reloadTime
+PASS reload: refused when full, no reserve, or melee
+PASS headshot multiplies damage
+PASS falloff reduces gun damage at long range, floor at 50%
+PASS shotgun pellets add up and are clamped to the config
+PASS melee: same pipeline, no ammo use, no falloff, no reload
+PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
+PASS splash: damage is full at the centre, half at the edge, zero outside
+19 passed, 0 failed
+=== WeaponTiers ===
+PASS colours: grey/green/blue/purple/gold for the five tiers, all distinct
+PASS weights: every zone has 5 non-negative weights with a positive total
+PASS Downtown never rolls Epic or Legendary (20000 rolls)
+PASS DeadZone never rolls Common (20000 rolls)
+PASS Super is never rolled in any zone, with extreme rng values too
+PASS average tier rises outward: Downtown < Suburbs < Industrial < Wastes < DeadZone
+PASS rollTier: nil for unknown zone and Gate; deterministic; Super flagged not rollable
+PASS weaponsForTier lists ids of that tier, sorted
+PASS pickWeapon: picks within the tier, falls back to a lower tier, nil for no configs
+PASS pickWeapon on the real roster returns a weapon of the rolled tier for every rollable tier
+PASS LootRules.canPickUp: range, alive, already taken, unknown weapon, bad input
+PASS roster: every config validates and its tier is in the TIERS list and rollable
+PASS all 5 rollable tiers have a colour, and the colours are pairwise distinct
+PASS fixed sweep of rand01 (0..0.999, step 0.001): never Super; average tier index non-decreasing outward
+14 passed, 0 failed
+stripped copies in /tmp/luau-strip-p8_t0i2a
+HOW: Lua 5.4.6 (Ubuntu .deb unpacked in /tmp/luaX) on syntax-stripped COPIES of src/ and the specs. NOT Luau/Lune, not the committed files.
+strip_run.py was extended to rewrite require(script.Parent...) paths (needed by MonsterDamage). Pure logic only.
+NOT run: WeaponService wiring (Roblox APIs), stylua/selene.

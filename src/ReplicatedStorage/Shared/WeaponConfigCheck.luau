@@ -52,6 +52,12 @@ function WeaponConfigCheck.validate(config: any, types: Types): (boolean, string
 			return false, "splashRadius must be a number in (0, 50]"
 		end
 	end
+	if config.penetration ~= nil then
+		local p = config.penetration
+		if type(p) ~= "number" or p ~= p or p < 0 then
+			return false, "penetration must be a number >= 0"
+		end
+	end
 	if config.class == "Melee" then
 		if config.magSize ~= 0 or config.reloadTime ~= 0 then
 			return false, "melee needs magSize 0 and reloadTime 0"
