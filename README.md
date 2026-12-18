@@ -355,6 +355,44 @@ Alternative: set the `MonsterId` attribute and add the `Monster` CollectionServi
 - [ ] Performance: spawn about 100 monsters; check MicroProfiler / Script Performance for MonsterAiService and the server Heartbeat; tune `TICK_RATE`, `MAX_UPDATES_PER_FRAME`, `ACTIVE_RADIUS`.
 - [ ] Death/Destroy: killing or deleting a monster leaves no errors and no leaked updates.
 
+## Monster spawner
+
+Zone-based spawner: `SpawnConfig` (data), `SpawnRules` (pure logic, no Roblox APIs), `MonsterSpawnerService` (Roblox glue, started from `Main.server.luau` after `MonsterAiService.start()`).
+
+### Config fields (`Configs/Monsters/SpawnConfig.luau`)
+- Global: `MAX_PER_PLAYER` (8), `MAX_PER_SERVER` (80), `MIN_SPAWN_DISTANCE` (45), `MAX_SPAWN_DISTANCE` (110), `DESPAWN_DISTANCE` (260), `SPAWN_ATTEMPTS`, `PHASE_ORDER`.
+- Per zone in `ZONES`: `monsters` (`{id, phases, weight}`), `interval` (s), `batch`, `levelMin`/`levelMax`, `nightCountMult`, `nightLevelMult`.
+- Every id must exist in `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
+
+### Rules
+- Downtown, Suburbs: night only. Industrial: dusk and night. Wastes: all phases (Ghoul), Stalker at dusk/night; more and higher-level at night. DeadZone: `DeadZone_Elite` always. Gate: none.
+- Caps per player and per server are never exceeded. Candidate points are generated on the 45-110 stud ring around the target player (`SpawnRules.ringCandidates`, then raycast to the ground and kept only if `ZoneService.getZoneAt` says they are in the player's zone), so the hit rate does not depend on zone size. A point must be no closer than the minimum to any player and not visible to any player; in co-op it is credited to the target player (`pickSpawnPoint(..., targetIndex)`) even when other players' rings overlap.
+- Night-only types despawn on dawn/day; any monster despawns beyond `DESPAWN_DISTANCE` of every player.
+- Spawned models get attributes `NightMonster` (true for night-only types), `MonsterLevel`, `SpawnZone`, `OwnerUserId`.
+- Rate and level rise from Downtown to DeadZone. `levelStats` gives +15% hp and +10% damage per level above 1 (my choice, tune freely).
+
+### API
+- `SpawnRules`: `canSpawn`, `isNightOnly`, `spawnPlan`, `ringCandidates`, `pickSpawnPoint`, `shouldDespawn`, `levelStats`.
+- `MonsterSpawnerService.start()` (idempotent).
+
+### Adding templates
+Put a model named exactly like the monster id in `ServerStorage/MonsterTemplates/` (needs a Humanoid and PrimaryPart/HumanoidRootPart). Without one, a block placeholder rig is built. Add new ids to SpawnConfig, `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
+
+### Tests
+`tests/MonsterSpawner.spec.luau` (24 tests) covers the rules above. `output/test-run.txt` lists every test by name. It was run on the real Luau VM (luau-web WASM) through `output/luau_run.mjs`, which also compiles every file under `src/` (so the services are syntax-checked). It is not Lune, and `--!strict` is not type-checked. `MonsterSpawnerService` and the `Main.server.luau` call were compiled but **not executed** (they need Roblox).
+
+### [HUMAN] Studio play-test checklist
+- [ ] `workspace.Map.Regions` parts exist with `ZoneName` matching each zone.
+- [ ] Downtown by day: no monsters; at night: weak monsters appear out of sight.
+- [ ] Industrial spawns at dusk; Suburbs does not.
+- [ ] Wastes spawns by day, visibly more and stronger at night.
+- [ ] DeadZone elites always spawn.
+- [ ] Per-player (8) and server (80) caps hold with several players.
+- [ ] Night-only monsters vanish at dawn; Wastes/DeadZone ones stay.
+- [ ] Monsters far from all players despawn; leaving players' monsters are cleaned up.
+- [ ] Spawned models have the attributes and chase/attack via MonsterAiService.
+- [ ] No errors in Output; performance acceptable.
+
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
 ```

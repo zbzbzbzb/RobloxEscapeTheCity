@@ -9,8 +9,9 @@ local Math = require("../src/ReplicatedStorage/Shared/SuperWeaponMath")
 local Unlock = require("../src/ReplicatedStorage/Shared/SuperWeaponUnlock")
 local Damage = require("../src/ReplicatedStorage/Shared/WeaponDamage")
 -- ZoneMap needs Roblox's `script`; the zone ring data is plain config, so use it directly.
-if _G.Color3 == nil and rawget(_G, "Color3") == nil then
-	_G.Color3 = { fromRGB = function() return {} end } -- zone configs only use it for colours
+if rawget(_G, "Color3") == nil then
+	-- zone configs only use it for colours; a sandboxed runner may have a read-only _G and supply its own
+	pcall(function() _G.Color3 = { fromRGB = function() return {} end } end)
 end
 local ZONE_CONFIGS = {}
 for _, n in ipairs({ "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone" }) do

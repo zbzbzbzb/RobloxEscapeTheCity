@@ -35,6 +35,10 @@ return {
 			walkSpeed = 7, chaseSpeed = 15, sightRange = 65, sightAngle = 100, hearingRange = 60,
 			attackRange = 6.5, attackDamage = 25, attackCooldown = 1.8, giveUpDistance = 140, loseSightTime = 7, wanderRadius = 30,
 		},
+		Wastes_Ghoul = {
+			walkSpeed = 8, chaseSpeed = 16, sightRange = 80, sightAngle = 120, hearingRange = 65,
+			attackRange = 5.5, attackDamage = 20, attackCooldown = 1.3, giveUpDistance = 160, loseSightTime = 7, wanderRadius = 45,
+		},
 		Wastes_Stalker = {
 			walkSpeed = 10, chaseSpeed = 24, sightRange = 100, sightAngle = 130, hearingRange = 80,
 			attackRange = 6, attackDamage = 30, attackCooldown = 1.0, giveUpDistance = 180, loseSightTime = 9, wanderRadius = 50,

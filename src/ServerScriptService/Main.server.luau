@@ -28,3 +28,6 @@ SuperWeaponService.start()
 
 local MonsterAiService = require(script.Parent.Systems.MonsterAiService)
 MonsterAiService.start()
+
+local MonsterSpawnerService = require(script.Parent.Systems.MonsterSpawnerService)
+MonsterSpawnerService.start()

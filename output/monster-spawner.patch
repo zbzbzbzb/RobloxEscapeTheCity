@@ -1,0 +1,1028 @@
+diff --git a/README.md b/README.md
+index ece539d..cb3f608 100644
+--- a/README.md
++++ b/README.md
+@@ -355,6 +355,44 @@ Alternative: set the `MonsterId` attribute and add the `Monster` CollectionServi
+ - [ ] Performance: spawn about 100 monsters; check MicroProfiler / Script Performance for MonsterAiService and the server Heartbeat; tune `TICK_RATE`, `MAX_UPDATES_PER_FRAME`, `ACTIVE_RADIUS`.
+ - [ ] Death/Destroy: killing or deleting a monster leaves no errors and no leaked updates.
+ 
++## Monster spawner
++
++Zone-based spawner: `SpawnConfig` (data), `SpawnRules` (pure logic, no Roblox APIs), `MonsterSpawnerService` (Roblox glue, started from `Main.server.luau` after `MonsterAiService.start()`).
++
++### Config fields (`Configs/Monsters/SpawnConfig.luau`)
++- Global: `MAX_PER_PLAYER` (8), `MAX_PER_SERVER` (80), `MIN_SPAWN_DISTANCE` (45), `MAX_SPAWN_DISTANCE` (110), `DESPAWN_DISTANCE` (260), `SPAWN_ATTEMPTS`, `PHASE_ORDER`.
++- Per zone in `ZONES`: `monsters` (`{id, phases, weight}`), `interval` (s), `batch`, `levelMin`/`levelMax`, `nightCountMult`, `nightLevelMult`.
++- Every id must exist in `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
++
++### Rules
++- Downtown, Suburbs: night only. Industrial: dusk and night. Wastes: all phases (Ghoul), Stalker at dusk/night; more and higher-level at night. DeadZone: `DeadZone_Elite` always. Gate: none.
++- Caps per player and per server are never exceeded. Candidate points are generated on the 45-110 stud ring around the target player (`SpawnRules.ringCandidates`, then raycast to the ground and kept only if `ZoneService.getZoneAt` says they are in the player's zone), so the hit rate does not depend on zone size. A point must be no closer than the minimum to any player and not visible to any player; in co-op it is credited to the target player (`pickSpawnPoint(..., targetIndex)`) even when other players' rings overlap.
++- Night-only types despawn on dawn/day; any monster despawns beyond `DESPAWN_DISTANCE` of every player.
++- Spawned models get attributes `NightMonster` (true for night-only types), `MonsterLevel`, `SpawnZone`, `OwnerUserId`.
++- Rate and level rise from Downtown to DeadZone. `levelStats` gives +15% hp and +10% damage per level above 1 (my choice, tune freely).
++
++### API
++- `SpawnRules`: `canSpawn`, `isNightOnly`, `spawnPlan`, `ringCandidates`, `pickSpawnPoint`, `shouldDespawn`, `levelStats`.
++- `MonsterSpawnerService.start()` (idempotent).
++
++### Adding templates
++Put a model named exactly like the monster id in `ServerStorage/MonsterTemplates/` (needs a Humanoid and PrimaryPart/HumanoidRootPart). Without one, a block placeholder rig is built. Add new ids to SpawnConfig, `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
++
++### Tests
++`tests/MonsterSpawner.spec.luau` (24 tests) covers the rules above. `output/test-run.txt` lists every test by name. It was run on the real Luau VM (luau-web WASM) through `output/luau_run.mjs`, which also compiles every file under `src/` (so the services are syntax-checked). It is not Lune, and `--!strict` is not type-checked. `MonsterSpawnerService` and the `Main.server.luau` call were compiled but **not executed** (they need Roblox).
++
++### [HUMAN] Studio play-test checklist
++- [ ] `workspace.Map.Regions` parts exist with `ZoneName` matching each zone.
++- [ ] Downtown by day: no monsters; at night: weak monsters appear out of sight.
++- [ ] Industrial spawns at dusk; Suburbs does not.
++- [ ] Wastes spawns by day, visibly more and stronger at night.
++- [ ] DeadZone elites always spawn.
++- [ ] Per-player (8) and server (80) caps hold with several players.
++- [ ] Night-only monsters vanish at dawn; Wastes/DeadZone ones stay.
++- [ ] Monsters far from all players despawn; leaving players' monsters are cleaned up.
++- [ ] Spawned models have the attributes and chase/attack via MonsterAiService.
++- [ ] No errors in Output; performance acceptable.
++
+ ## Tooling
+ `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
+ ```
+diff --git a/src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau b/src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau
+index a99cc29..161b97f 100644
+--- a/src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau
++++ b/src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau
+@@ -34,6 +34,7 @@ return {
+ 		Downtown_Shambler = { zone = "Downtown", hp = 60, resistance = 0, armourClass = "None" },
+ 		Suburbs_Runner = { zone = "Suburbs", hp = 100, resistance = 0.05, armourClass = "Light" },
+ 		Industrial_Brute = { zone = "Industrial", hp = 220, resistance = 0.15, armourClass = "Medium" },
++		Wastes_Ghoul = { zone = "Wastes", hp = 200, resistance = 0.15, armourClass = "Medium" }, -- weaker day type
+ 		Wastes_Stalker = { zone = "Wastes", hp = 350, resistance = 0.25, armourClass = "Heavy" },
+ 		Wastes_Broodmother = { zone = "Wastes", hp = 2500, resistance = 0.3, armourClass = "Heavy" }, -- boss, drops the Daybreaker
+ 		DeadZone_Elite = { zone = "DeadZone", hp = 1200, resistance = 0.5, armourClass = "Elite" },
+diff --git a/src/ReplicatedStorage/Configs/Monsters/MonsterAiConfig.luau b/src/ReplicatedStorage/Configs/Monsters/MonsterAiConfig.luau
+index fdfa342..8823e55 100644
+--- a/src/ReplicatedStorage/Configs/Monsters/MonsterAiConfig.luau
++++ b/src/ReplicatedStorage/Configs/Monsters/MonsterAiConfig.luau
+@@ -35,6 +35,10 @@ return {
+ 			walkSpeed = 7, chaseSpeed = 15, sightRange = 65, sightAngle = 100, hearingRange = 60,
+ 			attackRange = 6.5, attackDamage = 25, attackCooldown = 1.8, giveUpDistance = 140, loseSightTime = 7, wanderRadius = 30,
+ 		},
++		Wastes_Ghoul = {
++			walkSpeed = 8, chaseSpeed = 16, sightRange = 80, sightAngle = 120, hearingRange = 65,
++			attackRange = 5.5, attackDamage = 20, attackCooldown = 1.3, giveUpDistance = 160, loseSightTime = 7, wanderRadius = 45,
++		},
+ 		Wastes_Stalker = {
+ 			walkSpeed = 10, chaseSpeed = 24, sightRange = 100, sightAngle = 130, hearingRange = 80,
+ 			attackRange = 6, attackDamage = 30, attackCooldown = 1.0, giveUpDistance = 180, loseSightTime = 9, wanderRadius = 50,
+diff --git a/src/ReplicatedStorage/Configs/Monsters/SpawnConfig.luau b/src/ReplicatedStorage/Configs/Monsters/SpawnConfig.luau
+new file mode 100644
+index 0000000..b2b554a
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Monsters/SpawnConfig.luau
+@@ -0,0 +1,64 @@
++--!strict
++-- Zone-based monster spawner settings. Plain data only.
++-- Phases: "day" | "dusk" | "night" | "dawn" (see DayNightMath). Distances in studs, intervals in seconds.
++-- Every monster id must exist in CombatBalanceConfig.MONSTERS and MonsterAiConfig.MONSTERS.
++-- Per zone:
++--   monsters  = list of { id, phases = { [phase] = true }, weight }
++--   interval  = seconds between spawn attempts per player in this zone
++--   batch     = monsters per attempt (base, before night multiplier)
++--   levelMin / levelMax = monster level range (base)
++--   nightCountMult / nightLevelMult = multipliers applied at night (1 = none)
++-- Rate (batch / interval) and levels rise from Downtown to DeadZone.
++return {
++	MAX_PER_PLAYER = 8, -- live spawned monsters attributed to one player
++	MAX_PER_SERVER = 80,
++	MIN_SPAWN_DISTANCE = 45, -- never closer than this to any player
++	MAX_SPAWN_DISTANCE = 110, -- never farther than this from the target player
++	DESPAWN_DISTANCE = 260, -- despawn when farther than this from every player
++	SPAWN_ATTEMPTS = 16, -- ring positions around the player tried per spawn
++	PHASE_ORDER = { "day", "dusk", "night", "dawn" },
++
++	ZONES = {
++		Downtown = {
++			monsters = {
++				{ id = "Downtown_Shambler", phases = { night = true }, weight = 1 },
++			},
++			interval = 20, batch = 1, levelMin = 1, levelMax = 3,
++			nightCountMult = 1.5, nightLevelMult = 1,
++		},
++		Suburbs = {
++			monsters = {
++				{ id = "Suburbs_Runner", phases = { night = true }, weight = 1 },
++			},
++			interval = 16, batch = 2, levelMin = 3, levelMax = 6,
++			nightCountMult = 1.5, nightLevelMult = 1,
++		},
++		Industrial = {
++			monsters = {
++				{ id = "Industrial_Brute", phases = { dusk = true, night = true }, weight = 1 },
++			},
++			interval = 13, batch = 2, levelMin = 5, levelMax = 9,
++			nightCountMult = 2, nightLevelMult = 1.1,
++		},
++		Wastes = {
++			monsters = {
++				{ id = "Wastes_Ghoul", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 3 },
++				{ id = "Wastes_Stalker", phases = { dusk = true, night = true }, weight = 2 },
++			},
++			interval = 10, batch = 3, levelMin = 8, levelMax = 13,
++			nightCountMult = 2, nightLevelMult = 1.3,
++		},
++		DeadZone = {
++			monsters = {
++				{ id = "DeadZone_Elite", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 1 },
++			},
++			interval = 8, batch = 3, levelMin = 12, levelMax = 18,
++			nightCountMult = 1.5, nightLevelMult = 1.2,
++		},
++		Gate = {
++			monsters = {},
++			interval = 0, batch = 0, levelMin = 1, levelMax = 1,
++			nightCountMult = 1, nightLevelMult = 1,
++		},
++	},
++}
+diff --git a/src/ReplicatedStorage/Shared/SpawnRules.luau b/src/ReplicatedStorage/Shared/SpawnRules.luau
+new file mode 100644
+index 0000000..8f62a8a
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/SpawnRules.luau
+@@ -0,0 +1,245 @@
++--!strict
++-- Pure spawn rules for the zone monster spawner. No Roblox APIs: positions are { x, y, z } tables.
++-- All numbers come from SpawnConfig / CombatBalanceConfig / MonsterAiConfig.
++
++local Spawn = require(script.Parent.Parent.Configs.Monsters.SpawnConfig)
++local Balance = require(script.Parent.Parent.Configs.Monsters.CombatBalanceConfig)
++local Ai = require(script.Parent.Parent.Configs.Monsters.MonsterAiConfig)
++
++local SpawnRules = {}
++
++local HP_PER_LEVEL = 0.15 -- +15% hp per level above 1
++local DAMAGE_PER_LEVEL = 0.1 -- +10% damage per level above 1
++
++local function isNumber(v: any): boolean
++	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
++end
++
++local function isPos(p: any): boolean
++	return type(p) == "table" and isNumber(p.x) and isNumber(p.y) and isNumber(p.z)
++end
++
++local function dist(a: any, b: any): number
++	local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
++	return math.sqrt(dx * dx + dy * dy + dz * dz)
++end
++
++local function roll(rand01: any): number
++	if type(rand01) ~= "function" then
++		return 0.5
++	end
++	local ok, v = pcall(rand01)
++	if not ok or not isNumber(v) then
++		return 0.5
++	end
++	return math.clamp(v, 0, 0.999999)
++end
++
++local function zoneCfg(zone: any): any
++	if type(zone) ~= "string" then
++		return nil
++	end
++	return Spawn.ZONES[zone]
++end
++
++local function entryFor(zone: any, monsterId: any): any
++	local z = zoneCfg(zone)
++	if z == nil then
++		return nil
++	end
++	for _, e in ipairs(z.monsters) do
++		if e.id == monsterId then
++			return e
++		end
++	end
++	return nil
++end
++
++-- True when monsterId may spawn in zone during phase.
++function SpawnRules.canSpawn(zone: any, phase: any, monsterId: any): boolean
++	local e = entryFor(zone, monsterId)
++	if e == nil or type(phase) ~= "string" then
++		return false
++	end
++	return e.phases[phase] == true
++end
++
++-- True for monsters that only appear at night/dusk (no "day" phase entry): despawn at dawn.
++function SpawnRules.isNightOnly(zone: any, monsterId: any): boolean
++	local e = entryFor(zone, monsterId)
++	if e == nil then
++		return false
++	end
++	return e.phases.day ~= true
++end
++
++-- Monsters to spawn this attempt: list of { id, level }. Never exceeds either cap.
++-- counts = { perPlayer = live monsters of the target player, server = live monsters on server }.
++function SpawnRules.spawnPlan(zone: any, phase: any, counts: any, rand01: any): { { id: string, level: number } }
++	local plan = {}
++	local z = zoneCfg(zone)
++	if z == nil or type(phase) ~= "string" or type(counts) ~= "table" then
++		return plan
++	end
++	local perPlayer, server = counts.perPlayer, counts.server
++	if not isNumber(perPlayer) or not isNumber(server) then
++		return plan
++	end
++	local room = math.min(Spawn.MAX_PER_PLAYER - perPlayer, Spawn.MAX_PER_SERVER - server)
++	if room <= 0 then
++		return plan
++	end
++	local allowed, total = {}, 0
++	for _, e in ipairs(z.monsters) do
++		if e.phases[phase] == true and e.weight > 0 then
++			table.insert(allowed, e)
++			total += e.weight
++		end
++	end
++	if #allowed == 0 then
++		return plan
++	end
++	local night = phase == "night"
++	local n = z.batch
++	local lvlMult = 1
++	if night then
++		n = math.floor(z.batch * z.nightCountMult + 0.5)
++		lvlMult = z.nightLevelMult
++	end
++	n = math.min(n, math.floor(room))
++	local lo = math.floor(z.levelMin * lvlMult + 0.5)
++	local hi = math.floor(z.levelMax * lvlMult + 0.5)
++	for _ = 1, n do
++		local pick = roll(rand01) * total
++		local chosen = allowed[#allowed]
++		local acc = 0
++		for _, e in ipairs(allowed) do
++			acc += e.weight
++			if pick < acc then
++				chosen = e
++				break
++			end
++		end
++		local level = lo + math.floor(roll(rand01) * (hi - lo + 1))
++		table.insert(plan, { id = chosen.id, level = level })
++	end
++	return plan
++end
++
++-- Candidate points around a player: uniform over the ring between MIN_SPAWN_DISTANCE and
++-- MAX_SPAWN_DISTANCE (with a small margin), so the hit rate does not depend on zone size.
++-- Returns a list of { x, y, z } with y = center.y (the caller snaps them to the ground).
++function SpawnRules.ringCandidates(center: any, count: any, rand01: any): { any }
++	local out = {}
++	if not isPos(center) or not isNumber(count) then
++		return out
++	end
++	local rMin = Spawn.MIN_SPAWN_DISTANCE + 2
++	local rMax = Spawn.MAX_SPAWN_DISTANCE - 2
++	for _ = 1, math.min(math.floor(count), 64) do
++		local angle = roll(rand01) * 2 * math.pi
++		-- sqrt keeps points uniform over the ring area
++		local r = math.sqrt(rMin * rMin + roll(rand01) * (rMax * rMax - rMin * rMin))
++		table.insert(out, { x = center.x + math.cos(angle) * r, y = center.y, z = center.z + math.sin(angle) * r })
++	end
++	return out
++end
++
++-- Picks a candidate point inside the min/max ring of the TARGET player (players[targetIndex]),
++-- at least min distance from every player, and not visible to any player.
++-- If targetIndex is nil, any player's ring qualifies (first one is credited).
++-- Returns point, playerIndex (or nil). isVisibleFn(point, player) -> true when the player can see it.
++function SpawnRules.pickSpawnPoint(
++	candidates: any,
++	players: any,
++	isVisibleFn: any,
++	rand01: any,
++	targetIndex: number?
++): (any, number?)
++	if type(candidates) ~= "table" or type(players) ~= "table" or type(isVisibleFn) ~= "function" then
++		return nil, nil
++	end
++	if targetIndex ~= nil then
++		local t = players[targetIndex]
++		if type(t) ~= "table" or not isPos(t.pos) then
++			return nil, nil
++		end
++	end
++	local valid = {}
++	for _, c in ipairs(candidates) do
++		if isPos(c) then
++			local near, ok = nil, true
++			for i, p in ipairs(players) do
++				if type(p) == "table" and isPos(p.pos) then
++					local d = dist(c, p.pos)
++					if d < Spawn.MIN_SPAWN_DISTANCE then
++						ok = false
++						break
++					end
++					if d <= Spawn.MAX_SPAWN_DISTANCE and near == nil and (targetIndex == nil or i == targetIndex) then
++						near = i
++					end
++					local vok, seen = pcall(isVisibleFn, c, p)
++					if not vok or seen then
++						ok = false
++						break
++					end
++				end
++			end
++			if ok and near ~= nil then
++				table.insert(valid, { point = c, index = near })
++			end
++		end
++	end
++	if #valid == 0 then
++		return nil, nil
++	end
++	local v = valid[math.floor(roll(rand01) * #valid) + 1]
++	return v.point, v.index
++end
++
++-- monster = { id, nightOnly, pos }. Despawn night-only types at dawn/day, and anything
++-- farther than DESPAWN_DISTANCE from every player.
++function SpawnRules.shouldDespawn(monster: any, phase: any, playerPositions: any): boolean
++	if type(monster) ~= "table" then
++		return false
++	end
++	if monster.nightOnly == true and (phase == "dawn" or phase == "day") then
++		return true
++	end
++	if not isPos(monster.pos) or type(playerPositions) ~= "table" then
++		return false
++	end
++	local any = false
++	for _, p in ipairs(playerPositions) do
++		if isPos(p) then
++			any = true
++			if dist(monster.pos, p) <= Spawn.DESPAWN_DISTANCE then
++				return false
++			end
++		end
++	end
++	return any
++end
++
++-- Scaled stats for a monster id at a level (levels below 1 count as 1). nil for unknown ids.
++function SpawnRules.levelStats(id: any, level: any): { hp: number, damage: number, level: number }?
++	if type(id) ~= "string" then
++		return nil
++	end
++	local b, a = Balance.MONSTERS[id], Ai.MONSTERS[id]
++	if b == nil or a == nil then
++		return nil
++	end
++	local lv = 1
++	if isNumber(level) then
++		lv = math.max(1, math.floor(level))
++	end
++	return {
++		level = lv,
++		hp = b.hp * (1 + HP_PER_LEVEL * (lv - 1)),
++		damage = a.attackDamage * (1 + DAMAGE_PER_LEVEL * (lv - 1)),
++	}
++end
++
++return SpawnRules
+diff --git a/src/ServerScriptService/Main.server.luau b/src/ServerScriptService/Main.server.luau
+index 7983234..a98cf7f 100644
+--- a/src/ServerScriptService/Main.server.luau
++++ b/src/ServerScriptService/Main.server.luau
+@@ -28,3 +28,6 @@ SuperWeaponService.start()
+ 
+ local MonsterAiService = require(script.Parent.Systems.MonsterAiService)
+ MonsterAiService.start()
++
++local MonsterSpawnerService = require(script.Parent.Systems.MonsterSpawnerService)
++MonsterSpawnerService.start()
+diff --git a/src/ServerScriptService/Systems/MonsterSpawnerService.luau b/src/ServerScriptService/Systems/MonsterSpawnerService.luau
+new file mode 100644
+index 0000000..63802cb
+--- /dev/null
++++ b/src/ServerScriptService/Systems/MonsterSpawnerService.luau
+@@ -0,0 +1,328 @@
++--!strict
++-- Zone-based monster spawner. Decisions live in Shared/SpawnRules (pure); this file does the Roblox side:
++-- candidate points, sight raycasts, template cloning, attributes, counts and despawning.
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local RunService = game:GetService("RunService")
++local ServerStorage = game:GetService("ServerStorage")
++local Workspace = game:GetService("Workspace")
++
++local SpawnConfig = require(ReplicatedStorage.Configs.Monsters.SpawnConfig)
++local SpawnRules = require(ReplicatedStorage.Shared.SpawnRules)
++local ZoneService = require(script.Parent.ZoneService)
++local DayNightService = require(script.Parent.DayNightService)
++local MonsterAiService = require(script.Parent.MonsterAiService)
++
++local TICK = 1 -- seconds between spawner steps
++local DESPAWN_CHECK = 5 -- seconds between distance checks
++local EYE_OFFSET = Vector3.new(0, 3, 0)
++
++type Tracked = { model: Model, owner: Player, id: string, nightOnly: boolean }
++
++local tracked: { [Model]: Tracked } = {}
++local perPlayer: { [Player]: number } = {}
++local serverCount = 0
++local nextSpawnAt: { [Player]: number } = {}
++local started = false
++local folder: Folder? = nil
++local acc, despawnAcc = 0, 0
++
++local MonsterSpawnerService = {}
++
++local function toPos(v: Vector3): any
++	return { x = v.X, y = v.Y, z = v.Z }
++end
++
++local function headOf(player: Player): BasePart?
++	local char = player.Character
++	local head = char and char:FindFirstChild("Head")
++	if head and head:IsA("BasePart") then
++		return head
++	end
++	return nil
++end
++
++local function rootOf(player: Player): Vector3?
++	local char = player.Character
++	local hum = char and char:FindFirstChildOfClass("Humanoid")
++	local root = char and char:FindFirstChild("HumanoidRootPart")
++	if hum and hum.Health > 0 and root and root:IsA("BasePart") then
++		return root.Position
++	end
++	return nil
++end
++
++local function release(model: Model)
++	local t = tracked[model]
++	if not t then
++		return
++	end
++	tracked[model] = nil
++	serverCount = math.max(0, serverCount - 1)
++	perPlayer[t.owner] = math.max(0, (perPlayer[t.owner] or 1) - 1)
++end
++
++local function despawn(model: Model)
++	release(model)
++	MonsterAiService.unregister(model)
++	if model.Parent then
++		model:Destroy()
++	end
++end
++
++-- Simple block rig used when ServerStorage/MonsterTemplates/<Id> is missing.
++local function buildPlaceholder(id: string): Model
++	local model = Instance.new("Model")
++	model.Name = id
++	local root = Instance.new("Part")
++	root.Name = "HumanoidRootPart"
++	root.Size = Vector3.new(2, 2, 1)
++	root.Color = Color3.fromRGB(90, 40, 40)
++	root.Parent = model
++	local head = Instance.new("Part")
++	head.Name = "Head"
++	head.Size = Vector3.new(1.2, 1.2, 1.2)
++	head.Color = Color3.fromRGB(120, 60, 60)
++	head.CFrame = root.CFrame * CFrame.new(0, 1.7, 0)
++	head.Parent = model
++	local weld = Instance.new("WeldConstraint")
++	weld.Part0 = root
++	weld.Part1 = head
++	weld.Parent = root
++	local hum = Instance.new("Humanoid")
++	hum.RigType = Enum.HumanoidRigType.R15
++	hum.HipHeight = 2
++	hum.Parent = model
++	model.PrimaryPart = root
++	return model
++end
++
++local function makeModel(id: string): Model
++	local templates = ServerStorage:FindFirstChild("MonsterTemplates")
++	local template = templates and templates:FindFirstChild(id)
++	if template and template:IsA("Model") then
++		return template:Clone()
++	end
++	return buildPlaceholder(id)
++end
++
++-- Candidate points on the ring around the player (not across the whole zone), snapped to the
++-- ground and kept only when they lie inside the player's zone.
++local function candidatePoints(zone: string, center: Vector3, count: number): { Vector3 }
++	local points: { Vector3 } = {}
++	local params = RaycastParams.new()
++	params.FilterType = Enum.RaycastFilterType.Exclude
++	params.FilterDescendantsInstances = { folder :: Instance }
++	for _, c in SpawnRules.ringCandidates(toPos(center), count, math.random) do
++		local hit = Workspace:Raycast(Vector3.new(c.x, c.y + 60, c.z), Vector3.new(0, -200, 0), params)
++		if hit and hit.Instance.CanCollide then
++			local p = hit.Position + Vector3.new(0, 3, 0)
++			if ZoneService.getZoneAt(p) == zone then
++				table.insert(points, p)
++			end
++		end
++	end
++	return points
++end
++
++-- True when the player has an unobstructed line from their Head to the point.
++local function isVisibleTo(point: Vector3, player: Player): boolean
++	local head = headOf(player)
++	if not head then
++		return false
++	end
++	local params = RaycastParams.new()
++	params.FilterType = Enum.RaycastFilterType.Exclude
++	params.FilterDescendantsInstances = { player.Character :: Instance, folder :: Instance }
++	local target = point + EYE_OFFSET
++	local hit = Workspace:Raycast(head.Position, target - head.Position, params)
++	return hit == nil
++end
++
++local function spawnMonster(player: Player, zone: string, id: string, level: number, pos: Vector3): boolean
++	local stats = SpawnRules.levelStats(id, level)
++	if not stats then
++		return false
++	end
++	local model = makeModel(id)
++	model:PivotTo(CFrame.new(pos))
++	model.Parent = folder
++	if not MonsterAiService.register(model, id) then
++		model:Destroy()
++		return false
++	end
++	local hum = model:FindFirstChildOfClass("Humanoid")
++	if hum then
++		hum.MaxHealth = stats.hp
++		hum.Health = stats.hp
++	end
++	local nightOnly = SpawnRules.isNightOnly(zone, id)
++	model:SetAttribute("NightMonster", nightOnly)
++	model:SetAttribute("MonsterLevel", stats.level)
++	model:SetAttribute("SpawnZone", zone)
++	model:SetAttribute("OwnerUserId", player.UserId)
++	tracked[model] = { model = model, owner = player, id = id, nightOnly = nightOnly }
++	serverCount += 1
++	perPlayer[player] = (perPlayer[player] or 0) + 1
++	if hum then
++		hum.Died:Connect(function()
++			release(model)
++			task.delay(5, function()
++				if model.Parent then
++					model:Destroy()
++				end
++			end)
++		end)
++	end
++	model.Destroying:Connect(function()
++		release(model)
++	end)
++	return true
++end
++
++local function trySpawnFor(player: Player, now: number)
++	if (nextSpawnAt[player] or 0) > now then
++		return
++	end
++	local zone = ZoneService.getPlayerZone(player)
++	local cfg = zone and SpawnConfig.ZONES[zone]
++	if not zone or not cfg then
++		return
++	end
++	nextSpawnAt[player] = now + cfg.interval
++	local pos = rootOf(player)
++	if not pos then
++		return
++	end
++	local phase = DayNightService.getPhase()
++	local plan = SpawnRules.spawnPlan(
++		zone,
++		phase,
++		{ perPlayer = perPlayer[player] or 0, server = serverCount },
++		math.random
++	)
++	if #plan == 0 then
++		return
++	end
++	-- All living players count for min-distance and sight checks.
++	local infos: { any } = {}
++	local targetIndex = 0
++	for _, p in Players:GetPlayers() do
++		local rp = rootOf(p)
++		if rp then
++			table.insert(infos, { player = p, pos = toPos(rp) })
++			if p == player then
++				targetIndex = #infos
++			end
++		end
++	end
++	for _, item in plan do
++		local candidates: { any } = {}
++		for _, v in candidatePoints(zone, pos, SpawnConfig.SPAWN_ATTEMPTS) do
++			table.insert(candidates, toPos(v))
++		end
++		local point, idx = SpawnRules.pickSpawnPoint(candidates, infos, function(c: any, info: any)
++			return isVisibleTo(Vector3.new(c.x, c.y, c.z), info.player)
++		end, math.random, targetIndex)
++		if point and idx == targetIndex then
++			spawnMonster(player, zone, item.id, item.level, Vector3.new(point.x, point.y, point.z))
++		end
++	end
++end
++
++local function distanceCheck()
++	local phase = DayNightService.getPhase()
++	local positions: { any } = {}
++	for _, p in Players:GetPlayers() do
++		local rp = rootOf(p)
++		if rp then
++			table.insert(positions, toPos(rp))
++		end
++	end
++	local doomed: { Model } = {}
++	for model, t in tracked do
++		local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
++		if not root or not root:IsA("BasePart") then
++			table.insert(doomed, model)
++		elseif
++			SpawnRules.shouldDespawn(
++				{ id = t.id, nightOnly = t.nightOnly, pos = toPos(root.Position) },
++				phase,
++				positions
++			)
++		then
++			table.insert(doomed, model)
++		end
++	end
++	for _, m in doomed do
++		despawn(m)
++	end
++end
++
++local function despawnNightOnly()
++	local doomed: { Model } = {}
++	for model, t in tracked do
++		if t.nightOnly then
++			table.insert(doomed, model)
++		end
++	end
++	for _, m in doomed do
++		despawn(m)
++	end
++end
++
++local function onPlayerRemoving(player: Player)
++	nextSpawnAt[player] = nil
++	local doomed: { Model } = {}
++	for model, t in tracked do
++		if t.owner == player then
++			table.insert(doomed, model)
++		end
++	end
++	for _, m in doomed do
++		despawn(m)
++	end
++	perPlayer[player] = nil
++end
++
++-- Test/debug hooks.
++function MonsterSpawnerService.getCounts(): (number, { [Player]: number })
++	return serverCount, perPlayer
++end
++
++function MonsterSpawnerService.start()
++	if started then
++		return
++	end
++	started = true
++	local f = Instance.new("Folder")
++	f.Name = "Monsters"
++	f.Parent = Workspace
++	folder = f
++
++	DayNightService.PhaseChanged:Connect(function(newPhase: string)
++		if newPhase == "dawn" or newPhase == "day" then
++			despawnNightOnly()
++		end
++	end)
++	Players.PlayerRemoving:Connect(onPlayerRemoving)
++
++	RunService.Heartbeat:Connect(function(dt: number)
++		acc += dt
++		despawnAcc += dt
++		if despawnAcc >= DESPAWN_CHECK then
++			despawnAcc = 0
++			distanceCheck()
++		end
++		if acc < TICK then
++			return
++		end
++		acc = 0
++		local now = os.clock()
++		for _, player in Players:GetPlayers() do
++			trySpawnFor(player, now)
++		end
++	end)
++end
++
++return MonsterSpawnerService
+diff --git a/tests/MonsterSpawner.spec.luau b/tests/MonsterSpawner.spec.luau
+new file mode 100644
+index 0000000..fbf9b3d
+--- /dev/null
++++ b/tests/MonsterSpawner.spec.luau
+@@ -0,0 +1,264 @@
++--!nocheck
++-- Spec for SpawnRules (pure zone spawner logic) and SpawnConfig. Run from the repo root.
++local R = require("../src/ReplicatedStorage/Shared/SpawnRules")
++local Cfg = require("../src/ReplicatedStorage/Configs/Monsters/SpawnConfig")
++local Balance = require("../src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig")
++local AiCfg = require("../src/ReplicatedStorage/Configs/Monsters/MonsterAiConfig")
++
++local passed, failed = 0, 0
++local function test(name, fn)
++	local ok, err = pcall(fn)
++	if ok then
++		passed += 1
++		print("PASS " .. name)
++	else
++		failed += 1
++		print("FAIL " .. name .. ": " .. tostring(err))
++	end
++end
++local function eq(a, b)
++	if a ~= b then
++		error(("expected %s, got %s"):format(tostring(b), tostring(a)), 2)
++	end
++end
++
++local function P(x, y, z) return { x = x, y = y or 0, z = z or 0 } end
++local function seq(...)
++	local vals, i = { ... }, 0
++	return function()
++		i += 1
++		return vals[(i - 1) % #vals + 1]
++	end
++end
++local ZERO = { perPlayer = 0, server = 0 }
++local function plan(zone, phase, counts, r) return R.spawnPlan(zone, phase, counts or ZERO, r or seq(0.1, 0.5, 0.9)) end
++local function maxLevel(p)
++	local m = 0
++	for _, e in ipairs(p) do m = math.max(m, e.level) end
++	return m
++end
++local PHASES = { "day", "dusk", "night", "dawn" }
++local ZONES = { "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone" }
++
++test("config ids exist in CombatBalanceConfig and MonsterAiConfig", function()
++	for zone, z in pairs(Cfg.ZONES) do
++		for _, e in ipairs(z.monsters) do
++			assert(Balance.MONSTERS[e.id], zone .. " " .. e.id .. " missing in balance")
++			assert(AiCfg.MONSTERS[e.id], zone .. " " .. e.id .. " missing in ai")
++		end
++	end
++end)
++
++test("Downtown, Suburbs and Industrial: no spawns by day or dawn", function()
++	for _, zone in ipairs({ "Downtown", "Suburbs", "Industrial" }) do
++		for _, ph in ipairs({ "day", "dawn" }) do
++			eq(#plan(zone, ph), 0)
++			for _, e in ipairs(Cfg.ZONES[zone].monsters) do eq(R.canSpawn(zone, ph, e.id), false) end
++		end
++	end
++end)
++
++test("Downtown and Suburbs spawn at night, not at dusk", function()
++	for _, zone in ipairs({ "Downtown", "Suburbs" }) do
++		assert(#plan(zone, "night") > 0)
++		eq(#plan(zone, "dusk"), 0)
++	end
++end)
++
++test("Industrial spawns at dusk and night; Suburbs does not at dusk", function()
++	assert(#plan("Industrial", "dusk") > 0)
++	assert(#plan("Industrial", "night") > 0)
++	eq(R.canSpawn("Industrial", "dusk", "Industrial_Brute"), true)
++	eq(R.canSpawn("Suburbs", "dusk", "Suburbs_Runner"), false)
++	eq(#plan("Suburbs", "dusk"), 0)
++end)
++
++test("Wastes spawns by day; more and higher-level at night", function()
++	local d, n = plan("Wastes", "day"), plan("Wastes", "night")
++	assert(#d > 0)
++	assert(#n > #d, "night count")
++	assert(maxLevel(n) > maxLevel(d), "night level")
++	for _, e in ipairs(d) do eq(e.id, "Wastes_Ghoul") end
++end)
++
++test("DeadZone spawns elites in every phase", function()
++	for _, ph in ipairs(PHASES) do
++		local p = plan("DeadZone", ph)
++		assert(#p > 0, ph)
++		for _, e in ipairs(p) do eq(e.id, "DeadZone_Elite") end
++	end
++end)
++
++test("Gate and unknown zones spawn nothing", function()
++	for _, ph in ipairs(PHASES) do eq(#plan("Gate", ph), 0) end
++	eq(#plan("Nowhere", "night"), 0)
++end)
++
++test("plan levels stay inside the zone range", function()
++	for _, zone in ipairs(ZONES) do
++		local z = Cfg.ZONES[zone]
++		for _, r in ipairs({ 0, 0.25, 0.5, 0.75, 0.999, 1 }) do
++			for _, e in ipairs(plan(zone, "night", ZERO, seq(r))) do
++				assert(e.level >= z.levelMin, zone .. " low")
++				assert(e.level <= math.floor(z.levelMax * z.nightLevelMult + 0.5), zone .. " high")
++			end
++		end
++	end
++end)
++
++test("caps: per-player and per-server never exceeded", function()
++	for _, zone in ipairs(ZONES) do
++		for _, ph in ipairs(PHASES) do
++			for pp = 0, Cfg.MAX_PER_PLAYER + 1 do
++				local p = plan(zone, ph, { perPlayer = pp, server = 0 })
++				assert(pp + #p <= math.max(pp, Cfg.MAX_PER_PLAYER), "per player")
++			end
++			for sv = Cfg.MAX_PER_SERVER - 4, Cfg.MAX_PER_SERVER + 2 do
++				local p = plan(zone, ph, { perPlayer = 0, server = sv })
++				assert(sv + #p <= math.max(sv, Cfg.MAX_PER_SERVER), "per server")
++			end
++		end
++	end
++	eq(#plan("DeadZone", "night", { perPlayer = Cfg.MAX_PER_PLAYER, server = 0 }), 0)
++	eq(#plan("DeadZone", "night", { perPlayer = 0, server = Cfg.MAX_PER_SERVER }), 0)
++	eq(#plan("DeadZone", "night", { perPlayer = Cfg.MAX_PER_PLAYER - 1, server = 0 }), 1)
++	eq(#plan("DeadZone", "night", { perPlayer = 0, server = Cfg.MAX_PER_SERVER - 2 }), 2)
++end)
++
++local PL = { { pos = P(0, 0, 0) } }
++local never = function() return false end
++test("pickSpawnPoint: accepts a point inside the ring and out of sight", function()
++	local pt, idx = R.pickSpawnPoint({ P(70, 0, 0) }, PL, never, seq(0.3))
++	eq(pt.x, 70)
++	eq(idx, 1)
++end)
++test("pickSpawnPoint: rejects visible points", function()
++	local pt = R.pickSpawnPoint({ P(70, 0, 0) }, PL, function() return true end, seq(0.3))
++	eq(pt, nil)
++	local seen = function(p) return p.x == 70 end
++	eq(R.pickSpawnPoint({ P(70, 0, 0), P(0, 0, 80) }, PL, seen, seq(0.1)).z, 80)
++end)
++test("pickSpawnPoint: rejects too-close and too-far points", function()
++	eq(R.pickSpawnPoint({ P(Cfg.MIN_SPAWN_DISTANCE - 1) }, PL, never, seq(0.3)), nil)
++	eq(R.pickSpawnPoint({ P(Cfg.MAX_SPAWN_DISTANCE + 1) }, PL, never, seq(0.3)), nil)
++	assert(R.pickSpawnPoint({ P(Cfg.MIN_SPAWN_DISTANCE) }, PL, never, seq(0.3)))
++end)
++test("pickSpawnPoint: too close to ANY player is rejected", function()
++	local two = { { pos = P(0) }, { pos = P(100) } }
++	eq(R.pickSpawnPoint({ P(60) }, two, never, seq(0.3)), nil) -- 40 from player 2
++	eq(R.pickSpawnPoint({ P(50) }, two, never, seq(0.3)).x, 50)
++end)
++test("pickSpawnPoint: visible to a second player is rejected", function()
++	local two = { { pos = P(0), name = "a" }, { pos = P(100), name = "b" } }
++	local seen = function(_, pl) return pl.name == "b" end
++	eq(R.pickSpawnPoint({ P(50) }, two, seen, seq(0.3)), nil)
++end)
++
++test("ringCandidates: every point lies in the 45-110 ring around the player, any zone size", function()
++	local center = P(5000, 7, -3000) -- far from the origin, like an outer-zone player
++	local pts = R.ringCandidates(center, 64, math.random)
++	eq(#pts, 64)
++	for _, c in ipairs(pts) do
++		local d = math.sqrt((c.x - center.x) ^ 2 + (c.z - center.z) ^ 2)
++		assert(d >= Cfg.MIN_SPAWN_DISTANCE and d <= Cfg.MAX_SPAWN_DISTANCE, "out of ring: " .. d)
++	end
++	eq(#R.ringCandidates(nil, 5, math.random), 0)
++	eq(#R.ringCandidates(center, "x", math.random), 0)
++end)
++test("ringCandidates + pickSpawnPoint: open ground gives a spawn point for every zone's player", function()
++	local never2 = function() return false end
++	for _, pos in ipairs({ P(0), P(800, 0, 100), P(3000, 0, -2000), P(-9000, 0, 9000) }) do
++		local players = { { pos = pos } }
++		local pt, idx = R.pickSpawnPoint(R.ringCandidates(pos, Cfg.SPAWN_ATTEMPTS, math.random), players, never2, math.random, 1)
++		assert(pt ~= nil, "no point for player at x=" .. pos.x)
++		eq(idx, 1)
++	end
++end)
++test("pickSpawnPoint co-op: a point in both rings is credited to the TARGET player, not the first", function()
++	local two = { { pos = P(0) }, { pos = P(20) } } -- standing near each other
++	local pt, idx = R.pickSpawnPoint({ P(90) }, two, never, seq(0.3), 2)
++	assert(pt ~= nil)
++	eq(idx, 2)
++	local pt1, idx1 = R.pickSpawnPoint({ P(90) }, two, never, seq(0.3), 1)
++	assert(pt1 ~= nil)
++	eq(idx1, 1)
++end)
++test("pickSpawnPoint co-op: a point only in another player's ring is not given to the target", function()
++	local two = { { pos = P(0) }, { pos = P(200) } }
++	eq(R.pickSpawnPoint({ P(70) }, two, never, seq(0.3), 2), nil) -- 130 from player 2
++	eq(R.pickSpawnPoint({ P(70) }, two, never, seq(0.3), 3), nil) -- no such player
++end)
++
++test("shouldDespawn: night-only types go at dawn and day, not at night/dusk", function()
++	local m = { id = "Suburbs_Runner", nightOnly = true, pos = P(10) }
++	local pp = { P(0) }
++	eq(R.shouldDespawn(m, "dawn", pp), true)
++	eq(R.shouldDespawn(m, "day", pp), true)
++	eq(R.shouldDespawn(m, "night", pp), false)
++	eq(R.shouldDespawn(m, "dusk", pp), false)
++end)
++test("shouldDespawn: Wastes and DeadZone types stay at dawn and day", function()
++	local pp = { P(0) }
++	for _, id in ipairs({ "Wastes_Ghoul", "DeadZone_Elite" }) do
++		local m = { id = id, nightOnly = R.isNightOnly(id == "Wastes_Ghoul" and "Wastes" or "DeadZone", id), pos = P(10) }
++		eq(m.nightOnly, false)
++		eq(R.shouldDespawn(m, "dawn", pp), false)
++		eq(R.shouldDespawn(m, "day", pp), false)
++	end
++	eq(R.isNightOnly("Downtown", "Downtown_Shambler"), true)
++	eq(R.isNightOnly("Wastes", "Wastes_Stalker"), true)
++end)
++test("shouldDespawn: far from every player despawns, near one does not", function()
++	local m = { id = "Wastes_Ghoul", nightOnly = false, pos = P(0) }
++	eq(R.shouldDespawn(m, "night", { P(Cfg.DESPAWN_DISTANCE + 10), P(0, 0, Cfg.DESPAWN_DISTANCE + 50) }), true)
++	eq(R.shouldDespawn(m, "night", { P(Cfg.DESPAWN_DISTANCE + 10), P(20) }), false)
++	eq(R.shouldDespawn(m, "night", { P(Cfg.DESPAWN_DISTANCE - 1) }), false)
++end)
++
++test("rate and level rise outward Downtown -> DeadZone", function()
++	local prevRate, prevLvl = 0, 0
++	for _, zone in ipairs(ZONES) do
++		local z = Cfg.ZONES[zone]
++		local rate = z.batch / z.interval
++		assert(rate > prevRate, zone .. " rate")
++		assert(z.levelMax > prevLvl and z.levelMin >= 1, zone .. " level")
++		prevRate, prevLvl = rate, z.levelMax
++	end
++	local prevMin = 0
++	for _, zone in ipairs(ZONES) do
++		assert(Cfg.ZONES[zone].levelMin > prevMin, zone .. " levelMin")
++		prevMin = Cfg.ZONES[zone].levelMin
++	end
++end)
++
++test("levelStats scales hp and damage with level", function()
++	local a, b = R.levelStats("Wastes_Ghoul", 1), R.levelStats("Wastes_Ghoul", 10)
++	eq(a.hp, Balance.MONSTERS.Wastes_Ghoul.hp)
++	eq(a.damage, AiCfg.MONSTERS.Wastes_Ghoul.attackDamage)
++	assert(b.hp > a.hp and b.damage > a.damage)
++	eq(R.levelStats("Wastes_Ghoul", -5).level, 1)
++	eq(R.levelStats("Wastes_Ghoul", "x").level, 1)
++	eq(R.levelStats("Nope", 3), nil)
++end)
++
++test("bad input is safe", function()
++	eq(R.canSpawn(nil, nil, nil), false)
++	eq(R.canSpawn("Downtown", 5, {}), false)
++	eq(#R.spawnPlan(nil, nil, nil, nil), 0)
++	eq(#R.spawnPlan("Wastes", "night", { perPlayer = "x", server = 0 }, nil), 0)
++	eq(#R.spawnPlan("Wastes", "night", { perPlayer = 0 / 0, server = 0 }, nil), 0)
++	assert(#R.spawnPlan("Wastes", "night", ZERO, nil) > 0) -- nil rand falls back
++	assert(#R.spawnPlan("Wastes", "night", ZERO, function() return "x" end) > 0)
++	assert(#R.spawnPlan("Wastes", "night", ZERO, function() error("boom") end) > 0)
++	eq(R.pickSpawnPoint(nil, nil, nil, nil), nil)
++	eq(R.pickSpawnPoint({ "x", {} }, { "y", {} }, never, seq(0.5)), nil)
++	eq(R.pickSpawnPoint({ P(70) }, {}, never, seq(0.5)), nil)
++	eq(R.pickSpawnPoint({ P(70) }, PL, function() error("x") end, seq(0.5)), nil)
++	eq(R.shouldDespawn(nil, "night", nil), false)
++	eq(R.shouldDespawn({ pos = P(0) }, "night", {}), false)
++	eq(R.shouldDespawn({ pos = "x" }, "night", { P(0) }), false)
++	eq(R.levelStats(nil, nil), nil)
++end)
++
++print(("%d passed, %d failed"):format(passed, failed))
++if failed > 0 then error("MonsterSpawner.spec failed") end
+diff --git a/tests/SuperWeapons.spec.luau b/tests/SuperWeapons.spec.luau
+index bd1cb64..ce62a58 100644
+--- a/tests/SuperWeapons.spec.luau
++++ b/tests/SuperWeapons.spec.luau
+@@ -9,8 +9,9 @@ local Math = require("../src/ReplicatedStorage/Shared/SuperWeaponMath")
+ local Unlock = require("../src/ReplicatedStorage/Shared/SuperWeaponUnlock")
+ local Damage = require("../src/ReplicatedStorage/Shared/WeaponDamage")
+ -- ZoneMap needs Roblox's `script`; the zone ring data is plain config, so use it directly.
+-if _G.Color3 == nil and rawget(_G, "Color3") == nil then
+-	_G.Color3 = { fromRGB = function() return {} end } -- zone configs only use it for colours
++if rawget(_G, "Color3") == nil then
++	-- zone configs only use it for colours; a sandboxed runner may have a read-only _G and supply its own
++	pcall(function() _G.Color3 = { fromRGB = function() return {} end } end)
+ end
+ local ZONE_CONFIGS = {}
+ for _, n in ipairs({ "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone" }) do

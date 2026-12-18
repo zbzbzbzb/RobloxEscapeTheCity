@@ -1,0 +1,64 @@
+--!strict
+-- Zone-based monster spawner settings. Plain data only.
+-- Phases: "day" | "dusk" | "night" | "dawn" (see DayNightMath). Distances in studs, intervals in seconds.
+-- Every monster id must exist in CombatBalanceConfig.MONSTERS and MonsterAiConfig.MONSTERS.
+-- Per zone:
+--   monsters  = list of { id, phases = { [phase] = true }, weight }
+--   interval  = seconds between spawn attempts per player in this zone
+--   batch     = monsters per attempt (base, before night multiplier)
+--   levelMin / levelMax = monster level range (base)
+--   nightCountMult / nightLevelMult = multipliers applied at night (1 = none)
+-- Rate (batch / interval) and levels rise from Downtown to DeadZone.
+return {
+	MAX_PER_PLAYER = 8, -- live spawned monsters attributed to one player
+	MAX_PER_SERVER = 80,
+	MIN_SPAWN_DISTANCE = 45, -- never closer than this to any player
+	MAX_SPAWN_DISTANCE = 110, -- never farther than this from the target player
+	DESPAWN_DISTANCE = 260, -- despawn when farther than this from every player
+	SPAWN_ATTEMPTS = 16, -- ring positions around the player tried per spawn
+	PHASE_ORDER = { "day", "dusk", "night", "dawn" },
+
+	ZONES = {
+		Downtown = {
+			monsters = {
+				{ id = "Downtown_Shambler", phases = { night = true }, weight = 1 },
+			},
+			interval = 20, batch = 1, levelMin = 1, levelMax = 3,
+			nightCountMult = 1.5, nightLevelMult = 1,
+		},
+		Suburbs = {
+			monsters = {
+				{ id = "Suburbs_Runner", phases = { night = true }, weight = 1 },
+			},
+			interval = 16, batch = 2, levelMin = 3, levelMax = 6,
+			nightCountMult = 1.5, nightLevelMult = 1,
+		},
+		Industrial = {
+			monsters = {
+				{ id = "Industrial_Brute", phases = { dusk = true, night = true }, weight = 1 },
+			},
+			interval = 13, batch = 2, levelMin = 5, levelMax = 9,
+			nightCountMult = 2, nightLevelMult = 1.1,
+		},
+		Wastes = {
+			monsters = {
+				{ id = "Wastes_Ghoul", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 3 },
+				{ id = "Wastes_Stalker", phases = { dusk = true, night = true }, weight = 2 },
+			},
+			interval = 10, batch = 3, levelMin = 8, levelMax = 13,
+			nightCountMult = 2, nightLevelMult = 1.3,
+		},
+		DeadZone = {
+			monsters = {
+				{ id = "DeadZone_Elite", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 1 },
+			},
+			interval = 8, batch = 3, levelMin = 12, levelMax = 18,
+			nightCountMult = 1.5, nightLevelMult = 1.2,
+		},
+		Gate = {
+			monsters = {},
+			interval = 0, batch = 0, levelMin = 1, levelMax = 1,
+			nightCountMult = 1, nightLevelMult = 1,
+		},
+	},
+}
