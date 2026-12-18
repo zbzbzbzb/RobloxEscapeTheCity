@@ -17,6 +17,7 @@ local NAMES = {
 	"RequestReloadWeapon",
 	"WeaponFired",
 	"AmmoChanged",
+	"SuperWeaponNotice",
 }
 
 local container = script

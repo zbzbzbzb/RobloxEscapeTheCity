@@ -15,7 +15,8 @@ end
 local byId: { [string]: any } = {}
 
 for _, module in ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Weapons"):GetChildren() do
-	if module:IsA("ModuleScript") then
+	-- Only <Name>Config modules are weapons; SuperWeaponSources (data about where to find them) is skipped.
+	if module:IsA("ModuleScript") and string.sub(module.Name, -6) == "Config" then
 		local config = (require(module) :: any)
 		local ok, why = WeaponConfigs.validate(config)
 		if ok then

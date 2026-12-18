@@ -37,9 +37,9 @@ PASS fixed sweep of rand01 (0..0.999, step 0.001): never Super; average tier ind
 14 passed, 0 failed
 --- HOW THIS WAS RUN (read this) ---
 NOT run under Luau or Lune (neither is installed). Run under plain Lua 5.4.6 (Ubuntu .deb unpacked in /tmp/luaX)
-on syntax-stripped COPIES of src/ and the specs, via a runner kept outside the repo (copy in tools/strip_run.py and output/strip_run.py).
+on syntax-stripped COPIES of src/ and the specs, via the runner output/strip_run.py.
 Exact command:
-  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I tools/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 Weapons WeaponTiers
+  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I output/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 Weapons WeaponTiers
 Not the real Luau VM; the stripped copies are not the committed files. Pure logic only.
 Specs run: Weapons (19) and WeaponTiers (14, incl. 3 new: roster tier-in-list, 5 colours distinct, 0..0.999 sweep).
 HealthMath/DayNightMath not re-run (stripper limits).
@@ -102,3 +102,79 @@ stripped copies in /tmp/luau-strip-p8_t0i2a
 HOW: Lua 5.4.6 (Ubuntu .deb unpacked in /tmp/luaX) on syntax-stripped COPIES of src/ and the specs. NOT Luau/Lune, not the committed files.
 strip_run.py was extended to rewrite require(script.Parent...) paths (needed by MonsterDamage). Pure logic only.
 NOT run: WeaponService wiring (Roblox APIs), stylua/selene.
+
+=== RE-RUN with SuperWeapons (task 09) ===
+NOT real Luau: neither Luau nor Lune is installed. Plain Lua 5.4.6 on syntax-stripped COPIES of src/ and the specs
+(output/strip_run.py). Pure logic only; SuperWeaponService, WeaponService hooks, HUD and WeaponConfigs were not run.
+Exact command:
+  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I output/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 SuperWeapons MonsterDamage Weapons WeaponTiers
+Result: SuperWeapons 18, MonsterDamage 10, Weapons 19, WeaponTiers 14 passed; 0 failed in every spec.
+=== SuperWeapons ===
+PASS 5 super configs: valid, ids match, tier Super, red-tier ammo/class known
+PASS config check rejects bad pierce, chain and nightMultiplier
+PASS Super is never rolled as loot: not in ROLLABLE or any zone weights, sweep over every zone
+PASS pickWeapon over the roster plus all super configs never returns a Super weapon
+PASS every super weapon does FULL penetration damage to every DeadZone elite (and the Gate warden)
+PASS Legendary weapons do <=10% of raw to DeadZone elites; no rollable weapon beats that
+PASS super weapons are a real upgrade: effective DPS on an elite is >=10x the best Legendary
+PASS sources: every super weapon has a source, at least 3 different types, none unknown
+PASS sources: every position lies inside its declared zone (keys, parts and sources)
+PASS sources: bunker keys exist, puzzle solution uses its switches, recipe parts exist, boss has a profile
+PASS night bonus: only night monsters, only with nightMultiplier, never below 1
+PASS pierce: damage falls x0.75 per monster, stops at maxTargets, bad input gives 0
+PASS chain: nearest first, hops from the previous target, range/jump limits, no repeats or shooter
+PASS bunker keys: all required keys needed, missing one is named
+PASS puzzle: right order solves, wrong switch resets, first switch restarts at 1, bad input resets
+PASS boss drop: only players with >= minShare of the damage, sorted; none when nobody hit it
+PASS crafting: needs every part, consumes the recipe, does not change the input, extras kept
+PASS canClaim: range, alive, downed, already owned and bad input
+18 passed, 0 failed
+=== MonsterDamage ===
+PASS pen >= class: full damage minus resistance
+PASS pen < class: a further x0.1 (90% reduction)
+PASS armourClass names resolve through ARMOUR_CLASSES; unknown name gives 0
+PASS penetrationOf: tier default, config override, bad input
+PASS every non-Super roster weapon does <=10% of raw to every DeadZone elite
+PASS Super tier and Super-penetration config do full damage (minus resistance) to DeadZone elites
+PASS Downtown monsters take full damage from Common
+PASS NaN, negative, zero and malformed input give 0
+PASS resistance is clamped to [0, MAX_RESISTANCE]; never heals
+PASS result is rounded to 2 decimals
+10 passed, 0 failed
+=== Weapons ===
+PASS configs: 11 weapons, all valid, ids match, all five tiers covered
+PASS configs: splashRadius is validated, and set on the launcher and flamethrower
+PASS configs: bad tier, bad ammo and missing field are rejected
+PASS spam: firing faster than fireRate is refused by state and validator
+PASS range: beyond range + tolerance is refused, inside is accepted
+PASS cone: aiming away from the target is refused
+PASS cone: close shot at a head 2 studs above the root is accepted
+PASS self-hit and dead shooter are refused
+PASS validator rejects NaN and malformed vectors
+PASS far-origin: a claimed shooter position far from the target is out of range
+PASS empty mag: firing is refused with no state change until reloaded
+PASS reload-lock: cannot fire while reloading; reload completes only after reloadTime
+PASS reload: refused when full, no reserve, or melee
+PASS headshot multiplies damage
+PASS falloff reduces gun damage at long range, floor at 50%
+PASS shotgun pellets add up and are clamped to the config
+PASS melee: same pipeline, no ammo use, no falloff, no reload
+PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
+PASS splash: damage is full at the centre, half at the edge, zero outside
+19 passed, 0 failed
+=== WeaponTiers ===
+PASS colours: grey/green/blue/purple/gold for the five tiers, all distinct
+PASS weights: every zone has 5 non-negative weights with a positive total
+PASS Downtown never rolls Epic or Legendary (20000 rolls)
+PASS DeadZone never rolls Common (20000 rolls)
+PASS Super is never rolled in any zone, with extreme rng values too
+PASS average tier rises outward: Downtown < Suburbs < Industrial < Wastes < DeadZone
+PASS rollTier: nil for unknown zone and Gate; deterministic; Super flagged not rollable
+PASS weaponsForTier lists ids of that tier, sorted
+PASS pickWeapon: picks within the tier, falls back to a lower tier, nil for no configs
+PASS pickWeapon on the real roster returns a weapon of the rolled tier for every rollable tier
+PASS LootRules.canPickUp: range, alive, already taken, unknown weapon, bad input
+PASS roster: every config validates and its tier is in the TIERS list and rollable
+PASS all 5 rollable tiers have a colour, and the colours are pairwise distinct
+PASS fixed sweep of rand01 (0..0.999, step 0.001): never Super; average tier index non-decreasing outward
+14 passed, 0 failed

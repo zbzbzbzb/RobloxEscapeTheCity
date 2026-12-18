@@ -14,6 +14,12 @@ local AmmoTypes = {
 		Launcher = "Grenades",
 		Flamethrower = "Fuel",
 		Melee = "None",
+		-- Super weapon classes
+		Railgun = "RailSlugs",
+		Plasma = "EnergyCells",
+		Tesla = "EnergyCells",
+		Beam = "EnergyCells",
+		Minigun = "HeavyAmmo",
 	},
 }
 

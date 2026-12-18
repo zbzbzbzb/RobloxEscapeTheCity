@@ -1,6 +1,6 @@
 --!strict
 -- Tier colours and per-zone loot weights. Pure data and maths: no Roblox globals (colours are RGB 0-255 tables).
--- Super weapons are NOT part of the loot roll; they are found through a separate system (task 08).
+-- Super weapons are NOT part of the loot roll; they are found through SuperWeaponService (Configs/Weapons/SuperWeaponSources).
 
 export type Rgb = { r: number, g: number, b: number }
 export type Weights = { [string]: number }
@@ -25,7 +25,7 @@ WeaponTiers.TIER_COLORS = {
 	Rare = { r = 33, g = 150, b = 243 }, -- blue
 	Epic = { r = 156, g = 39, b = 176 }, -- purple
 	Legendary = { r = 255, g = 193, b = 7 }, -- gold
-	Super = { r = 255, g = 23, b = 68 }, -- red, reserved for the super-weapon task
+	Super = { r = 255, g = 23, b = 68 }, -- red, super weapons only
 } :: { [string]: Rgb }
 WeaponTiers.COLORS = WeaponTiers.TIER_COLORS -- older name
 

@@ -13,6 +13,8 @@ local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local MonsterDamage = require(ReplicatedStorage.Shared.MonsterDamage)
 local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local WeaponSplash = require(ReplicatedStorage.Shared.WeaponSplash)
+local SuperWeaponMath = require(ReplicatedStorage.Shared.SuperWeaponMath)
+local SuperWeaponService = require(script.Parent.SuperWeaponService)
 local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
 local HealthService = require(script.Parent.HealthService)
 
@@ -137,10 +139,13 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 	if not hum then
 		return amount
 	end
+	-- Daybreaker-style bonus first, then armour/resistance scaling.
+	amount = SuperWeaponMath.scaleForNight(config, amount, targetModel:GetAttribute("NightMonster") == true)
 	local profile = monsterProfile(targetModel)
 	local dealt = if profile then MonsterDamage.apply(amount, config, profile) else amount
 	if dealt > 0 then
 		hum:TakeDamage(dealt)
+		SuperWeaponService.recordDamage(targetModel, shooter, dealt)
 	end
 	return dealt
 end
@@ -177,6 +182,67 @@ local function fireSplash(player: Player, character: Model, config: any, clientO
 		local amount = WeaponDamage.splash(config, target.distance)
 		if hum and hum.Health > 0 and amount > 0 then
 			local dealt = applyToTarget(player, model, amount, config)
+			Remotes.DamageDealt:FireClient(player, config.id, dealt, false, hum.Health <= 0)
+		end
+	end
+end
+
+-- Railgun: the slug keeps going through further monsters (walls and players stop/skip it).
+local function firePierce(player: Player, character: Model, config: any, origin: Vector3, dir: Vector3, primary: Model, baseAmount: number)
+	local ignore: { Instance } = { character, primary }
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	for index = 1, SuperWeaponMath.pierceLimit(config) - 1 do
+		params.FilterDescendantsInstances = ignore
+		local result = workspace:Raycast(origin, dir.Unit * (config.range + RAY_SLACK), params)
+		if not result then
+			return
+		end
+		local model = result.Instance:FindFirstAncestorOfClass("Model")
+		local hum = getHumanoid(model)
+		if not model or not hum then
+			return -- a wall stops the slug
+		end
+		table.insert(ignore, model)
+		if hum.Health > 0 and Players:GetPlayerFromCharacter(model) == nil then
+			local raw = SuperWeaponMath.pierceDamage(config, baseAmount, index)
+			if raw > 0 then
+				local dealt = applyToTarget(player, model, raw, config)
+				Remotes.DamageDealt:FireClient(player, config.id, dealt, false, hum.Health <= 0)
+			end
+		end
+	end
+end
+
+-- Tesla Rifle: arcs from the target to the nearest monsters (never players, never the shooter).
+local function fireChain(player: Player, character: Model, config: any, primary: Model, baseAmount: number)
+	local root = primary:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	overlap.FilterDescendantsInstances = { character }
+	local seen: { [Model]: boolean } = {}
+	local candidates: { SuperWeaponMath.ChainCandidate } = {}
+	local reach = config.chain.range * config.chain.maxJumps
+	for _, part in workspace:GetPartBoundsInRadius(root.Position, reach, overlap) do
+		local model = part:FindFirstAncestorOfClass("Model")
+		local hrp = if model then model:FindFirstChild("HumanoidRootPart") else nil
+		local hum = getHumanoid(model)
+		if model and not seen[model] and hrp and hrp:IsA("BasePart") and hum and hum.Health > 0 then
+			seen[model] = true
+			if Players:GetPlayerFromCharacter(model) == nil then
+				table.insert(candidates, { model = model, x = hrp.Position.X, y = hrp.Position.Y, z = hrp.Position.Z })
+			end
+		end
+	end
+	local start = { x = root.Position.X, y = root.Position.Y, z = root.Position.Z }
+	for _, hit in SuperWeaponMath.chainPlan(config, baseAmount, start, candidates, primary, character) do
+		local model = hit.model :: Model
+		local hum = getHumanoid(model)
+		if hum and hum.Health > 0 then
+			local dealt = applyToTarget(player, model, hit.damage, config)
 			Remotes.DamageDealt:FireClient(player, config.id, dealt, false, hum.Health <= 0)
 		end
 	end
@@ -288,6 +354,13 @@ local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint
 	end
 	local dealt = applyToTarget(player, targetModel, amount, config)
 	Remotes.DamageDealt:FireClient(player, config.id, dealt, headshot, targetHum.Health <= 0)
+	if config.pierce ~= nil then
+		local base = WeaponDamage.compute(config, { distance = distance, headshot = false, pellets = 1 })
+		firePierce(player, character, config, origin, aim, targetModel, base)
+	elseif config.chain ~= nil then
+		local base = WeaponDamage.compute(config, { distance = distance, headshot = false, pellets = 1 })
+		fireChain(player, character, config, targetModel, base)
+	end
 end
 
 local function onReload(player: Player, weaponId: any)

@@ -166,7 +166,7 @@ Config-driven, server-authoritative guns and melee.
 | Rare | blue | 33,150,243 | yes |
 | Epic | purple | 156,39,176 | yes |
 | Legendary | gold | 255,193,7 | yes |
-| Super | red (reserved) | 255,23,68 | never (separate task) |
+| Super | red | 255,23,68 | never (see "Super weapons") |
 
 `colorOf(tier)` returns a `Color3` in Roblox, else the RGB table. `rollTier(zone, rand01)` is deterministic for a number in [0,1) and returns nil for an unknown zone or the Gate. `weaponsForTier(tier, configs)` lists the ids of a tier.
 
@@ -276,6 +276,42 @@ Applies to NPC hits only (single-hit and splash). Players still go through `Heal
 - [ ] Set `ArmourClass`/`DamageResistance` attributes with no `MonsterId`: they take effect; a dummy with no attributes takes full damage.
 - [ ] Shooting a player is unchanged (armour/health via `HealthService`).
 - [ ] Change a number in `CombatBalanceConfig` only, re-sync, and confirm the in-game damage changes.
+
+## Super weapons
+Five endgame weapons (tier `Super`, penetration 6) are the only guns that fully hurt Dead Zone elites and the Gate Warden. They are **never rolled as loot** (`WeaponTiers.ROLLABLE` has no Super, no zone weights for it); each is found through a source listed in `Configs/Weapons/SuperWeaponSources.luau`. Design notes: `output/super-weapons-design.md`.
+
+| Id | Class / ammo | Dmg x rate | Special (config field) | Obtain | Where |
+|---|---|---|---|---|---|
+| Railgun | Railgun / RailSlugs | 900 x 0.5/s, range 600 | pierces up to 4 monsters, x0.75 per extra (`pierce`) | **Bunker**: hidden manhole hatch, needs `WastesKeycard` (a pickup in the Wastes) | Wastes (-1250, 1300) |
+| Minigun | Minigun / HeavyAmmo | 45 x 20/s, 300 rounds | none (raw firepower) | **Bunker**: Foundry hatch, needs `FoundryKeycard` | Industrial (-950, 900) |
+| Tesla Rifle | Tesla / EnergyCells | 120 x 4/s | arcs to 4 more monsters within 25 studs, x0.7 per jump (`chain`) | **Puzzle** (escape room): pull 4 substation breakers in the order on the wall note (3, 1, 4, 2); a wrong one resets | Industrial (-1000, -300) |
+| Daybreaker | Beam / EnergyCells | 60 x 12/s, 150 rounds | x2.5 damage to monsters with attribute `NightMonster` (`nightMultiplier`) | **Boss drop**: `Wastes_Broodmother`; everyone who dealt >= 15% of the damage gets it | Wastes (-1300, -1250) |
+| Plasma Cannon | Plasma / EnergyCells | 450 x 0.7/s | 14-stud splash (`splashRadius`) | **Crafting**: PlasmaCore + 2 CoolantCell + FocusLens at the Salvage Workbench | Workbench Wastes (1150, 600); parts in Wastes, Industrial (2) and Suburbs |
+
+Four source types are used (Bunker x2, Puzzle, BossDrop, Crafting).
+
+### Pieces
+- **Configs**: `Configs/Weapons/{Railgun,PlasmaCannon,TeslaRifle,Daybreaker,Minigun}Config.luau` (checked by `WeaponConfigCheck`, which now also validates the optional `pierce`, `chain` and `nightMultiplier` fields). `SuperWeaponSources.luau` holds sources, keycard and part spots, `INTERACT_RANGE`, `BOSS_MIN_SHARE`, `BOSS_RESPAWN_SECONDS`. `WeaponConfigs` loads only modules named `*Config`.
+- **Pure maths** `Shared/SuperWeaponMath.luau`: `nightMultiplier`, `scaleForNight`, `pierceLimit`, `pierceDamage`, `chainPlan`. **Pure rules** `Shared/SuperWeaponUnlock.luau`: `canClaim`, `hasKeys`, `advancePuzzle`, `bossDropRecipients`, `canCraft`, `craft`.
+- **Service** `Systems/SuperWeaponService.luau` (`start()` from `Main.server.luau`): builds `workspace.Map.SuperWeapons` (hatches, puzzle levers, workbench, keycard/part pickups, a placeholder boss), validates every prompt on the server (alive, not downed, in range, not already owned) and gives the Tool via `LootService.makeTool`. Per-player state lives in Player attributes `Key_<Name>`, `Part_<Name>`, `Super_<WeaponId>`; keys and parts are one-time per player (the pickup stays for others). Not saved yet (DataStore task).
+- **Hooks in `WeaponService`**: night bonus before armour scaling, railgun pierce (walls stop the slug, players are skipped), tesla chain (monsters only), and damage tracking for the boss drop. Monsters are "night monsters" when the model has attribute `NightMonster = true`; the monster spawner (later task) must set it.
+- **HUD**: `UI/SuperWeaponHud.client.luau` shows messages from the `SuperWeaponNotice` remote.
+- **Damage rule**: Super penetration 6 >= Elite 6, so an elite takes raw x 0.5 from every super weapon; Legendary takes at most 5% x 0.5.
+
+### Tests
+`tests/SuperWeapons.spec.luau` (18 tests) plus the existing `MonsterDamage`, `Weapons`, `WeaponTiers`. It asserts Super is never rolled, super weapons do full penetration damage to `DeadZone_Elite` while Legendary does <= 10%, every weapon has a source (>= 3 types, positions in the right zone), and the pierce/chain/puzzle/crafting/boss-share rules. `output/test-run.txt` has the exact command (Lua 5.4 on stripped copies, **not real Luau**).
+
+### [HUMAN] Studio checklist
+- [ ] Rojo sync: the 5 configs, `SuperWeaponSources`, `SuperWeaponService`, `SuperWeaponHud` appear; `WeaponConfigs` prints no "rejected" warning and does not try to load `SuperWeaponSources` as a weapon.
+- [ ] Press Play: `workspace.Map.SuperWeapons` exists with two `ManholeCover` hatches, four `Breaker_*` levers and a `ClueNote`, a `Workbench`, keycard/part pickups and a `Wastes_Broodmother` dummy. Pickups sit on the ground (tune the x/z in `SuperWeaponSources`).
+- [ ] Railgun: the hatch without `WastesKeycard` says it is locked; take the keycard in the Wastes, return, and the Railgun arrives in the Backpack. Same for Minigun with `FoundryKeycard`. A second player can take the keycard too; the hatch does nothing once you hold the weapon.
+- [ ] Tesla: pull levers 3, 1, 4, 2 to get the weapon; a wrong lever shows "The breakers trip" and restarts.
+- [ ] Boss: with two players, hit the Broodmother (2500 HP); both who did >= 15% get the Daybreaker, a bystander does not. It returns after 10 minutes.
+- [ ] Crafting: collect PlasmaCore, 2 CoolantCell, FocusLens; the workbench says what is missing until all are held, then gives the Plasma Cannon and consumes the parts.
+- [ ] Dead Zone dummy (`MonsterId = DeadZone_Elite`, 2000 HP): each super weapon removes ~half its raw damage; Legendary weapons barely scratch it.
+- [ ] Railgun shot lined up through 3 dummies hurts all (75%, 56%); a wall in between stops it. Tesla arcs to nearby dummies. Daybreaker does 2.5x to a dummy with `NightMonster = true`. Plasma cannon blast hits all in 14 studs once.
+- [ ] Build real bunker interiors, a real substation room and the real boss model; replace placeholder sounds (`rbxassetid://0`), tool models (`LootTemplates/Super_<Id>`), ammo supply (no ammo pickups exist yet).
+- [ ] Exploit tries: fire the prompts from far away or while downed (nothing happens); no errors in Output.
 
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:

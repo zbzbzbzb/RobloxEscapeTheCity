@@ -22,3 +22,6 @@ WeaponService.start()
 
 local LootService = require(script.Parent.Systems.LootService)
 LootService.start()
+
+local SuperWeaponService = require(script.Parent.Systems.SuperWeaponService)
+SuperWeaponService.start()

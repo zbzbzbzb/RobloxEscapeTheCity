@@ -1,215 +1,169 @@
 diff --git a/README.md b/README.md
-index 157d911..55f9d58 100644
+index a72a1d4..6ed994f 100644
 --- a/README.md
 +++ b/README.md
-@@ -113,7 +113,7 @@ Attributes on Player: `Armour` (number), `Downed` (bool), `Healing` (item name o
+@@ -166,7 +166,7 @@ Config-driven, server-authoritative guns and melee.
+ | Rare | blue | 33,150,243 | yes |
+ | Epic | purple | 156,39,176 | yes |
+ | Legendary | gold | 255,193,7 | yes |
+-| Super | red (reserved) | 255,23,68 | never (separate task) |
++| Super | red | 255,23,68 | never (see "Super weapons") |
  
- ## Weapons
- Config-driven, server-authoritative guns and melee.
--- **Configs** (`Configs/Weapons/<Name>Config.luau`): `PistolConfig`, `RifleConfig`, `ShotgunConfig`, `BatConfig` (melee). Fields: `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread, pellets, headshotMultiplier, sounds`. `tier` must be in NAMING.md's list; `ammoType` follows the class (`Shared/AmmoTypes.luau`: Pistol -> PistolAmmo, Rifle -> RifleAmmo, Shotgun -> Shells, Melee -> None). `WeaponConfigs` loads and validates every config via `WeaponConfigCheck`; invalid ones are skipped with a warning.
-+- **Configs** (`Configs/Weapons/<Name>Config.luau`): the weapon configs (see the roster under "Weapon tiers and loot"). Fields: `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread, pellets, headshotMultiplier, sounds`. `tier` must be in NAMING.md's list; `ammoType` follows the class (`Shared/AmmoTypes.luau`: Pistol -> PistolAmmo, Rifle -> RifleAmmo, Shotgun -> Shells, Melee -> None). `WeaponConfigs` loads and validates every config via `WeaponConfigCheck`; invalid ones are skipped with a warning.
- - **Pure modules** (`Shared/`): `WeaponDamage` (the only damage arithmetic: falloff, headshot, pellets), `WeaponState` (ammo, cooldown, reload lock), `HitValidator` (rate, range, cone, self-hit, NaN checks).
- - **Service** (`Systems/WeaponService.luau`, `WeaponService.start()` from `Main.server.luau`): the client sends `RequestFireWeapon(weaponId, origin, aimPoint, targetModel)` / `RequestReloadWeapon(weaponId)`. The server checks the player holds a Tool with attribute `WeaponId`, runs `WeaponState` (ammo, cooldown, reload lock), `HitValidator`, then its own `workspace:Raycast` from the client origin if within 5 studs of the Head (else the Head) toward `aimPoint` (shotgun pellets get server-chosen spread, single shots follow the client aim bounded by the cone check; melee adds an OverlapParams-based a `GetPartBoundsInRadius` overlap), then `WeaponDamage.compute`, then `HealthService.damage` (players) or `Humanoid:TakeDamage` (NPCs). Guns and melee share this path.
- - **Client** (`StarterPlayerScripts/Input/WeaponController.client.luau`): click to fire, R to reload, muzzle flash (PointLight/ParticleEmitter on an Attachment named `Muzzle`), sounds, hit marker and ammo HUD. Server replies via `AmmoChanged`, `DamageDealt` (hit markers) and `WeaponFired` (other players' flash/sound).
-@@ -156,6 +156,73 @@ Config-driven, server-authoritative guns and melee.
- - [ ] Remote spam: fire `RequestFireWeapon` in a loop faster than `fireRate`; only the rate-allowed shots deal damage and there are no errors.
- - [ ] Exploit tries (e.g. a command-bar `FireServer` loop, far or self targets, fake weaponId): no damage, no errors.
+ `colorOf(tier)` returns a `Color3` in Roblox, else the RGB table. `rollTier(zone, rand01)` is deterministic for a number in [0,1) and returns nil for an unknown zone or the Gate. `weaponsForTier(tier, configs)` lists the ids of a tier.
  
-+## Weapon tiers and loot
+@@ -277,6 +277,42 @@ Applies to NPC hits only (single-hit and splash). Players still go through `Heal
+ - [ ] Shooting a player is unchanged (armour/health via `HealthService`).
+ - [ ] Change a number in `CombatBalanceConfig` only, re-sync, and confirm the in-game damage changes.
+ 
++## Super weapons
++Five endgame weapons (tier `Super`, penetration 6) are the only guns that fully hurt Dead Zone elites and the Gate Warden. They are **never rolled as loot** (`WeaponTiers.ROLLABLE` has no Super, no zone weights for it); each is found through a source listed in `Configs/Weapons/SuperWeaponSources.luau`. Design notes: `output/super-weapons-design.md`.
 +
-+### Tiers and colours (`Shared/WeaponTiers.luau`)
-+| Tier | Colour | RGB | Rolled in loot |
-+|---|---|---|---|
-+| Common | grey | 158,158,158 | yes |
-+| Uncommon | green | 76,175,80 | yes |
-+| Rare | blue | 33,150,243 | yes |
-+| Epic | purple | 156,39,176 | yes |
-+| Legendary | gold | 255,193,7 | yes |
-+| Super | red (reserved) | 255,23,68 | never (separate task) |
-+
-+`colorOf(tier)` returns a `Color3` in Roblox, else the RGB table. `rollTier(zone, rand01)` is deterministic for a number in [0,1) and returns nil for an unknown zone or the Gate. `weaponsForTier(tier, configs)` lists the ids of a tier.
-+
-+### Roster (`Configs/Weapons`)
-+| Id | Class | Tier | Ammo |
-+|---|---|---|---|
-+| Bat | Melee | Common | None |
-+| Knife | Melee | Common | None |
-+| Pistol | Pistol | Common | PistolAmmo |
-+| Revolver | Pistol | Uncommon | PistolAmmo |
-+| Shotgun | Shotgun | Uncommon | Shells |
-+| SMG | SMG | Uncommon | PistolAmmo |
-+| Rifle (assault rifle) | Rifle | Rare | RifleAmmo |
-+| Sniper | Sniper | Rare | SniperAmmo |
-+| LMG | LMG | Epic | RifleAmmo |
-+| GrenadeLauncher | Launcher | Legendary | Grenades |
-+| Flamethrower | Flamethrower | Legendary | Fuel |
-+
-+Optional `splashRadius` (studs, > 0) is validated by `WeaponConfigCheck`: GrenadeLauncher 12, Flamethrower 6. `WeaponService` damages each model within the radius of the server-raycast impact once, never the shooter. Flamethrower pellets are ignored by splash (one splash per shot); there is no projectile, burn effect or wall check.
-+
-+### Zone tier weights (`ZONE_TIER_WEIGHTS`, relative)
-+| Zone | Common | Uncommon | Rare | Epic | Legendary |
++| Id | Class / ammo | Dmg x rate | Special (config field) | Obtain | Where |
 +|---|---|---|---|---|---|
-+| Downtown | 70 | 25 | 5 | 0 | 0 |
-+| Suburbs | 40 | 35 | 20 | 5 | 0 |
-+| Industrial | 20 | 30 | 30 | 17 | 3 |
-+| Wastes | 8 | 20 | 32 | 28 | 12 |
-+| DeadZone | 0 | 5 | 30 | 40 | 25 |
-+| Gate | no loot roll | | | | |
++| Railgun | Railgun / RailSlugs | 900 x 0.5/s, range 600 | pierces up to 4 monsters, x0.75 per extra (`pierce`) | **Bunker**: hidden manhole hatch, needs `WastesKeycard` (a pickup in the Wastes) | Wastes (-1250, 1300) |
++| Minigun | Minigun / HeavyAmmo | 45 x 20/s, 300 rounds | none (raw firepower) | **Bunker**: Foundry hatch, needs `FoundryKeycard` | Industrial (-950, 900) |
++| Tesla Rifle | Tesla / EnergyCells | 120 x 4/s | arcs to 4 more monsters within 25 studs, x0.7 per jump (`chain`) | **Puzzle** (escape room): pull 4 substation breakers in the order on the wall note (3, 1, 4, 2); a wrong one resets | Industrial (-1000, -300) |
++| Daybreaker | Beam / EnergyCells | 60 x 12/s, 150 rounds | x2.5 damage to monsters with attribute `NightMonster` (`nightMultiplier`) | **Boss drop**: `Wastes_Broodmother`; everyone who dealt >= 15% of the damage gets it | Wastes (-1300, -1250) |
++| Plasma Cannon | Plasma / EnergyCells | 450 x 0.7/s | 14-stud splash (`splashRadius`) | **Crafting**: PlasmaCore + 2 CoolantCell + FocusLens at the Salvage Workbench | Workbench Wastes (1150, 600); parts in Wastes, Industrial (2) and Suburbs |
 +
-+### LootService (`Systems/LootService.luau`)
-+- `start()` is called from `Main.server.luau` after the map is built and is safe to call twice.
-+- For each `<Zone>Region_<n>` part in `workspace.Map.Regions` it spawns `LootRules.PICKUPS_PER_REGION` (4) pickups at random points inside it. Zones without weights (Gate) are skipped; a missing Regions folder gives a warning.
-+- Each pickup rolls a tier for its zone (Common if the roll is nil), then picks a weapon of that tier. It is an anchored Neon part in the tier colour with a tier-coloured light, a BillboardGui label `<Tier> <Name>`, attributes `WeaponId` and `Tier`, and a ProximityPrompt.
-+- On `Triggered` the server re-checks that the player is alive, not downed, within `LootRules.PICKUP_RANGE` and that the pickup is not already claimed. It then gives a Tool (attributes `WeaponId`, `Tier`, tinted `Handle`, `Muzzle` Attachment) and removes the pickup. A replacement is rolled after `RESPAWN_SECONDS` (120).
-+- The HUD (`WeaponController`) shows the held weapon's name in its tier colour.
++Four source types are used (Bunker x2, Puzzle, BossDrop, Crafting).
 +
-+### Adding a LootTemplates model
-+1. Build a Tool with a `Handle` part and an Attachment named `Muzzle` on it.
-+2. Name it `<Tier>_<Id>`, e.g. `Legendary_GrenadeLauncher`. The tier must match the config's tier.
-+3. Put it in `ServerStorage/LootTemplates`. `LootService` clones it instead of generating a Tool, and still sets `WeaponId` and `Tier` and tints nothing it didn't generate.
++### Pieces
++- **Configs**: `Configs/Weapons/{Railgun,PlasmaCannon,TeslaRifle,Daybreaker,Minigun}Config.luau` (checked by `WeaponConfigCheck`, which now also validates the optional `pierce`, `chain` and `nightMultiplier` fields). `SuperWeaponSources.luau` holds sources, keycard and part spots, `INTERACT_RANGE`, `BOSS_MIN_SHARE`, `BOSS_RESPAWN_SECONDS`. `WeaponConfigs` loads only modules named `*Config`.
++- **Pure maths** `Shared/SuperWeaponMath.luau`: `nightMultiplier`, `scaleForNight`, `pierceLimit`, `pierceDamage`, `chainPlan`. **Pure rules** `Shared/SuperWeaponUnlock.luau`: `canClaim`, `hasKeys`, `advancePuzzle`, `bossDropRecipients`, `canCraft`, `craft`.
++- **Service** `Systems/SuperWeaponService.luau` (`start()` from `Main.server.luau`): builds `workspace.Map.SuperWeapons` (hatches, puzzle levers, workbench, keycard/part pickups, a placeholder boss), validates every prompt on the server (alive, not downed, in range, not already owned) and gives the Tool via `LootService.makeTool`. Per-player state lives in Player attributes `Key_<Name>`, `Part_<Name>`, `Super_<WeaponId>`; keys and parts are one-time per player (the pickup stays for others). Not saved yet (DataStore task).
++- **Hooks in `WeaponService`**: night bonus before armour scaling, railgun pierce (walls stop the slug, players are skipped), tesla chain (monsters only), and damage tracking for the boss drop. Monsters are "night monsters" when the model has attribute `NightMonster = true`; the monster spawner (later task) must set it.
++- **HUD**: `UI/SuperWeaponHud.client.luau` shows messages from the `SuperWeaponNotice` remote.
++- **Damage rule**: Super penetration 6 >= Elite 6, so an elite takes raw x 0.5 from every super weapon; Legendary takes at most 5% x 0.5.
 +
 +### Tests
-+`tests/Weapons.spec.luau` and `tests/WeaponTiers.spec.luau`. `output/test-run.txt` records the runtime (Lua 5.4 on stripped copies, not real Luau).
++`tests/SuperWeapons.spec.luau` (18 tests) plus the existing `MonsterDamage`, `Weapons`, `WeaponTiers`. It asserts Super is never rolled, super weapons do full penetration damage to `DeadZone_Elite` while Legendary does <= 10%, every weapon has a source (>= 3 types, positions in the right zone), and the pierce/chain/puzzle/crafting/boss-share rules. `output/test-run.txt` has the exact command (Lua 5.4 on stripped copies, **not real Luau**).
 +
-+### [HUMAN] Studio play-test checklist
-+- [ ] Rojo sync shows `LootService`, `WeaponTiers`, `WeaponSplash`, `LootRules` and the 11 configs, with no "rejected" warnings from `WeaponConfigs`.
-+- [ ] Press Play: pickups are visible in each zone, glow and are coloured per tier (grey/green/blue/purple/gold), with a readable `<Tier> <Name>` label.
-+- [ ] Outer zones (Wastes, DeadZone) show clearly better tiers than Downtown; Downtown shows no purple/gold.
-+- [ ] Hold the prompt: you get a working Tool with `WeaponId` and `Tier`; you can equip and fire it. The pickup disappears and returns after ~2 minutes. A second player cannot take the same pickup.
-+- [ ] The HUD weapon name is in the tier colour.
-+- [ ] Grenade launcher: damages every dummy in the blast once, never you, less at the edge.
-+- [ ] Flamethrower: short range, automatic, damages targets in front.
-+- [ ] Pickups sit on the ground on the real map; tune `randomSpot` and `PICKUPS_PER_REGION` if not.
-+- [ ] Replace the placeholder handles with `LootTemplates` models, and the `rbxassetid://0` sounds.
++### [HUMAN] Studio checklist
++- [ ] Rojo sync: the 5 configs, `SuperWeaponSources`, `SuperWeaponService`, `SuperWeaponHud` appear; `WeaponConfigs` prints no "rejected" warning and does not try to load `SuperWeaponSources` as a weapon.
++- [ ] Press Play: `workspace.Map.SuperWeapons` exists with two `ManholeCover` hatches, four `Breaker_*` levers and a `ClueNote`, a `Workbench`, keycard/part pickups and a `Wastes_Broodmother` dummy. Pickups sit on the ground (tune the x/z in `SuperWeaponSources`).
++- [ ] Railgun: the hatch without `WastesKeycard` says it is locked; take the keycard in the Wastes, return, and the Railgun arrives in the Backpack. Same for Minigun with `FoundryKeycard`. A second player can take the keycard too; the hatch does nothing once you hold the weapon.
++- [ ] Tesla: pull levers 3, 1, 4, 2 to get the weapon; a wrong lever shows "The breakers trip" and restarts.
++- [ ] Boss: with two players, hit the Broodmother (2500 HP); both who did >= 15% get the Daybreaker, a bystander does not. It returns after 10 minutes.
++- [ ] Crafting: collect PlasmaCore, 2 CoolantCell, FocusLens; the workbench says what is missing until all are held, then gives the Plasma Cannon and consumes the parts.
++- [ ] Dead Zone dummy (`MonsterId = DeadZone_Elite`, 2000 HP): each super weapon removes ~half its raw damage; Legendary weapons barely scratch it.
++- [ ] Railgun shot lined up through 3 dummies hurts all (75%, 56%); a wall in between stops it. Tesla arcs to nearby dummies. Daybreaker does 2.5x to a dummy with `NightMonster = true`. Plasma cannon blast hits all in 14 studs once.
++- [ ] Build real bunker interiors, a real substation room and the real boss model; replace placeholder sounds (`rbxassetid://0`), tool models (`LootTemplates/Super_<Id>`), ammo supply (no ammo pickups exist yet).
++- [ ] Exploit tries: fire the prompts from far away or while downed (nothing happens); no errors in Output.
 +
  ## Tooling
  `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
  ```
 diff --git a/output/NOTES.md b/output/NOTES.md
-index 6a2c6df..d0a600e 100644
+index d89a863..32c832b 100644
 --- a/output/NOTES.md
 +++ b/output/NOTES.md
-@@ -21,3 +21,20 @@ README Weapons section now has: config fields, how to add a weapon, remotes tabl
- - WeaponService.start() hooks CharacterAdded for players already in the game.
- - Removed strip_run.py and extra patches from the repo; output/ keeps NOTES, test-run, one patch.
- - Tests still NOT run under Luau; WeaponService/WeaponConfigs/WeaponController have never been executed. The last test run (Lua 5.4 on stripped copies) predates these edits, and the runner script was removed.
+@@ -47,3 +47,9 @@ Unverified:
+ - WeaponService wiring (monsterProfile, applyToTarget, DamageDealt amounts) never ran: no Studio.
+ - stylua and selene not run.
+ - `MONSTERS.hp` is not applied to Humanoids by any code yet; no monster spawner exists. Numbers are first guesses. Nothing pushed.
 +
-+# Task 07 - Weapon tiers and roster
-+Added: 7 configs (Knife, Revolver, SMG, Sniper, LMG, GrenadeLauncher, Flamethrower; final tiers per task: Shotgun Uncommon, Sniper Rare (SniperAmmo), LMG Epic; flamethrower has 5 pellets but the splash path ignores pellets (one splash per shot)), `Shared/{WeaponTiers,WeaponSplash,LootRules}`, `WeaponDamage.splash`, `splashRadius` validation, new classes in `AmmoTypes`, `Systems/LootService` (started in Main), splash path in `WeaponService`, tier-coloured name in `WeaponController`, `tests/WeaponTiers.spec.luau`, README "Weapon tiers and loot" with [HUMAN] checklist. `output/strip_run.py` is the Lua 5.4 test runner.
-+
-+Unverified (no Studio, no Luau/Lune):
-+- Tests ran under Lua 5.4 on stripped copies only (see test-run.txt); real Luau and `--!strict` type checking never ran. stylua/selene not run.
-+- LootService, WeaponService splash path, WeaponController HUD never executed: pickup placement (ground raycast, ring boxes), BillboardGui look, ProximityPrompt behaviour, Tool pickup, GetPartBoundsInRadius splash, flamethrower feel (it is a short-range splash weapon, not a particle cone), colours on screen.
-+- Flamethrower/launcher have no projectile, ammo pickup or burn effect; splash ignores walls between blast and target. No ammo items exist yet.
-+- Generic Tool handles are plain parts; sounds are placeholders. Balance numbers and zone weights are first guesses.
-+- Super weapons are not implemented (separate task). Nothing pushed.
-+
-+## LootService step (unverified)
-+- LootService now spawns `LootRules.PICKUPS_PER_REGION` pickups inside each `<Zone>Region_<n>` part of workspace.Map.Regions; label is "<Tier> <Name>"; HUD name uses `WeaponTiers.colorOf`. Not run in Studio (no Roblox runtime); tests were not re-run for this step as it touches only Roblox-API code.
-+
-+## Step 6 (Task 07) - Docs
-+README "Weapon tiers and loot" rewritten: tier/colour table, roster table, zone weights, LootService behaviour, LootTemplates `<Tier>_<Id>` how-to, [HUMAN] Studio checklist. Docs only; nothing new was run. Latest test run: 33 tests (Weapons 19, WeaponTiers 14) under Lua 5.4 on stripped copies, not real Luau.
-+Still unverified (no Studio): LootService spawning/placement/prompt/Tool give, WeaponService splash, flamethrower feel, WeaponController HUD colour, the Color3 branch of colorOf, stylua/selene, HealthMath/DayNightMath specs. Unused `PICKUPS_PER_ZONE` remains in LootRules. Nothing pushed.
-diff --git a/output/strip_run.py b/output/strip_run.py
++# Task 09 - Super weapons (endgame) and how to obtain them
++Added: 5 Super configs (Railgun, PlasmaCannon, TeslaRifle, Daybreaker, Minigun), `Configs/Weapons/SuperWeaponSources`, `Shared/{SuperWeaponMath,SuperWeaponUnlock}`, `Systems/SuperWeaponService` (started in Main), `UI/SuperWeaponHud.client`, remote `SuperWeaponNotice`, `tests/SuperWeapons.spec.luau`, README "Super weapons" (table + [HUMAN] checklist), `output/super-weapons-design.md`.
++Changed: `WeaponConfigCheck` validates `pierce`/`chain`/`nightMultiplier`; `AmmoTypes` has 5 new classes; `WeaponConfigs` loads only `*Config` modules (the sources file lives in the same folder); `WeaponService` applies night bonus, pierce, chain and records boss damage; `CombatBalanceConfig` gets the `Wastes_Broodmother` boss profile.
++Sources: Bunker (Railgun, Minigun), Puzzle (Tesla), BossDrop (Daybreaker), Crafting (Plasma). Rocket Launcher omitted on purpose (Grenade Launcher covers it).
++Unverified: tests ran under Lua 5.4 on stripped copies, not Luau/Lune (SuperWeapons 18, MonsterDamage 10, Weapons 19, WeaponTiers 14, all 0 failed; see test-run.txt). `SuperWeaponService`, the `WeaponService` pierce/chain/night hooks, the HUD and `WeaponConfigs` filter never ran (no Studio); `--!strict` never type-checked; stylua/selene not run. Placeholders: bunker interiors, boss model, sounds, coordinates, `NightMonster` tagging (no spawner yet), ammo supply, saving. Nothing pushed.
+diff --git a/output/super-weapons-design.md b/output/super-weapons-design.md
 new file mode 100644
-index 0000000..c4e22d5
+index 0000000..5c45ae0
 --- /dev/null
-+++ b/output/strip_run.py
-@@ -0,0 +1,77 @@
-+# Runs the pure Luau specs under plain Lua 5.4 by stripping Luau-only syntax from COPIES. Not real Luau.
-+import re, sys, os, shutil, subprocess, tempfile
-+repo, lua = sys.argv[1], sys.argv[2]
-+specs = sys.argv[3:]
++++ b/output/super-weapons-design.md
+@@ -0,0 +1,25 @@
++# Super weapons (endgame) - design
 +
-+def strip_types_in_sig(line):
-+    # remove ": type" in parameter lists and return types of function headers
-+    m = re.search(r'function\s*[\w.:]*\s*\(', line)
-+    if not m: return line
-+    i = m.end(); depth = 1; j = i
-+    while j < len(line) and depth:
-+        if line[j] == '(': depth += 1
-+        elif line[j] == ')': depth -= 1
-+        j += 1
-+    params = line[i:j-1]; rest = line[j:]
-+    # split params on top-level commas
-+    out = []; d = 0; cur = ''
-+    for ch in params:
-+        if ch in '({<': d += 1
-+        if ch in ')}>': d -= 1
-+        if ch == ',' and d == 0: out.append(cur); cur = ''
-+        else: cur += ch
-+    out.append(cur)
-+    out = [re.sub(r':.*$', '', p.strip()) for p in out if p.strip()]
-+    rest = '' if rest.lstrip().startswith(':') else rest
-+    return line[:i] + ', '.join(out) + ')' + rest
++Why: Dead Zone elites have armour class 6 and 50% resistance; only penetration >= 6 (tier Super) does full damage. Legendary weapons do at most 5% of raw damage to them. So progress to the Gate needs at least one super weapon. Each is a reward for exploring and uses a different mechanic and source. All numbers: `Configs/Weapons/*Config.luau` and `SuperWeaponSources.luau`.
 +
-+def strip(src):
-+    # multi-line / single-line export type
-+    lines = src.split('\n'); res = []; i = 0
-+    while i < len(lines):
-+        l = lines[i]
-+        if re.match(r'\s*(export\s+)?type\s+\w+\s*=', l):
-+            d = l.count('{') - l.count('}')
-+            while d > 0:
-+                i += 1; d += lines[i].count('{') - lines[i].count('}')
-+            i += 1; continue
-+        res.append(l); i += 1
-+    out = []
-+    for l in res:
-+        if l.strip().startswith('--'): out.append(l); continue
-+        l = strip_types_in_sig(l)
-+        l = re.sub(r'\s*::\s*(\{(?:[^{}]|\{[^{}]*\})*\}|[\w.]+)', '', l)
-+        l = re.sub(r'^(\s*local\s+\w+)\s*:\s*[^=]+?=', r'\1 =', l)
-+        l = re.sub(r'^(\s*local\s+\w+)\s*:\s*[^=]+$', r'\1', l)
-+        m = re.match(r'^(\s*)([\w.\[\]]+)\s*([+\-])=\s*(.*)$', l)
-+        if m: l = f'{m[1]}{m[2]} = {m[2]} {m[3]} {m[4]}'
-+        m = re.match(r'^(\s*)([\w.\[\]]+)\s*,\s*([\w.\[\]]+)\s*=\s*(.*)$', l)
-+        l = re.sub(r'(?<![\w])if\s+(.+?)\s+then\s+(.+?)\s+else\s+(.+?)(?=[,)]\s*$|\s*$)',
-+                   lambda mm: f'(function() if {mm[1]} then return {mm[2]} else return {mm[3]} end end)()', l) if re.search(r'(=|return|\()\s*if\s', l) else l
-+        l = re.sub(r'require\("\.\./src/([\w/]+)"\)', lambda mm: 'require("src.' + mm[1].replace('/', '.') + '")', l)
-+        out.append(l)
-+    return '\n'.join(out)
++| Weapon | Role / feel | Key numbers | Source | Why it feels earned |
++|---|---|---|---|---|
++| Railgun | Anti-armour sniper; pierces lines of monsters | 900 dmg, 0.5/s, 4 rounds, pierce 4 x0.75 | Hidden bunker (Wastes), needs WastesKeycard | Find the card in the Wastes, then find an unmarked manhole |
++| Minigun | Sustained suppression | 45 dmg, 20/s, 300 rounds | Foundry bunker (Industrial), FoundryKeycard | Two-step errand; heavy ammo |
++| Tesla Rifle | Crowd control, chains between monsters | 120 dmg, 4/s, 4 jumps x0.7 within 25 studs | Substation puzzle (Industrial) | Escape-room: order of 4 breakers from a wall note |
++| Daybreaker | UV beam; specialist vs night monsters | 60 dmg, 12/s, x2.5 vs `NightMonster` | Boss drop: Wastes_Broodmother | Fight the boss; co-op share rule |
++| Plasma Cannon | Explosive heavy hitter | 450 dmg, 0.7/s, 14-stud splash | Crafting at the Salvage Workbench | Collect 4 rare parts across Suburbs, Industrial, Wastes |
 +
-+tmp = tempfile.mkdtemp(prefix='luau-strip-')
-+for root, _, files in os.walk(os.path.join(repo, 'src')):
-+    for f in files:
-+        if f.endswith('.luau'):
-+            rel = os.path.relpath(os.path.join(root, f), repo)
-+            dst = os.path.join(tmp, rel[:-5] + '.lua'); os.makedirs(os.path.dirname(dst), exist_ok=True)
-+            open(dst, 'w').write(strip(open(os.path.join(root, f)).read()))
-+prelude = '''
-+table.find = table.find or function(t, v) for i, x in ipairs(t) do if x == v then return i end end return nil end
-+math.clamp = math.clamp or function(x, a, b) return math.max(a, math.min(b, x)) end
-+'''
-+rc = 0
-+for spec in specs:
-+    code = open(os.path.join(repo, 'tests', spec + '.spec.luau')).read()
-+    code = strip(code)
-+    # dynamic require in the roster test
-+    code = code.replace('require("../src/ReplicatedStorage/Configs/Weapons/" .. n .. "Config")', 'require("src.ReplicatedStorage.Configs.Weapons." .. n .. "Config")')
-+    p = os.path.join(tmp, spec + '.lua'); open(p, 'w').write(prelude + code)
-+    print('=== ' + spec + ' ===', flush=True)
-+    r = subprocess.run([lua, '-e', 'package.path="./?.lua;"..package.path', spec + '.lua'], cwd=tmp, env=dict(os.environ, LD_LIBRARY_PATH=sys.argv[0] and os.environ.get('LD_LIBRARY_PATH', '')))
-+    rc |= r.returncode
-+print('stripped copies in', tmp)
-+sys.exit(rc)
++Rocket Launcher (idea list) is left out: the Grenade Launcher already fills that role; the Plasma Cannon is the endgame splash weapon.
++
++## Rules
++- Super is never in `ROLLABLE`, zone weights or `LootService` rolls.
++- Server decides everything: prompts are re-checked for alive, not downed, in range, not already owned; keys, parts and puzzle progress are per player, so co-op players do not steal from each other. The boss drop goes to everyone with >= 15% of damage dealt.
++- Obtaining is idempotent: you cannot hold two copies; if you lose the Tool on respawn you can obtain it again (keys and parts stay as Player attributes until the player leaves; saving comes with the DataStore task).
++- Effects are data-driven: `pierce`, `chain`, `nightMultiplier`, `splashRadius`. Maths in `Shared/SuperWeaponMath.luau`; `WeaponService` only wires it.
++
++## Balance check (spec)
++Effective DPS on an elite (after 50% resistance) is at least 10x the best Legendary for every super weapon; with these numbers an elite (1200 HP) dies in roughly 3 Railgun shots, ~5 s of Tesla, ~3 s of Minigun.
++
++## Open items
++Boss/monster spawner and `NightMonster` tagging, ammo pickups for the new ammo types, real models/sounds/rooms, DataStore saving of keys/parts/unlocks, tuning of coordinates on the real map.
 diff --git a/output/test-run.txt b/output/test-run.txt
-index 48ae181..6708a73 100644
+index 3e7daf9..182d1aa 100644
 --- a/output/test-run.txt
 +++ b/output/test-run.txt
-@@ -1,4 +1,6 @@
--PASS configs: 4 weapons, one melee, all valid
+@@ -102,3 +102,79 @@ stripped copies in /tmp/luau-strip-p8_t0i2a
+ HOW: Lua 5.4.6 (Ubuntu .deb unpacked in /tmp/luaX) on syntax-stripped COPIES of src/ and the specs. NOT Luau/Lune, not the committed files.
+ strip_run.py was extended to rewrite require(script.Parent...) paths (needed by MonsterDamage). Pure logic only.
+ NOT run: WeaponService wiring (Roblox APIs), stylua/selene.
++
++=== RE-RUN with SuperWeapons (task 09) ===
++NOT real Luau: neither Luau nor Lune is installed. Plain Lua 5.4.6 on syntax-stripped COPIES of src/ and the specs
++(output/strip_run.py). Pure logic only; SuperWeaponService, WeaponService hooks, HUD and WeaponConfigs were not run.
++Exact command:
++  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I output/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 SuperWeapons MonsterDamage Weapons WeaponTiers
++Result: SuperWeapons 18, MonsterDamage 10, Weapons 19, WeaponTiers 14 passed; 0 failed in every spec.
++=== SuperWeapons ===
++PASS 5 super configs: valid, ids match, tier Super, red-tier ammo/class known
++PASS config check rejects bad pierce, chain and nightMultiplier
++PASS Super is never rolled as loot: not in ROLLABLE or any zone weights, sweep over every zone
++PASS pickWeapon over the roster plus all super configs never returns a Super weapon
++PASS every super weapon does FULL penetration damage to every DeadZone elite (and the Gate warden)
++PASS Legendary weapons do <=10% of raw to DeadZone elites; no rollable weapon beats that
++PASS super weapons are a real upgrade: effective DPS on an elite is >=10x the best Legendary
++PASS sources: every super weapon has a source, at least 3 different types, none unknown
++PASS sources: every position lies inside its declared zone (keys, parts and sources)
++PASS sources: bunker keys exist, puzzle solution uses its switches, recipe parts exist, boss has a profile
++PASS night bonus: only night monsters, only with nightMultiplier, never below 1
++PASS pierce: damage falls x0.75 per monster, stops at maxTargets, bad input gives 0
++PASS chain: nearest first, hops from the previous target, range/jump limits, no repeats or shooter
++PASS bunker keys: all required keys needed, missing one is named
++PASS puzzle: right order solves, wrong switch resets, first switch restarts at 1, bad input resets
++PASS boss drop: only players with >= minShare of the damage, sorted; none when nobody hit it
++PASS crafting: needs every part, consumes the recipe, does not change the input, extras kept
++PASS canClaim: range, alive, downed, already owned and bad input
++18 passed, 0 failed
++=== MonsterDamage ===
++PASS pen >= class: full damage minus resistance
++PASS pen < class: a further x0.1 (90% reduction)
++PASS armourClass names resolve through ARMOUR_CLASSES; unknown name gives 0
++PASS penetrationOf: tier default, config override, bad input
++PASS every non-Super roster weapon does <=10% of raw to every DeadZone elite
++PASS Super tier and Super-penetration config do full damage (minus resistance) to DeadZone elites
++PASS Downtown monsters take full damage from Common
++PASS NaN, negative, zero and malformed input give 0
++PASS resistance is clamped to [0, MAX_RESISTANCE]; never heals
++PASS result is rounded to 2 decimals
++10 passed, 0 failed
 +=== Weapons ===
 +PASS configs: 11 weapons, all valid, ids match, all five tiers covered
 +PASS configs: splashRadius is validated, and set on the launcher and flamethrower
- PASS configs: bad tier, bad ammo and missing field are rejected
- PASS spam: firing faster than fireRate is refused by state and validator
- PASS range: beyond range + tolerance is refused, inside is accepted
-@@ -14,16 +16,32 @@ PASS headshot multiplies damage
- PASS falloff reduces gun damage at long range, floor at 50%
- PASS shotgun pellets add up and are clamped to the config
- PASS melee: same pipeline, no ammo use, no falloff, no reload
--16 passed, 0 failed
++PASS configs: bad tier, bad ammo and missing field are rejected
++PASS spam: firing faster than fireRate is refused by state and validator
++PASS range: beyond range + tolerance is refused, inside is accepted
++PASS cone: aiming away from the target is refused
++PASS cone: close shot at a head 2 studs above the root is accepted
++PASS self-hit and dead shooter are refused
++PASS validator rejects NaN and malformed vectors
++PASS far-origin: a claimed shooter position far from the target is out of range
++PASS empty mag: firing is refused with no state change until reloaded
++PASS reload-lock: cannot fire while reloading; reload completes only after reloadTime
++PASS reload: refused when full, no reserve, or melee
++PASS headshot multiplies damage
++PASS falloff reduces gun damage at long range, floor at 50%
++PASS shotgun pellets add up and are clamped to the config
++PASS melee: same pipeline, no ammo use, no falloff, no reload
 +PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
 +PASS splash: damage is full at the centre, half at the edge, zero outside
 +19 passed, 0 failed
@@ -229,582 +183,663 @@ index 48ae181..6708a73 100644
 +PASS all 5 rollable tiers have a colour, and the colours are pairwise distinct
 +PASS fixed sweep of rand01 (0..0.999, step 0.001): never Super; average tier index non-decreasing outward
 +14 passed, 0 failed
- --- HOW THIS WAS RUN (read this) ---
--tests/Weapons.spec.luau was NOT run under Luau/Lune (neither is installed). It was run under plain Lua 5.4.6
--(from Ubuntu .deb, unpacked in /tmp) via output/strip_run.py, which strips the Luau-only syntax
--(type annotations, `export type`, `+=`) from copies of the pure modules and the spec, and shims math.clamp/table.find.
--So the logic is executed, but not by the real Luau VM; the stripped copies are not the committed files.
--WeaponService, WeaponConfigs and WeaponController (Roblox APIs) were NOT run at all.
--stylua / selene were not run (not installed).
--Command: LD_LIBRARY_PATH=<lib dir> python3 -I output/strip_run.py . <lua5.4>
--Luau/Lune: not installed (which luau lune empty). Re-run this session under Lua 5.4.6, 16 tests.
--
----- Step 6 (docs only) ---
--No code changed and no tests were re-run in this step. The 16 passes above are from the step 5 run under Lua 5.4.6 on stripped copies, not real Luau.
-+NOT run under Luau or Lune (neither is installed). Run under plain Lua 5.4.6 (Ubuntu .deb unpacked in /tmp/luaX)
-+on syntax-stripped COPIES of src/ and the specs, via a runner kept outside the repo (copy in tools/strip_run.py and output/strip_run.py).
-+Exact command:
-+  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I tools/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 Weapons WeaponTiers
-+Not the real Luau VM; the stripped copies are not the committed files. Pure logic only.
-+Specs run: Weapons (19) and WeaponTiers (14, incl. 3 new: roster tier-in-list, 5 colours distinct, 0..0.999 sweep).
-+HealthMath/DayNightMath not re-run (stripper limits).
-+NOT run at all: LootService, WeaponService, WeaponConfigs, WeaponController (Roblox APIs). stylua/selene not run.
-+colorOf's Color3 branch is untested (no Color3 outside Roblox).
-diff --git a/src/ReplicatedStorage/Configs/Weapons/FlamethrowerConfig.luau b/src/ReplicatedStorage/Configs/Weapons/FlamethrowerConfig.luau
+diff --git a/src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau b/src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau
+index de82f4e..a99cc29 100644
+--- a/src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau
++++ b/src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau
+@@ -35,6 +35,7 @@ return {
+ 		Suburbs_Runner = { zone = "Suburbs", hp = 100, resistance = 0.05, armourClass = "Light" },
+ 		Industrial_Brute = { zone = "Industrial", hp = 220, resistance = 0.15, armourClass = "Medium" },
+ 		Wastes_Stalker = { zone = "Wastes", hp = 350, resistance = 0.25, armourClass = "Heavy" },
++		Wastes_Broodmother = { zone = "Wastes", hp = 2500, resistance = 0.3, armourClass = "Heavy" }, -- boss, drops the Daybreaker
+ 		DeadZone_Elite = { zone = "DeadZone", hp = 1200, resistance = 0.5, armourClass = "Elite" },
+ 		Gate_Warden = { zone = "Gate", hp = 6000, resistance = 0.6, armourClass = "Elite" },
+ 	},
+diff --git a/src/ReplicatedStorage/Configs/Weapons/DaybreakerConfig.luau b/src/ReplicatedStorage/Configs/Weapons/DaybreakerConfig.luau
 new file mode 100644
-index 0000000..09b759e
+index 0000000..b7d888f
 --- /dev/null
-+++ b/src/ReplicatedStorage/Configs/Weapons/FlamethrowerConfig.luau
-@@ -0,0 +1,19 @@
++++ b/src/ReplicatedStorage/Configs/Weapons/DaybreakerConfig.luau
+@@ -0,0 +1,20 @@
 +--!strict
++-- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
 +return {
-+	id = "Flamethrower",
-+	name = "Flamethrower",
-+	class = "Flamethrower",
-+	tier = "Legendary",
-+	ammoType = "Fuel",
-+	damage = 8,
-+	fireRate = 10, -- shots (or swings) per second
-+	range = 30, -- studs
-+	magSize = 100,
++	id = "Daybreaker",
++	name = "Daybreaker",
++	class = "Beam",
++	tier = "Super",
++	ammoType = "EnergyCells",
++	damage = 60,
++	fireRate = 12, -- shots (or swings) per second
++	range = 90, -- studs
++	magSize = 150,
 +	reloadTime = 4.0, -- seconds
-+	spread = 10, -- degrees, half-angle cone
-+	pellets = 5,
++	spread = 0.5, -- degrees, half-angle cone
++	pellets = 1,
 +	automatic = true,
 +	headshotMultiplier = 1,
-+	splashRadius = 6, -- studs; damages each model once, never the shooter
++	nightMultiplier = 2.5, -- extra damage to monsters tagged NightMonster
 +	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
 +}
-diff --git a/src/ReplicatedStorage/Configs/Weapons/GrenadeLauncherConfig.luau b/src/ReplicatedStorage/Configs/Weapons/GrenadeLauncherConfig.luau
+diff --git a/src/ReplicatedStorage/Configs/Weapons/MinigunConfig.luau b/src/ReplicatedStorage/Configs/Weapons/MinigunConfig.luau
 new file mode 100644
-index 0000000..3b48b9d
+index 0000000..ee7169e
 --- /dev/null
-+++ b/src/ReplicatedStorage/Configs/Weapons/GrenadeLauncherConfig.luau
++++ b/src/ReplicatedStorage/Configs/Weapons/MinigunConfig.luau
 @@ -0,0 +1,19 @@
 +--!strict
++-- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
 +return {
-+	id = "GrenadeLauncher",
-+	name = "Grenade Launcher",
-+	class = "Launcher",
-+	tier = "Legendary",
-+	ammoType = "Grenades",
-+	damage = 90,
-+	fireRate = 0.8, -- shots (or swings) per second
-+	range = 200, -- studs
-+	magSize = 6,
-+	reloadTime = 3.0, -- seconds
-+	spread = 1, -- degrees, half-angle cone
-+	pellets = 1,
-+	automatic = false,
-+	headshotMultiplier = 1,
-+	splashRadius = 12, -- studs; damages each model once, never the shooter
-+	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
-+}
-diff --git a/src/ReplicatedStorage/Configs/Weapons/KnifeConfig.luau b/src/ReplicatedStorage/Configs/Weapons/KnifeConfig.luau
-new file mode 100644
-index 0000000..1d38657
---- /dev/null
-+++ b/src/ReplicatedStorage/Configs/Weapons/KnifeConfig.luau
-@@ -0,0 +1,18 @@
-+--!strict
-+return {
-+	id = "Knife",
-+	name = "Combat Knife",
-+	class = "Melee",
-+	tier = "Common",
-+	ammoType = "None",
-+	damage = 22,
-+	fireRate = 2.5, -- shots (or swings) per second
-+	range = 5, -- studs
-+	magSize = 0,
-+	reloadTime = 0, -- seconds
-+	spread = 15, -- degrees, half-angle cone
-+	pellets = 1,
-+	automatic = false,
-+	headshotMultiplier = 1.5,
-+	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
-+}
-diff --git a/src/ReplicatedStorage/Configs/Weapons/LMGConfig.luau b/src/ReplicatedStorage/Configs/Weapons/LMGConfig.luau
-new file mode 100644
-index 0000000..b3dcf53
---- /dev/null
-+++ b/src/ReplicatedStorage/Configs/Weapons/LMGConfig.luau
-@@ -0,0 +1,18 @@
-+--!strict
-+return {
-+	id = "LMG",
-+	name = "Light Machine Gun",
-+	class = "LMG",
-+	tier = "Epic",
-+	ammoType = "RifleAmmo",
-+	damage = 22,
-+	fireRate = 11, -- shots (or swings) per second
-+	range = 280, -- studs
-+	magSize = 100,
-+	reloadTime = 5.0, -- seconds
-+	spread = 3.5, -- degrees, half-angle cone
-+	pellets = 1,
-+	automatic = true,
-+	headshotMultiplier = 1.5,
-+	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
-+}
-diff --git a/src/ReplicatedStorage/Configs/Weapons/RevolverConfig.luau b/src/ReplicatedStorage/Configs/Weapons/RevolverConfig.luau
-new file mode 100644
-index 0000000..1fcb32b
---- /dev/null
-+++ b/src/ReplicatedStorage/Configs/Weapons/RevolverConfig.luau
-@@ -0,0 +1,18 @@
-+--!strict
-+return {
-+	id = "Revolver",
-+	name = "Revolver",
-+	class = "Pistol",
-+	tier = "Uncommon",
-+	ammoType = "PistolAmmo",
++	id = "Minigun",
++	name = "Minigun",
++	class = "Minigun",
++	tier = "Super",
++	ammoType = "HeavyAmmo",
 +	damage = 45,
-+	fireRate = 1.8, -- shots (or swings) per second
-+	range = 220, -- studs
-+	magSize = 6,
-+	reloadTime = 2.6, -- seconds
-+	spread = 1.2, -- degrees, half-angle cone
-+	pellets = 1,
-+	automatic = false,
-+	headshotMultiplier = 2.0,
-+	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
-+}
-diff --git a/src/ReplicatedStorage/Configs/Weapons/SMGConfig.luau b/src/ReplicatedStorage/Configs/Weapons/SMGConfig.luau
-new file mode 100644
-index 0000000..3c9b414
---- /dev/null
-+++ b/src/ReplicatedStorage/Configs/Weapons/SMGConfig.luau
-@@ -0,0 +1,18 @@
-+--!strict
-+return {
-+	id = "SMG",
-+	name = "SMG",
-+	class = "SMG",
-+	tier = "Uncommon",
-+	ammoType = "PistolAmmo",
-+	damage = 13,
-+	fireRate = 13, -- shots (or swings) per second
-+	range = 150, -- studs
-+	magSize = 32,
-+	reloadTime = 1.9, -- seconds
++	fireRate = 20, -- shots (or swings) per second
++	range = 180, -- studs
++	magSize = 300,
++	reloadTime = 6.0, -- seconds
 +	spread = 4, -- degrees, half-angle cone
 +	pellets = 1,
 +	automatic = true,
-+	headshotMultiplier = 1.5,
++	headshotMultiplier = 1.2,
 +	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
 +}
-diff --git a/src/ReplicatedStorage/Configs/Weapons/SniperConfig.luau b/src/ReplicatedStorage/Configs/Weapons/SniperConfig.luau
+diff --git a/src/ReplicatedStorage/Configs/Weapons/PlasmaCannonConfig.luau b/src/ReplicatedStorage/Configs/Weapons/PlasmaCannonConfig.luau
 new file mode 100644
-index 0000000..aafd287
+index 0000000..4ac945b
 --- /dev/null
-+++ b/src/ReplicatedStorage/Configs/Weapons/SniperConfig.luau
-@@ -0,0 +1,18 @@
++++ b/src/ReplicatedStorage/Configs/Weapons/PlasmaCannonConfig.luau
+@@ -0,0 +1,20 @@
 +--!strict
++-- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
 +return {
-+	id = "Sniper",
-+	name = "Sniper Rifle",
-+	class = "Sniper",
-+	tier = "Rare",
-+	ammoType = "SniperAmmo",
-+	damage = 110,
-+	fireRate = 0.8, -- shots (or swings) per second
-+	range = 600, -- studs
-+	magSize = 5,
-+	reloadTime = 3.2, -- seconds
-+	spread = 0.2, -- degrees, half-angle cone
++	id = "PlasmaCannon",
++	name = "Plasma Cannon",
++	class = "Plasma",
++	tier = "Super",
++	ammoType = "EnergyCells",
++	damage = 450,
++	fireRate = 0.7, -- shots (or swings) per second
++	range = 250, -- studs
++	magSize = 8,
++	reloadTime = 4.0, -- seconds
++	spread = 0.5, -- degrees, half-angle cone
 +	pellets = 1,
 +	automatic = false,
-+	headshotMultiplier = 2.5,
++	headshotMultiplier = 1,
++	splashRadius = 14, -- studs; damages each model once, never the shooter
 +	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
 +}
+diff --git a/src/ReplicatedStorage/Configs/Weapons/RailgunConfig.luau b/src/ReplicatedStorage/Configs/Weapons/RailgunConfig.luau
+new file mode 100644
+index 0000000..abfcbbb
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Weapons/RailgunConfig.luau
+@@ -0,0 +1,20 @@
++--!strict
++-- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
++return {
++	id = "Railgun",
++	name = "Railgun",
++	class = "Railgun",
++	tier = "Super",
++	ammoType = "RailSlugs",
++	damage = 900,
++	fireRate = 0.5, -- shots (or swings) per second
++	range = 600, -- studs
++	magSize = 4,
++	reloadTime = 3.5, -- seconds
++	spread = 0, -- degrees, half-angle cone
++	pellets = 1,
++	automatic = false,
++	headshotMultiplier = 1.5,
++	pierce = { maxTargets = 4, falloff = 0.75 }, -- passes through up to 4 monsters, x0.75 per extra one
++	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
++}
+diff --git a/src/ReplicatedStorage/Configs/Weapons/SuperWeaponSources.luau b/src/ReplicatedStorage/Configs/Weapons/SuperWeaponSources.luau
+new file mode 100644
+index 0000000..ac22b3c
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Weapons/SuperWeaponSources.luau
+@@ -0,0 +1,76 @@
++--!strict
++-- Where each super weapon is found. Plain data (not a weapon config; WeaponConfigs only loads <Name>Config modules).
++-- Coordinates are world x/z in studs; each must lie inside `zone` (checked by tests/SuperWeapons.spec).
++-- Source types: Bunker (hidden hatch + keycard), Puzzle (switch sequence), BossDrop, Crafting (rare parts + workbench).
++return {
++	SOURCE_TYPES = { "Bunker", "Puzzle", "BossDrop", "Crafting" },
++	INTERACT_RANGE = 14, -- studs; server re-checks it (prompt range is 10, the rest is latency slack)
++	BOSS_MIN_SHARE = 0.15, -- a player needs >= 15% of the boss's damage taken to get the drop
++	BOSS_RESPAWN_SECONDS = 600, -- a dead boss returns after this long (players who own the weapon cannot get it twice)
++
++	SOURCES = {
++		-- Hidden bunker in the Wastes. The hatch looks like a manhole cover (no marker); needs the WastesKeycard.
++		Railgun = {
++			type = "Bunker",
++			zone = "Wastes",
++			name = "Wastes Bunker",
++			x = -1250,
++			z = 1300,
++			requiresKeys = { "WastesKeycard" },
++			hint = "Survivors talk about a sealed hatch north-west of the wasteland pylons.",
++		},
++		-- Foundry bunker in Industrial; needs the FoundryKeycard.
++		Minigun = {
++			type = "Bunker",
++			zone = "Industrial",
++			name = "Foundry Bunker",
++			x = -950,
++			z = 900,
++			requiresKeys = { "FoundryKeycard" },
++			hint = "The old foundry has a vault under the furnace hall.",
++		},
++		-- Escape-room: pull the four breakers in the right order in the substation.
++		TeslaRifle = {
++			type = "Puzzle",
++			zone = "Industrial",
++			name = "Substation Puzzle",
++			x = -1000,
++			z = -300,
++			-- Switch labels as placed (clockwise); the note on the wall gives the order by load: lowest to highest.
++			switches = { "Breaker_1", "Breaker_2", "Breaker_3", "Breaker_4" },
++			solution = { "Breaker_3", "Breaker_1", "Breaker_4", "Breaker_2" },
++			clue = "Bring the grid up from the smallest load to the largest: 3, 1, 4, 2.",
++		},
++		-- Wastes boss. Everyone who did enough damage gets the Daybreaker.
++		Daybreaker = {
++			type = "BossDrop",
++			zone = "Wastes",
++			name = "Broodmother's Nest",
++			x = -1300,
++			z = -1250,
++			boss = "Wastes_Broodmother",
++		},
++		-- Craft it at the workbench from rare parts scattered across three zones.
++		PlasmaCannon = {
++			type = "Crafting",
++			zone = "Wastes",
++			name = "Salvage Workbench",
++			x = 1150,
++			z = 600,
++			recipe = { PlasmaCore = 1, CoolantCell = 2, FocusLens = 1 },
++		},
++	},
++
++	-- Keycards for bunkers: one pickup each, every player may take it once.
++	KEYS = {
++		WastesKeycard = { zone = "Wastes", x = 1200, z = -1150 },
++		FoundryKeycard = { zone = "Industrial", x = -800, z = -750 },
++	},
++
++	-- Rare crafting parts: a list of pickup spots per part; every player may take each spot once.
++	PARTS = {
++		PlasmaCore = { { zone = "Wastes", x = 1400, z = -1200 } },
++		CoolantCell = { { zone = "Industrial", x = 850, z = 900 }, { zone = "Industrial", x = -900, z = 1050 } },
++		FocusLens = { { zone = "Suburbs", x = 450, z = -500 } },
++	},
++}
+diff --git a/src/ReplicatedStorage/Configs/Weapons/TeslaRifleConfig.luau b/src/ReplicatedStorage/Configs/Weapons/TeslaRifleConfig.luau
+new file mode 100644
+index 0000000..11f9ba7
+--- /dev/null
++++ b/src/ReplicatedStorage/Configs/Weapons/TeslaRifleConfig.luau
+@@ -0,0 +1,20 @@
++--!strict
++-- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
++return {
++	id = "TeslaRifle",
++	name = "Tesla Rifle",
++	class = "Tesla",
++	tier = "Super",
++	ammoType = "EnergyCells",
++	damage = 120,
++	fireRate = 4, -- shots (or swings) per second
++	range = 120, -- studs
++	magSize = 40,
++	reloadTime = 3.0, -- seconds
++	spread = 1.5, -- degrees, half-angle cone
++	pellets = 1,
++	automatic = true,
++	headshotMultiplier = 1,
++	chain = { maxJumps = 4, range = 25, falloff = 0.7 }, -- arcs to nearby monsters, x0.7 per jump
++	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
++}
+diff --git a/src/ReplicatedStorage/Remotes/init.luau b/src/ReplicatedStorage/Remotes/init.luau
+index 6707476..ef1504b 100644
+--- a/src/ReplicatedStorage/Remotes/init.luau
++++ b/src/ReplicatedStorage/Remotes/init.luau
+@@ -17,6 +17,7 @@ local NAMES = {
+ 	"RequestReloadWeapon",
+ 	"WeaponFired",
+ 	"AmmoChanged",
++	"SuperWeaponNotice",
+ }
+ 
+ local container = script
 diff --git a/src/ReplicatedStorage/Shared/AmmoTypes.luau b/src/ReplicatedStorage/Shared/AmmoTypes.luau
-index 2f2bef2..897987e 100644
+index 897987e..220aa47 100644
 --- a/src/ReplicatedStorage/Shared/AmmoTypes.luau
 +++ b/src/ReplicatedStorage/Shared/AmmoTypes.luau
-@@ -8,6 +8,11 @@ local AmmoTypes = {
- 		Pistol = "PistolAmmo",
- 		Rifle = "RifleAmmo",
- 		Shotgun = "Shells",
-+		SMG = "PistolAmmo",
-+		Sniper = "SniperAmmo",
-+		LMG = "RifleAmmo",
-+		Launcher = "Grenades",
-+		Flamethrower = "Fuel",
+@@ -14,6 +14,12 @@ local AmmoTypes = {
+ 		Launcher = "Grenades",
+ 		Flamethrower = "Fuel",
  		Melee = "None",
++		-- Super weapon classes
++		Railgun = "RailSlugs",
++		Plasma = "EnergyCells",
++		Tesla = "EnergyCells",
++		Beam = "EnergyCells",
++		Minigun = "HeavyAmmo",
  	},
  }
-diff --git a/src/ReplicatedStorage/Shared/LootRules.luau b/src/ReplicatedStorage/Shared/LootRules.luau
+ 
+diff --git a/src/ReplicatedStorage/Shared/SuperWeaponMath.luau b/src/ReplicatedStorage/Shared/SuperWeaponMath.luau
 new file mode 100644
-index 0000000..a828a8a
+index 0000000..32268cd
 --- /dev/null
-+++ b/src/ReplicatedStorage/Shared/LootRules.luau
-@@ -0,0 +1,32 @@
++++ b/src/ReplicatedStorage/Shared/SuperWeaponMath.luau
+@@ -0,0 +1,107 @@
 +--!strict
-+-- Pure loot rules shared by LootService and the tests. No Roblox globals.
-+local LootRules = {
-+	PICKUP_RANGE = 14, -- studs; the ProximityPrompt MaxActivationDistance is 10, this adds latency slack
-+	RESPAWN_SECONDS = 120, -- a taken pickup is replaced by a fresh roll after this long
-+	PICKUPS_PER_REGION = 4, -- pickups spawned inside each <Zone>Region_<n> part at start
-+	-- Legacy per-zone counts (unused by LootService)
-+	-- Pickups per zone at server start. Gate has none (it is the final fight).
-+	PICKUPS_PER_ZONE = { Downtown = 24, Suburbs = 24, Industrial = 20, Wastes = 20, DeadZone = 16 } :: { [string]: number },
-+}
++-- Pure maths for the special effects of super weapons: night bonus, piercing, chain lightning.
++-- Numbers come from the weapon config (nightMultiplier, pierce, chain). No Instances.
 +
-+-- Server-side check run when a ProximityPrompt fires. Returns (true, "") or (false, reason).
-+function LootRules.canPickUp(distance: any, alive: any, claimed: any, hasConfig: any): (boolean, string)
-+	if type(distance) ~= "number" or distance ~= distance then
++export type ChainCandidate = { model: any, x: number, y: number, z: number }
++export type Vec3 = { x: number, y: number, z: number }
++export type ChainHit = { model: any, damage: number, jump: number }
++
++local SuperWeaponMath = {}
++
++local function isNumber(v: any): boolean
++	return type(v) == "number" and v == v
++end
++
++local function round2(v: number): number
++	return math.floor(v * 100 + 0.5) / 100
++end
++
++function SuperWeaponMath.isSuper(config: any): boolean
++	return type(config) == "table" and config.tier == "Super"
++end
++
++-- Damage multiplier against a monster. nightMultiplier only applies to night monsters; bad input gives 1.
++function SuperWeaponMath.nightMultiplier(config: any, isNightMonster: boolean): number
++	if type(config) ~= "table" or isNightMonster ~= true then
++		return 1
++	end
++	local m = config.nightMultiplier
++	if isNumber(m) and m >= 1 then
++		return m
++	end
++	return 1
++end
++
++function SuperWeaponMath.scaleForNight(config: any, amount: number, isNightMonster: boolean): number
++	if not isNumber(amount) or amount <= 0 then
++		return 0
++	end
++	return round2(amount * SuperWeaponMath.nightMultiplier(config, isNightMonster))
++end
++
++-- Max models one shot passes through (1 when the weapon does not pierce).
++function SuperWeaponMath.pierceLimit(config: any): number
++	if type(config) == "table" and type(config.pierce) == "table" and isNumber(config.pierce.maxTargets) then
++		return math.max(1, config.pierce.maxTargets)
++	end
++	return 1
++end
++
++-- Raw damage for the nth model along the shot (0 = first). Beyond the limit or on bad input: 0.
++function SuperWeaponMath.pierceDamage(config: any, baseDamage: number, index: number): number
++	if not isNumber(baseDamage) or baseDamage <= 0 or not isNumber(index) or index < 0 or index % 1 ~= 0 then
++		return 0
++	end
++	if index >= SuperWeaponMath.pierceLimit(config) then
++		return 0
++	end
++	local falloff = if type(config) == "table" and type(config.pierce) == "table" then config.pierce.falloff else 1
++	if not isNumber(falloff) then
++		return 0
++	end
++	return round2(baseDamage * falloff ^ index)
++end
++
++-- Chain lightning. The primary target is hit by the normal shot; this plans the arcs that follow.
++-- Each jump goes to the nearest unvisited candidate within chain.range of the PREVIOUS target (start = the
++-- primary target's position), at most chain.maxJumps jumps, damage = baseDamage * falloff^jump.
++-- `primary` and `shooter` are never chosen. Returns hits in jump order (jump 1, 2, ...).
++function SuperWeaponMath.chainPlan(config: any, base: number, start: Vec3, cands: { ChainCandidate }, primary: any, shooter: any): { ChainHit }
++	local out: { ChainHit } = {}
++	if type(config) ~= "table" or type(config.chain) ~= "table" or not isNumber(base) or base <= 0 then
++		return out
++	end
++	local chain = config.chain
++	if not (isNumber(chain.maxJumps) and isNumber(chain.range) and isNumber(chain.falloff)) then
++		return out
++	end
++	local visited: { [any]: boolean } = {}
++	if primary ~= nil then
++		visited[primary] = true
++	end
++	if shooter ~= nil then
++		visited[shooter] = true
++	end
++	local cx, cy, cz = start.x, start.y, start.z
++	for jump = 1, chain.maxJumps do
++		local bestModel, bestDist, bx, by, bz = nil, math.huge, 0, 0, 0
++		for _, c in ipairs(cands) do
++			if c.model ~= nil and not visited[c.model] and isNumber(c.x) and isNumber(c.y) and isNumber(c.z) then
++				local dx, dy, dz = c.x - cx, c.y - cy, c.z - cz
++				local d = math.sqrt(dx * dx + dy * dy + dz * dz)
++				if d <= chain.range and d < bestDist then
++					bestModel, bestDist, bx, by, bz = c.model, d, c.x, c.y, c.z
++				end
++			end
++		end
++		if bestModel == nil then
++			break
++		end
++		visited[bestModel] = true
++		table.insert(out, { model = bestModel, damage = round2(base * chain.falloff ^ jump), jump = jump })
++		cx, cy, cz = bx, by, bz
++	end
++	return out
++end
++
++return SuperWeaponMath
+diff --git a/src/ReplicatedStorage/Shared/SuperWeaponUnlock.luau b/src/ReplicatedStorage/Shared/SuperWeaponUnlock.luau
+new file mode 100644
+index 0000000..f0ec959
+--- /dev/null
++++ b/src/ReplicatedStorage/Shared/SuperWeaponUnlock.luau
+@@ -0,0 +1,123 @@
++--!strict
++-- Pure rules for obtaining super weapons: keycards, switch puzzle, boss-drop eligibility, crafting.
++-- SuperWeaponService owns the Instances and player state; every decision is made here. No Roblox globals.
++
++export type Counts = { [string]: number }
++
++local SuperWeaponUnlock = {}
++
++local function isNumber(v: any): boolean
++	return type(v) == "number" and v == v
++end
++
++-- Shared gate for every prompt: (true, "") or (false, reason). `alreadyHas` stops double grants.
++function SuperWeaponUnlock.canClaim(distance: any, range: any, alive: any, downed: any, alreadyHas: any): (boolean, string)
++	if not isNumber(distance) or not isNumber(range) then
 +		return false, "bad distance"
 +	end
-+	if alive ~= true then
++	if alive ~= true or downed == true then
 +		return false, "not alive"
 +	end
-+	if claimed == true then
-+		return false, "already taken"
++	if alreadyHas == true then
++		return false, "already owned"
 +	end
-+	if hasConfig ~= true then
-+		return false, "unknown weapon"
-+	end
-+	if distance > LootRules.PICKUP_RANGE then
++	if distance > range then
 +		return false, "too far"
 +	end
 +	return true, ""
 +end
 +
-+return LootRules
++-- Bunker: the player must hold every required key. `keys` = { [keyName] = true }.
++function SuperWeaponUnlock.hasKeys(keys: any, required: any): (boolean, string?)
++	if type(required) ~= "table" then
++		return false, nil
++	end
++	for _, name in ipairs(required) do
++		if type(keys) ~= "table" or keys[name] ~= true then
++			return false, tostring(name)
++		end
++	end
++	return true, nil
++end
++
++-- Puzzle: progress = how many correct switches in a row so far (0..#solution).
++-- Returns (newProgress, result): "progress", "solved" or "reset". An unknown switch name always resets to 0.
++-- A wrong switch resets to 0, unless it equals the first switch of the solution (then progress = 1).
++function SuperWeaponUnlock.advancePuzzle(progress: any, solution: any, input: any): (number, string)
++	if type(solution) ~= "table" or #solution == 0 or type(input) ~= "string" then
++		return 0, "reset"
++	end
++	local p = if isNumber(progress) and progress >= 0 and progress < #solution then math.floor(progress) else 0
++	if solution[p + 1] == input then
++		if p + 1 == #solution then
++			return 0, "solved"
++		end
++		return p + 1, "progress"
++	end
++	if solution[1] == input then
++		return 1, "reset"
++	end
++	return 0, "reset"
++end
++
++-- Boss drop: ids (sorted) of players who dealt >= minShare of the total damage. Co-op friendly; no loot stealing.
++function SuperWeaponUnlock.bossDropRecipients(damageById: any, minShare: any): { any }
++	local out: { any } = {}
++	if type(damageById) ~= "table" or not isNumber(minShare) then
++		return out
++	end
++	local total = 0
++	for _, d in pairs(damageById) do
++		if isNumber(d) and d > 0 then
++			total += d
++		end
++	end
++	if total <= 0 then
++		return out
++	end
++	for id, d in pairs(damageById) do
++		if isNumber(d) and d > 0 and d / total >= minShare then
++			table.insert(out, id)
++		end
++	end
++	table.sort(out, function(a: any, b: any)
++		return tostring(a) < tostring(b)
++	end)
++	return out
++end
++
++-- Crafting: `parts` = { [name] = count }, `recipe` = { [name] = needed }. Returns (true, nil) or (false, missingName).
++function SuperWeaponUnlock.canCraft(parts: any, recipe: any): (boolean, string?)
++	if type(recipe) ~= "table" or next(recipe) == nil then
++		return false, nil
++	end
++	local names: { string } = {}
++	for name in pairs(recipe) do
++		table.insert(names, name)
++	end
++	table.sort(names)
++	for _, name in ipairs(names) do
++		local have = if type(parts) == "table" and isNumber(parts[name]) then parts[name] else 0
++		if have < recipe[name] then
++			return false, name
++		end
++	end
++	return true, nil
++end
++
++-- A new parts table with the recipe consumed, or nil if the player cannot craft it. The input is not changed.
++function SuperWeaponUnlock.craft(parts: any, recipe: any): Counts?
++	if not SuperWeaponUnlock.canCraft(parts, recipe) then
++		return nil
++	end
++	local out: Counts = {}
++	for name, n in pairs(parts) do
++		out[name] = n
++	end
++	for name, need in pairs(recipe) do
++		out[name] = out[name] - need
++	end
++	return out
++end
++
++return SuperWeaponUnlock
 diff --git a/src/ReplicatedStorage/Shared/WeaponConfigCheck.luau b/src/ReplicatedStorage/Shared/WeaponConfigCheck.luau
-index d3dd79b..ca6e2d0 100644
+index 53fb61b..da67e4b 100644
 --- a/src/ReplicatedStorage/Shared/WeaponConfigCheck.luau
 +++ b/src/ReplicatedStorage/Shared/WeaponConfigCheck.luau
-@@ -46,6 +46,12 @@ function WeaponConfigCheck.validate(config: any, types: Types): (boolean, string
- 	if config.headshotMultiplier < 1 then
- 		return false, "headshotMultiplier must be >= 1"
+@@ -58,6 +58,33 @@ function WeaponConfigCheck.validate(config: any, types: Types): (boolean, string
+ 			return false, "penetration must be a number >= 0"
+ 		end
  	end
-+	if config.splashRadius ~= nil then
-+		local r = config.splashRadius
-+		if type(r) ~= "number" or r ~= r or r <= 0 or r > 50 then
-+			return false, "splashRadius must be a number in (0, 50]"
++	if config.pierce ~= nil then
++		local p = config.pierce
++		if type(p) ~= "table" or type(p.maxTargets) ~= "number" or p.maxTargets < 2 or p.maxTargets % 1 ~= 0 then
++			return false, "pierce.maxTargets must be an integer >= 2"
++		end
++		if type(p.falloff) ~= "number" or not (p.falloff > 0 and p.falloff <= 1) then
++			return false, "pierce.falloff must be in (0, 1]"
++		end
++	end
++	if config.chain ~= nil then
++		local c = config.chain
++		if type(c) ~= "table" or type(c.maxJumps) ~= "number" or c.maxJumps < 1 or c.maxJumps % 1 ~= 0 then
++			return false, "chain.maxJumps must be an integer >= 1"
++		end
++		if type(c.range) ~= "number" or not (c.range > 0 and c.range <= 100) then
++			return false, "chain.range must be in (0, 100]"
++		end
++		if type(c.falloff) ~= "number" or not (c.falloff > 0 and c.falloff <= 1) then
++			return false, "chain.falloff must be in (0, 1]"
++		end
++	end
++	if config.nightMultiplier ~= nil then
++		local n = config.nightMultiplier
++		if type(n) ~= "number" or n ~= n or n < 1 or n > 10 then
++			return false, "nightMultiplier must be a number in [1, 10]"
 +		end
 +	end
  	if config.class == "Melee" then
  		if config.magSize ~= 0 or config.reloadTime ~= 0 then
  			return false, "melee needs magSize 0 and reloadTime 0"
-diff --git a/src/ReplicatedStorage/Shared/WeaponDamage.luau b/src/ReplicatedStorage/Shared/WeaponDamage.luau
-index bd68541..9116f56 100644
---- a/src/ReplicatedStorage/Shared/WeaponDamage.luau
-+++ b/src/ReplicatedStorage/Shared/WeaponDamage.luau
-@@ -39,4 +39,16 @@ function WeaponDamage.compute(config: any, hit: Hit): number
- 	return math.floor(dmg * n * 100 + 0.5) / 100
- end
+diff --git a/src/ReplicatedStorage/Shared/WeaponConfigs.luau b/src/ReplicatedStorage/Shared/WeaponConfigs.luau
+index 6e6f73a..b6b4f86 100644
+--- a/src/ReplicatedStorage/Shared/WeaponConfigs.luau
++++ b/src/ReplicatedStorage/Shared/WeaponConfigs.luau
+@@ -15,7 +15,8 @@ end
+ local byId: { [string]: any } = {}
  
-+local SPLASH_EDGE = 0.5 -- fraction of damage left at the edge of the blast
-+
-+-- Damage to one model at `distance` studs from the blast centre. Full at the centre, 50% at the edge, 0 outside.
-+function WeaponDamage.splash(config: any, distance: number): number
-+	local radius = config.splashRadius
-+	if type(radius) ~= "number" or radius <= 0 or distance ~= distance or distance < 0 or distance > radius then
-+		return 0
-+	end
-+	local scale = 1 - (1 - SPLASH_EDGE) * (distance / radius)
-+	return math.floor(config.damage * scale * 100 + 0.5) / 100
-+end
-+
- return WeaponDamage
-diff --git a/src/ReplicatedStorage/Shared/WeaponSplash.luau b/src/ReplicatedStorage/Shared/WeaponSplash.luau
-new file mode 100644
-index 0000000..c12ef2f
---- /dev/null
-+++ b/src/ReplicatedStorage/Shared/WeaponSplash.luau
-@@ -0,0 +1,40 @@
-+--!strict
-+-- Pure splash planning. Takes the parts found near an explosion and decides which models get hit, once each.
-+-- Damage arithmetic itself stays in WeaponDamage.
-+
-+export type Candidate = { model: any, distance: number }
-+export type Target = { model: any, distance: number }
-+
-+local WeaponSplash = {}
-+
-+-- candidates: one entry per part found in the blast sphere (a model can appear many times).
-+-- Returns one entry per model (its nearest part), never the shooter, never beyond radius, nearest first.
-+function WeaponSplash.plan(candidates: { Candidate }, shooterModel: any, radius: number): { Target }
-+	if type(radius) ~= "number" or radius ~= radius or radius <= 0 then
-+		return {}
-+	end
-+	local best: { [any]: number } = {}
-+	local order: { any } = {}
-+	for _, c in ipairs(candidates) do
-+		local d = c.distance
-+		if c.model ~= nil and c.model ~= shooterModel and d == d and d <= radius then
-+			local prev = best[c.model]
-+			if prev == nil then
-+				table.insert(order, c.model)
-+				best[c.model] = d
-+			elseif d < prev then
-+				best[c.model] = d
-+			end
-+		end
-+	end
-+	local out: { Target } = {}
-+	for _, m in ipairs(order) do
-+		table.insert(out, { model = m, distance = best[m] })
-+	end
-+	table.sort(out, function(a, b)
-+		return a.distance < b.distance
-+	end)
-+	return out
-+end
-+
-+return WeaponSplash
+ for _, module in ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Weapons"):GetChildren() do
+-	if module:IsA("ModuleScript") then
++	-- Only <Name>Config modules are weapons; SuperWeaponSources (data about where to find them) is skipped.
++	if module:IsA("ModuleScript") and string.sub(module.Name, -6) == "Config" then
+ 		local config = (require(module) :: any)
+ 		local ok, why = WeaponConfigs.validate(config)
+ 		if ok then
 diff --git a/src/ReplicatedStorage/Shared/WeaponTiers.luau b/src/ReplicatedStorage/Shared/WeaponTiers.luau
-new file mode 100644
-index 0000000..4b7a27a
---- /dev/null
+index 4b7a27a..993b4a7 100644
+--- a/src/ReplicatedStorage/Shared/WeaponTiers.luau
 +++ b/src/ReplicatedStorage/Shared/WeaponTiers.luau
-@@ -0,0 +1,162 @@
-+--!strict
-+-- Tier colours and per-zone loot weights. Pure data and maths: no Roblox globals (colours are RGB 0-255 tables).
-+-- Super weapons are NOT part of the loot roll; they are found through a separate system (task 08).
-+
-+export type Rgb = { r: number, g: number, b: number }
-+export type Weights = { [string]: number }
-+
-+local WeaponTiers = {}
-+
-+-- Ordered lowest to highest. Super is kept in the list but is never rolled (separate task).
-+WeaponTiers.TIERS = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Super" } :: { string }
-+WeaponTiers.ROLLABLE = { "Common", "Uncommon", "Rare", "Epic", "Legendary" } :: { string }
-+WeaponTiers.ROLLABLE_FLAGS = {
-+	Common = true,
-+	Uncommon = true,
-+	Rare = true,
-+	Epic = true,
-+	Legendary = true,
-+	Super = false,
-+} :: { [string]: boolean }
-+
-+WeaponTiers.TIER_COLORS = {
-+	Common = { r = 158, g = 158, b = 158 }, -- grey
-+	Uncommon = { r = 76, g = 175, b = 80 }, -- green
-+	Rare = { r = 33, g = 150, b = 243 }, -- blue
-+	Epic = { r = 156, g = 39, b = 176 }, -- purple
-+	Legendary = { r = 255, g = 193, b = 7 }, -- gold
-+	Super = { r = 255, g = 23, b = 68 }, -- red, reserved for the super-weapon task
-+} :: { [string]: Rgb }
-+WeaponTiers.COLORS = WeaponTiers.TIER_COLORS -- older name
-+
-+-- Relative weights per zone. Better tiers dominate further out. The Gate has no loot roll.
-+WeaponTiers.ZONE_TIER_WEIGHTS = {
-+	Downtown = { Common = 70, Uncommon = 25, Rare = 5, Epic = 0, Legendary = 0 },
-+	Suburbs = { Common = 40, Uncommon = 35, Rare = 20, Epic = 5, Legendary = 0 },
-+	Industrial = { Common = 20, Uncommon = 30, Rare = 30, Epic = 17, Legendary = 3 },
-+	Wastes = { Common = 8, Uncommon = 20, Rare = 32, Epic = 28, Legendary = 12 },
-+	DeadZone = { Common = 0, Uncommon = 5, Rare = 30, Epic = 40, Legendary = 25 },
-+} :: { [string]: Weights }
-+
-+-- Array form in ROLLABLE order (derived).
-+WeaponTiers.ZONE_WEIGHTS = {} :: { [string]: { number } }
-+for zone, w in pairs(WeaponTiers.ZONE_TIER_WEIGHTS) do
-+	local arr = {}
-+	for i, tier in ipairs(WeaponTiers.ROLLABLE) do
-+		arr[i] = w[tier] or 0
-+	end
-+	WeaponTiers.ZONE_WEIGHTS[zone] = arr
-+end
-+
-+function WeaponTiers.getColor(tier: any): Rgb
-+	if type(tier) == "string" and WeaponTiers.TIER_COLORS[tier] then
-+		return WeaponTiers.TIER_COLORS[tier]
-+	end
-+	return WeaponTiers.TIER_COLORS.Common
-+end
-+
-+-- Color3 when Color3 exists (Roblox); otherwise the RGB table.
-+function WeaponTiers.colorOf(tier: any): any
-+	local c = WeaponTiers.getColor(tier)
-+	local c3 = (Color3 :: any)
-+	if c3 ~= nil then
-+		return c3.fromRGB(c.r, c.g, c.b)
-+	end
-+	return c
-+end
-+
-+function WeaponTiers.isRollable(tier: any): boolean
-+	return type(tier) == "string" and WeaponTiers.ROLLABLE_FLAGS[tier] == true
-+end
-+
-+-- Weights for a zone as { [tier] = weight }; nil for an unknown zone.
-+function WeaponTiers.getWeights(zone: any): Weights?
-+	if type(zone) ~= "string" then
-+		return nil
-+	end
-+	return WeaponTiers.ZONE_TIER_WEIGHTS[zone]
-+end
-+
-+-- Deterministic: the same zone and rand01 in [0,1) always give the same tier.
-+-- nil for an unknown zone or the Gate. `rand01` defaults to math.random().
-+function WeaponTiers.rollTier(zone: any, rand01: number?): string?
-+	local w = WeaponTiers.getWeights(zone)
-+	if not w then
-+		return nil
-+	end
-+	local roll = rand01 or math.random()
-+	roll = math.clamp(roll, 0, 0.9999999999)
-+	local total = 0
-+	for _, tier in ipairs(WeaponTiers.ROLLABLE) do
-+		total += w[tier] or 0
-+	end
-+	local target = roll * total
-+	local acc = 0
-+	for _, tier in ipairs(WeaponTiers.ROLLABLE) do
-+		local v = w[tier] or 0
-+		acc += v
-+		if v > 0 and target < acc then
-+			return tier
-+		end
-+	end
-+	return nil
-+end
-+
-+-- Expected tier index (Common = 1 .. Legendary = 5) for a zone.
-+function WeaponTiers.averageTier(zone: string): number
-+	local w = WeaponTiers.ZONE_WEIGHTS[zone]
-+	if not w then
-+		return 0
-+	end
-+	local total, sum = 0, 0
-+	for i, v in ipairs(w) do
-+		total += v
-+		sum += v * i
-+	end
-+	return if total > 0 then sum / total else 0
-+end
-+
-+-- Ids of every config in `configs` ({[id] = config}) whose tier matches, sorted by id.
-+function WeaponTiers.weaponsForTier(tier: string, configs: { [string]: any }): { string }
-+	local out: { string } = {}
-+	for id, cfg in pairs(configs) do
-+		if type(cfg) == "table" and cfg.tier == tier then
-+			table.insert(out, id)
-+		end
-+	end
-+	table.sort(out)
-+	return out
-+end
-+
-+-- Picks a weapon id of `tier` from configs ({[id] = config}). Sorted by id so the result is deterministic
-+-- for a given rng. If the tier has no weapon, falls back to the nearest lower tier, then higher.
-+function WeaponTiers.pickWeapon(configs: { [string]: any }, tier: string, rand01: number?): string?
-+	local byTier: { [string]: { string } } = {}
-+	for id, cfg in pairs(configs) do
-+		local t = cfg.tier
-+		if type(t) == "string" then
-+			local list = byTier[t] or {}
-+			byTier[t] = list
-+			table.insert(list, id)
-+		end
-+	end
-+	local start = table.find(WeaponTiers.ROLLABLE, tier) or 1
-+	local order = {}
-+	for i = start, 1, -1 do
-+		table.insert(order, WeaponTiers.ROLLABLE[i])
-+	end
-+	for i = start + 1, #WeaponTiers.ROLLABLE do
-+		table.insert(order, WeaponTiers.ROLLABLE[i])
-+	end
-+	for _, t in ipairs(order) do
-+		local list = byTier[t]
-+		if list and #list > 0 then
-+			table.sort(list)
-+			local r = rand01 or math.random()
-+			return list[math.min(#list, math.floor(r * #list) + 1)]
-+		end
-+	end
-+	return nil
-+end
-+
-+return WeaponTiers
+@@ -1,6 +1,6 @@
+ --!strict
+ -- Tier colours and per-zone loot weights. Pure data and maths: no Roblox globals (colours are RGB 0-255 tables).
+--- Super weapons are NOT part of the loot roll; they are found through a separate system (task 08).
++-- Super weapons are NOT part of the loot roll; they are found through SuperWeaponService (Configs/Weapons/SuperWeaponSources).
+ 
+ export type Rgb = { r: number, g: number, b: number }
+ export type Weights = { [string]: number }
+@@ -25,7 +25,7 @@ WeaponTiers.TIER_COLORS = {
+ 	Rare = { r = 33, g = 150, b = 243 }, -- blue
+ 	Epic = { r = 156, g = 39, b = 176 }, -- purple
+ 	Legendary = { r = 255, g = 193, b = 7 }, -- gold
+-	Super = { r = 255, g = 23, b = 68 }, -- red, reserved for the super-weapon task
++	Super = { r = 255, g = 23, b = 68 }, -- red, super weapons only
+ } :: { [string]: Rgb }
+ WeaponTiers.COLORS = WeaponTiers.TIER_COLORS -- older name
+ 
 diff --git a/src/ServerScriptService/Main.server.luau b/src/ServerScriptService/Main.server.luau
-index 64aad7a..851578c 100644
+index 851578c..f69199d 100644
 --- a/src/ServerScriptService/Main.server.luau
 +++ b/src/ServerScriptService/Main.server.luau
-@@ -19,3 +19,6 @@ HealthService.start()
+@@ -22,3 +22,6 @@ WeaponService.start()
  
- local WeaponService = require(script.Parent.Systems.WeaponService)
- WeaponService.start()
+ local LootService = require(script.Parent.Systems.LootService)
+ LootService.start()
 +
-+local LootService = require(script.Parent.Systems.LootService)
-+LootService.start()
-diff --git a/src/ServerScriptService/Systems/LootService.luau b/src/ServerScriptService/Systems/LootService.luau
++local SuperWeaponService = require(script.Parent.Systems.SuperWeaponService)
++SuperWeaponService.start()
+diff --git a/src/ServerScriptService/Systems/SuperWeaponService.luau b/src/ServerScriptService/Systems/SuperWeaponService.luau
 new file mode 100644
-index 0000000..9811675
+index 0000000..e65ee88
 --- /dev/null
-+++ b/src/ServerScriptService/Systems/LootService.luau
-@@ -0,0 +1,196 @@
++++ b/src/ServerScriptService/Systems/SuperWeaponService.luau
+@@ -0,0 +1,364 @@
 +--!strict
-+-- Spawns tier-coloured weapon pickups in every zone and hands out Tools when a player uses the prompt.
-+-- Better tiers spawn further out (WeaponTiers.ZONE_WEIGHTS). The server rolls everything; the client only
-+-- sees the pickup Part. The prompt's Triggered handler re-validates range, state and ownership.
++-- How players obtain super weapons: hidden bunkers (keycard), a switch puzzle, a boss drop and crafting.
++-- Everything is built in code from Configs/Weapons/SuperWeaponSources under workspace.Map.SuperWeapons.
++-- Decisions live in Shared/SuperWeaponUnlock (pure); this service owns the Instances and player state.
++-- Per-player state is kept as Player attributes: Key_<Name> (true), Part_<Name> (count), Super_<WeaponId> (true).
++-- It is not saved yet (DataStore task); on rejoin the player starts again.
++local CollectionService = game:GetService("CollectionService")
++local Players = game:GetService("Players")
 +local ReplicatedStorage = game:GetService("ReplicatedStorage")
-+local ServerStorage = game:GetService("ServerStorage")
 +local Workspace = game:GetService("Workspace")
 +
-+local LootRules = require(ReplicatedStorage.Shared.LootRules)
++local Remotes = require(ReplicatedStorage.Remotes)
++local Sources = require(ReplicatedStorage.Configs.Weapons.SuperWeaponSources)
++local Balance = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
++local SuperWeaponUnlock = require(ReplicatedStorage.Shared.SuperWeaponUnlock)
 +local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
-+local WeaponTiers = require(ReplicatedStorage.Shared.WeaponTiers)
-+local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
++local LootService = require(script.Parent.LootService)
 +
 +local started = false
-+local folder: Folder? = nil
++local root: Folder? = nil
++local taken: { [Player]: { [string]: boolean } } = {} -- one-time pickups already collected, per player
++local puzzleProgress: { [Player]: { [string]: number } } = {}
++local bossDamage: { [Model]: { [number]: number } } = {} -- boss -> userId -> damage dealt
 +
-+local LootService = {}
++local SuperWeaponService = {}
 +
-+local function tierColor(tier: string): Color3
-+	return WeaponTiers.colorOf(tier) :: Color3
++local function notice(player: Player, text: string)
++	Remotes.SuperWeaponNotice:FireClient(player, text)
 +end
 +
-+-- "DowntownRegion_3" -> "Downtown"
-+local function zoneOfRegion(part: Instance): string?
-+	return string.match(part.Name, "^(%a+)Region_%d+$")
++local function groundY(x: number, z: number): number
++	local result = Workspace:Raycast(Vector3.new(x, 300, z), Vector3.new(0, -600, 0))
++	return if result then result.Position.Y else 0
 +end
 +
-+-- A random point inside a region part's footprint, dropped onto the ground.
-+local function randomSpot(region: BasePart): Vector3
-+	local size, cf = region.Size, region.CFrame
-+	local local_ = Vector3.new((math.random() - 0.5) * size.X, 0, (math.random() - 0.5) * size.Z)
-+	local p = cf:PointToWorldSpace(local_)
-+	local result = Workspace:Raycast(Vector3.new(p.X, 300, p.Z), Vector3.new(0, -600, 0))
-+	local y = if result then result.Position.Y else 0
-+	return Vector3.new(p.X, y + 2, p.Z)
++local function makePart(name: string, size: Vector3, x: number, z: number, lift: number, color: Color3, parent: Instance): Part
++	local part = Instance.new("Part")
++	part.Name = name
++	part.Size = size
++	part.Position = Vector3.new(x, groundY(x, z) + lift + size.Y / 2, z)
++	part.Color = color
++	part.Anchored = true
++	part.Material = Enum.Material.Metal
++	part.Parent = parent
++	return part
 +end
 +
-+-- Builds the Tool given to a player. A template in ServerStorage.LootTemplates named <Tier>_<Id> wins.
-+local function makeTool(config: any): Tool
-+	local templates = ServerStorage:FindFirstChild("LootTemplates")
-+	local template = if templates then templates:FindFirstChild(config.tier .. "_" .. config.id) else nil
-+	local tool: Tool
-+	if template and template:IsA("Tool") then
-+		tool = template:Clone()
-+	else
-+		tool = Instance.new("Tool")
-+		local handle = Instance.new("Part")
-+		handle.Name = "Handle"
-+		handle.Size = Vector3.new(0.5, 1, 3)
-+		handle.Color = tierColor(config.tier)
-+		handle.Material = Enum.Material.SmoothPlastic
-+		handle.Parent = tool
-+		local muzzle = Instance.new("Attachment")
-+		muzzle.Name = "Muzzle"
-+		muzzle.Position = Vector3.new(0, 0, -1.5)
-+		muzzle.Parent = handle
-+	end
-+	tool.Name = config.name
-+	tool.RequiresHandle = true
-+	tool:SetAttribute("WeaponId", config.id)
-+	tool:SetAttribute("Tier", config.tier)
-+	return tool
++local function addLabel(part: BasePart, text: string)
++	local gui = Instance.new("BillboardGui")
++	gui.Name = "Label"
++	gui.Size = UDim2.fromOffset(220, 40)
++	gui.StudsOffset = Vector3.new(0, 3, 0)
++	gui.MaxDistance = 40
++	gui.Parent = part
++	local label = Instance.new("TextLabel")
++	label.Size = UDim2.fromScale(1, 1)
++	label.BackgroundTransparency = 1
++	label.Text = text
++	label.TextColor3 = Color3.new(1, 1, 1)
++	label.TextStrokeTransparency = 0.3
++	label.TextScaled = true
++	label.Font = Enum.Font.GothamBold
++	label.Parent = gui
++end
++
++local function addPrompt(part: BasePart, action: string, object: string, onTriggered: (Player) -> ())
++	local prompt = Instance.new("ProximityPrompt")
++	prompt.ActionText = action
++	prompt.ObjectText = object
++	prompt.MaxActivationDistance = 10
++	prompt.RequiresLineOfSight = false
++	prompt.Parent = part
++	prompt.Triggered:Connect(onTriggered)
 +end
 +
 +local function isAlive(character: Model?): boolean
@@ -815,179 +850,375 @@ index 0000000..9811675
 +	return hum ~= nil and hum.Health > 0 and character:FindFirstChild("HumanoidRootPart") ~= nil
 +end
 +
-+local spawnPickup: (region: BasePart, zone: string) -> ()
-+
-+local function onTriggered(pickup: Part, region: BasePart, zone: string, player: Player)
-+	local config = WeaponConfigs.get(pickup:GetAttribute("WeaponId"))
-+	local character = player.Character
-+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
-+	local distance = if root and root:IsA("BasePart") then (root.Position - pickup.Position).Magnitude else math.huge
-+	local ok = LootRules.canPickUp(
-+		distance,
-+		isAlive(character) and player:GetAttribute("Downed") ~= true,
-+		pickup:GetAttribute("Claimed"),
-+		config ~= nil
-+	)
-+	if not ok or not config then
-+		return
-+	end
-+	pickup:SetAttribute("Claimed", true) -- first valid trigger wins; the rest are rejected above
++local function ownsWeapon(player: Player, weaponId: string): boolean
 +	local backpack = player:FindFirstChildOfClass("Backpack")
-+	if not backpack then
-+		pickup:SetAttribute("Claimed", nil)
-+		return
++	local character = player.Character
++	for _, holder in { backpack, character } do
++		if holder then
++			for _, child in holder:GetChildren() do
++				if child:IsA("Tool") and child:GetAttribute("WeaponId") == weaponId then
++					return true
++				end
++			end
++		end
 +	end
-+	makeTool(config).Parent = backpack
-+	pickup:Destroy()
-+	task.delay(LootRules.RESPAWN_SECONDS, function()
-+		if started then
-+			spawnPickup(region, zone)
++	return false
++end
++
++local function distanceTo(player: Player, part: BasePart): number
++	local character = player.Character
++	local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
++	return if hrp and hrp:IsA("BasePart") then (hrp.Position - part.Position).Magnitude else math.huge
++end
++
++-- Server-side gate for every prompt: alive, not downed, within range, does not already own `weaponId` (if given).
++local function canUse(player: Player, part: BasePart, weaponId: string?): boolean
++	local ok = SuperWeaponUnlock.canClaim(
++		distanceTo(player, part),
++		Sources.INTERACT_RANGE,
++		isAlive(player.Character),
++		player:GetAttribute("Downed"),
++		weaponId ~= nil and ownsWeapon(player, weaponId)
++	)
++	return ok
++end
++
++-- Gives the Tool. Returns false if the weapon is unknown or the player is already holding it.
++function SuperWeaponService.grant(player: Player, weaponId: string): boolean
++	local config = WeaponConfigs.get(weaponId)
++	local backpack = player:FindFirstChildOfClass("Backpack")
++	if not config or config.tier ~= "Super" or not backpack or ownsWeapon(player, weaponId) then
++		return false
++	end
++	local tool = LootService.makeTool(weaponId)
++	if not tool then
++		return false
++	end
++	tool.Parent = backpack
++	player:SetAttribute("Super_" .. weaponId, true)
++	notice(player, ("You found the %s!"):format(config.name))
++	return true
++end
++
++local function keysOf(player: Player): { [string]: boolean }
++	local keys: { [string]: boolean } = {}
++	for name in Sources.KEYS do
++		keys[name] = player:GetAttribute("Key_" .. name) == true
++	end
++	return keys
++end
++
++local function partsOf(player: Player): { [string]: number }
++	local parts: { [string]: number } = {}
++	for name in Sources.PARTS do
++		local n = player:GetAttribute("Part_" .. name)
++		parts[name] = if type(n) == "number" then n else 0
++	end
++	return parts
++end
++
++-- One-time-per-player pickup for keycards and crafting parts (the part stays for other players).
++local function buildPickup(parent: Instance, token: string, label: string, x: number, z: number, color: Color3, onTake: (Player) -> ())
++	local part = makePart("Pickup_" .. token, Vector3.new(1.5, 1.5, 1.5), x, z, 1, color, parent)
++	part.Material = Enum.Material.Neon
++	part.CanCollide = false
++	addLabel(part, label)
++	addPrompt(part, "Take", label, function(player)
++		local mine = taken[player]
++		if not mine then
++			mine = {}
++			taken[player] = mine
++		end
++		local ok = SuperWeaponUnlock.canClaim(
++			distanceTo(player, part),
++			Sources.INTERACT_RANGE,
++			isAlive(player.Character),
++			player:GetAttribute("Downed"),
++			mine[token] == true
++		)
++		if not ok then
++			return
++		end
++		mine[token] = true
++		onTake(player)
++		notice(player, ("Picked up: %s"):format(label))
++	end)
++end
++
++local function buildBunker(parent: Instance, weaponId: string, src: any)
++	-- Looks like a manhole cover: no label, no marker. The hint text is the only clue.
++	local hatch = makePart("ManholeCover", Vector3.new(6, 0.6, 6), src.x, src.z, 0, Color3.fromRGB(70, 70, 70), parent)
++	hatch:SetAttribute("WeaponId", weaponId)
++	addPrompt(hatch, "Open hatch", "Sealed hatch", function(player)
++		if not canUse(player, hatch, weaponId) then
++			return
++		end
++		local ok, missing = SuperWeaponUnlock.hasKeys(keysOf(player), src.requiresKeys)
++		if not ok then
++			notice(player, ("The hatch is locked. You need the %s."):format(tostring(missing)))
++			return
++		end
++		SuperWeaponService.grant(player, weaponId)
++	end)
++end
++
++local function buildPuzzle(parent: Instance, weaponId: string, src: any)
++	local folder = Instance.new("Folder")
++	folder.Name = "Puzzle_" .. weaponId
++	folder.Parent = parent
++	local note = makePart("ClueNote", Vector3.new(6, 4, 0.4), src.x, src.z, 2, Color3.fromRGB(200, 190, 150), folder)
++	addLabel(note, src.clue)
++	for i, name in ipairs(src.switches) do
++		local angle = (i - 1) * math.pi / 2
++		local sx, sz = src.x + math.cos(angle) * 12, src.z + math.sin(angle) * 12
++		local lever = makePart(name, Vector3.new(2, 4, 2), sx, sz, 0, Color3.fromRGB(180, 60, 40), folder)
++		addLabel(lever, name)
++		addPrompt(lever, "Pull", name, function(player)
++			if not canUse(player, lever, weaponId) then
++				return
++			end
++			local mine = puzzleProgress[player]
++			if not mine then
++				mine = {}
++				puzzleProgress[player] = mine
++			end
++			local progress, result = SuperWeaponUnlock.advancePuzzle(mine[weaponId] or 0, src.solution, name)
++			mine[weaponId] = progress
++			if result == "solved" then
++				SuperWeaponService.grant(player, weaponId)
++			elseif result == "reset" then
++				notice(player, "The breakers trip. Start again.")
++			else
++				notice(player, ("Breaker %d of %d is holding."):format(progress, #src.solution))
++			end
++		end)
++	end
++end
++
++local function buildWorkbench(parent: Instance, weaponId: string, src: any)
++	local bench = makePart("Workbench", Vector3.new(8, 3, 4), src.x, src.z, 0, Color3.fromRGB(90, 70, 40), parent)
++	addLabel(bench, src.name)
++	addPrompt(bench, "Craft", src.name, function(player)
++		if not canUse(player, bench, weaponId) then
++			return
++		end
++		local parts = partsOf(player)
++		local ok, missing = SuperWeaponUnlock.canCraft(parts, src.recipe)
++		if not ok then
++			notice(player, ("Missing part: %s"):format(tostring(missing)))
++			return
++		end
++		local left = SuperWeaponUnlock.craft(parts, src.recipe)
++		if left and SuperWeaponService.grant(player, weaponId) then
++			for name, n in left do
++				player:SetAttribute("Part_" .. name, n)
++			end
 +		end
 +	end)
 +end
 +
-+function spawnPickup(region: BasePart, zone: string)
-+	local config
-+	do
-+		local tier = WeaponTiers.rollTier(zone) or "Common"
-+		local id = WeaponTiers.pickWeapon(WeaponConfigs.all(), tier)
-+		config = if id then WeaponConfigs.get(id) else nil
++-- Drops the boss reward for everyone who did enough damage (co-op: no loot stealing).
++local function onBossDied(model: Model, weaponId: string)
++	local damage = bossDamage[model] or {}
++	bossDamage[model] = nil
++	for _, userId in SuperWeaponUnlock.bossDropRecipients(damage, Sources.BOSS_MIN_SHARE) do
++		local player = Players:GetPlayerByUserId(userId :: number)
++		if player then
++			SuperWeaponService.grant(player, weaponId)
++		end
 +	end
-+	local spot = if region.Parent then randomSpot(region) else nil
-+	if not config or not spot or not folder then
-+		return
-+	end
-+	local color = tierColor(config.tier)
-+
-+	local pickup = Instance.new("Part")
-+	pickup.Name = ("Pickup_%s_%s"):format(config.tier, config.id)
-+	pickup.Size = Vector3.new(2, 2, 2)
-+	pickup.Position = spot
-+	pickup.Anchored = true
-+	pickup.CanCollide = false
-+	pickup.Color = color
-+	pickup.Material = Enum.Material.Neon
-+	pickup:SetAttribute("WeaponId", config.id)
-+	pickup:SetAttribute("Tier", config.tier)
-+	pickup:SetAttribute("Zone", zone)
-+
-+	local light = Instance.new("PointLight")
-+	light.Color = color
-+	light.Range = 12
-+	light.Parent = pickup
-+
-+	local gui = Instance.new("BillboardGui")
-+	gui.Name = "Label"
-+	gui.Size = UDim2.fromOffset(160, 36)
-+	gui.StudsOffset = Vector3.new(0, 3, 0)
-+	gui.AlwaysOnTop = true
-+	gui.MaxDistance = 80
-+	gui.Parent = pickup
-+	local text = Instance.new("TextLabel")
-+	text.Size = UDim2.fromScale(1, 1)
-+	text.BackgroundTransparency = 1
-+	text.Text = ("%s %s"):format(config.tier, config.name)
-+	text.TextColor3 = color
-+	text.TextStrokeTransparency = 0.3
-+	text.Font = Enum.Font.GothamBold
-+	text.TextScaled = true
-+	text.Parent = gui
-+
-+	local prompt = Instance.new("ProximityPrompt")
-+	prompt.ActionText = "Take"
-+	prompt.ObjectText = config.name
-+	prompt.MaxActivationDistance = 10
-+	prompt.RequiresLineOfSight = false
-+	prompt.Parent = pickup
-+	prompt.Triggered:Connect(function(player: Player)
-+		onTriggered(pickup, region, zone, player)
-+	end)
-+
-+	pickup.Parent = folder
 +end
 +
-+-- Safe to call more than once. Call after MapBuilder.build() so the ground exists for the raycasts.
-+function LootService.start()
++local function watchBoss(model: Model, weaponId: string)
++	local hum = model:FindFirstChildOfClass("Humanoid")
++	if not hum then
++		return
++	end
++	hum.Died:Once(function()
++		onBossDied(model, weaponId)
++	end)
++end
++
++-- Placeholder boss so the drop can be tested before the monster spawner exists.
++local function buildBoss(parent: Instance, weaponId: string, src: any)
++	local profile = (Balance.MONSTERS :: { [string]: any })[src.boss]
++	if not profile then
++		warn("[SuperWeaponService] unknown boss " .. tostring(src.boss))
++		return
++	end
++	local function spawnBoss()
++		local model = Instance.new("Model")
++		model.Name = src.boss
++		local hrp = makePart("HumanoidRootPart", Vector3.new(8, 12, 6), src.x, src.z, 0, Color3.fromRGB(90, 20, 20), model)
++		hrp.Anchored = true
++		local head = makePart("Head", Vector3.new(5, 3, 5), src.x, src.z, 12, Color3.fromRGB(120, 30, 30), model)
++		head.Anchored = true
++		local hum = Instance.new("Humanoid")
++		hum.MaxHealth = profile.hp
++		hum.Health = profile.hp
++		hum.Parent = model
++		model.PrimaryPart = hrp
++		model:SetAttribute("MonsterId", src.boss)
++		model:SetAttribute("NightMonster", false)
++		model.Parent = parent
++		CollectionService:AddTag(model, "SuperBoss")
++		watchBoss(model, weaponId)
++		hum.Died:Once(function()
++			task.delay(Sources.BOSS_RESPAWN_SECONDS, function()
++				model:Destroy()
++				if started then
++					spawnBoss()
++				end
++			end)
++		end)
++	end
++	spawnBoss()
++end
++
++-- Called by WeaponService after it applies damage to a model, so bosses know who earned the drop.
++function SuperWeaponService.recordDamage(model: Model, player: Player, amount: number)
++	if not CollectionService:HasTag(model, "SuperBoss") or amount ~= amount or amount <= 0 then
++		return
++	end
++	local perBoss = bossDamage[model]
++	if not perBoss then
++		perBoss = {}
++		bossDamage[model] = perBoss
++	end
++	perBoss[player.UserId] = (perBoss[player.UserId] or 0) + amount
++end
++
++-- Safe to call more than once. Call after MapBuilder.build().
++function SuperWeaponService.start()
 +	if started then
 +		return
 +	end
 +	started = true
-+	local f = Instance.new("Folder")
-+	f.Name = "Loot"
-+	f.Parent = Workspace
-+	folder = f
-+	local map = Workspace:FindFirstChild("Map")
-+	local regions = if map then map:FindFirstChild("Regions") else nil
-+	if not regions then
-+		warn("[LootService] workspace.Map.Regions missing; no loot spawned")
-+		return
++	local map = Workspace:FindFirstChild("Map") or Workspace
++	local folder = Instance.new("Folder")
++	folder.Name = "SuperWeapons"
++	folder.Parent = map
++	root = folder
++
++	for weaponId, src in Sources.SOURCES do
++		if src.type == "Bunker" then
++			buildBunker(folder, weaponId, src)
++		elseif src.type == "Puzzle" then
++			buildPuzzle(folder, weaponId, src)
++		elseif src.type == "BossDrop" then
++			buildBoss(folder, weaponId, src)
++		elseif src.type == "Crafting" then
++			buildWorkbench(folder, weaponId, src)
++		end
 +	end
-+	for _, region in regions:GetChildren() do
-+		local zone = zoneOfRegion(region)
-+		if zone and region:IsA("BasePart") and WeaponTiers.getWeights(zone) then
-+			for _ = 1, LootRules.PICKUPS_PER_REGION do
-+				spawnPickup(region, zone)
++	for name, spot in Sources.KEYS do
++		buildPickup(folder, "Key_" .. name, name, spot.x, spot.z, Color3.fromRGB(255, 214, 0), function(player)
++			player:SetAttribute("Key_" .. name, true)
++		end)
++	end
++	for name, spots in Sources.PARTS do
++		for i, spot in ipairs(spots) do
++			buildPickup(folder, ("Part_%s_%d"):format(name, i), name, spot.x, spot.z, Color3.fromRGB(0, 229, 255), function(player)
++				local n = player:GetAttribute("Part_" .. name)
++				player:SetAttribute("Part_" .. name, (if type(n) == "number" then n else 0) + 1)
++			end)
++		end
++	end
++	Players.PlayerRemoving:Connect(function(player)
++		taken[player] = nil
++		puzzleProgress[player] = nil
++	end)
++end
++
++return SuperWeaponService
+diff --git a/src/ServerScriptService/Systems/WeaponService.luau b/src/ServerScriptService/Systems/WeaponService.luau
+index c82a639..0d74736 100644
+--- a/src/ServerScriptService/Systems/WeaponService.luau
++++ b/src/ServerScriptService/Systems/WeaponService.luau
+@@ -13,6 +13,8 @@ local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
+ local MonsterDamage = require(ReplicatedStorage.Shared.MonsterDamage)
+ local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
+ local WeaponSplash = require(ReplicatedStorage.Shared.WeaponSplash)
++local SuperWeaponMath = require(ReplicatedStorage.Shared.SuperWeaponMath)
++local SuperWeaponService = require(script.Parent.SuperWeaponService)
+ local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
+ local HealthService = require(script.Parent.HealthService)
+ 
+@@ -137,10 +139,13 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
+ 	if not hum then
+ 		return amount
+ 	end
++	-- Daybreaker-style bonus first, then armour/resistance scaling.
++	amount = SuperWeaponMath.scaleForNight(config, amount, targetModel:GetAttribute("NightMonster") == true)
+ 	local profile = monsterProfile(targetModel)
+ 	local dealt = if profile then MonsterDamage.apply(amount, config, profile) else amount
+ 	if dealt > 0 then
+ 		hum:TakeDamage(dealt)
++		SuperWeaponService.recordDamage(targetModel, shooter, dealt)
+ 	end
+ 	return dealt
+ end
+@@ -182,6 +187,67 @@ local function fireSplash(player: Player, character: Model, config: any, clientO
+ 	end
+ end
+ 
++-- Railgun: the slug keeps going through further monsters (walls and players stop/skip it).
++local function firePierce(player: Player, character: Model, config: any, origin: Vector3, dir: Vector3, primary: Model, baseAmount: number)
++	local ignore: { Instance } = { character, primary }
++	local params = RaycastParams.new()
++	params.FilterType = Enum.RaycastFilterType.Exclude
++	for index = 1, SuperWeaponMath.pierceLimit(config) - 1 do
++		params.FilterDescendantsInstances = ignore
++		local result = workspace:Raycast(origin, dir.Unit * (config.range + RAY_SLACK), params)
++		if not result then
++			return
++		end
++		local model = result.Instance:FindFirstAncestorOfClass("Model")
++		local hum = getHumanoid(model)
++		if not model or not hum then
++			return -- a wall stops the slug
++		end
++		table.insert(ignore, model)
++		if hum.Health > 0 and Players:GetPlayerFromCharacter(model) == nil then
++			local raw = SuperWeaponMath.pierceDamage(config, baseAmount, index)
++			if raw > 0 then
++				local dealt = applyToTarget(player, model, raw, config)
++				Remotes.DamageDealt:FireClient(player, config.id, dealt, false, hum.Health <= 0)
 +			end
 +		end
 +	end
 +end
 +
-+-- Test/debug hook: the Tool a player would receive for a weapon id.
-+function LootService.makeTool(weaponId: string): Tool?
-+	local config = WeaponConfigs.get(weaponId)
-+	return if config then makeTool(config) else nil
-+end
-+
-+return LootService
-diff --git a/src/ServerScriptService/Systems/WeaponService.luau b/src/ServerScriptService/Systems/WeaponService.luau
-index f60cb7f..698a403 100644
---- a/src/ServerScriptService/Systems/WeaponService.luau
-+++ b/src/ServerScriptService/Systems/WeaponService.luau
-@@ -10,6 +10,7 @@ local Remotes = require(ReplicatedStorage.Remotes)
- local HitValidator = require(ReplicatedStorage.Shared.HitValidator)
- local WeaponDamage = require(ReplicatedStorage.Shared.WeaponDamage)
- local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
-+local WeaponSplash = require(ReplicatedStorage.Shared.WeaponSplash)
- local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
- local HealthService = require(script.Parent.HealthService)
- 
-@@ -116,6 +117,43 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
- 	end
- end
- 
-+-- Explosive weapons: ray to the impact point, then damage every model in the blast sphere once (never the shooter).
-+local function fireSplash(player: Player, character: Model, config: any, clientOrigin: Vector3, aimPoint: Vector3)
-+	local head = character:FindFirstChild("Head")
-+	local headPos = if head and head:IsA("BasePart") then head.Position else (character :: any).HumanoidRootPart.Position
-+	local origin = if (clientOrigin - headPos).Magnitude <= MAX_ORIGIN_OFFSET then clientOrigin else headPos
-+	local aim = aimPoint - origin
-+	if aim.Magnitude < 0.01 or aim.Magnitude > MAX_AIM_DISTANCE then
++-- Tesla Rifle: arcs from the target to the nearest monsters (never players, never the shooter).
++local function fireChain(player: Player, character: Model, config: any, primary: Model, baseAmount: number)
++	local root = primary:FindFirstChild("HumanoidRootPart")
++	if not root or not root:IsA("BasePart") then
 +		return
 +	end
-+	local params = RaycastParams.new()
-+	params.FilterType = Enum.RaycastFilterType.Exclude
-+	params.FilterDescendantsInstances = { character }
-+	local reach = config.range
-+	local result = workspace:Raycast(origin, aim.Unit * reach, params)
-+	local impact = if result then result.Position else origin + aim.Unit * reach
-+
 +	local overlap = OverlapParams.new()
 +	overlap.FilterType = Enum.RaycastFilterType.Exclude
 +	overlap.FilterDescendantsInstances = { character }
-+	local candidates: { WeaponSplash.Candidate } = {}
-+	for _, part in workspace:GetPartBoundsInRadius(impact, config.splashRadius, overlap) do
++	local seen: { [Model]: boolean } = {}
++	local candidates: { SuperWeaponMath.ChainCandidate } = {}
++	local reach = config.chain.range * config.chain.maxJumps
++	for _, part in workspace:GetPartBoundsInRadius(root.Position, reach, overlap) do
 +		local model = part:FindFirstAncestorOfClass("Model")
-+		if model and getHumanoid(model) then
-+			table.insert(candidates, { model = model, distance = (part.Position - impact).Magnitude })
++		local hrp = if model then model:FindFirstChild("HumanoidRootPart") else nil
++		local hum = getHumanoid(model)
++		if model and not seen[model] and hrp and hrp:IsA("BasePart") and hum and hum.Health > 0 then
++			seen[model] = true
++			if Players:GetPlayerFromCharacter(model) == nil then
++				table.insert(candidates, { model = model, x = hrp.Position.X, y = hrp.Position.Y, z = hrp.Position.Z })
++			end
 +		end
 +	end
-+	for _, target in WeaponSplash.plan(candidates, character, config.splashRadius) do
-+		local model = target.model :: Model
++	local start = { x = root.Position.X, y = root.Position.Y, z = root.Position.Z }
++	for _, hit in SuperWeaponMath.chainPlan(config, baseAmount, start, candidates, primary, character) do
++		local model = hit.model :: Model
 +		local hum = getHumanoid(model)
-+		local amount = WeaponDamage.splash(config, target.distance)
-+		if hum and hum.Health > 0 and amount > 0 then
-+			applyToTarget(player, model, amount, config.name)
-+			Remotes.DamageDealt:FireClient(player, config.id, amount, false, hum.Health <= 0)
++		if hum and hum.Health > 0 then
++			local dealt = applyToTarget(player, model, hit.damage, config)
++			Remotes.DamageDealt:FireClient(player, config.id, dealt, false, hum.Health <= 0)
 +		end
 +	end
 +end
@@ -995,73 +1226,102 @@ index f60cb7f..698a403 100644
  local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint: any, targetModel: any)
  	if type(weaponId) ~= "string" then
  		return
-@@ -149,6 +187,10 @@ local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint
- 		end
+@@ -288,6 +354,13 @@ local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint
  	end
- 
-+	if config.splashRadius ~= nil then
-+		fireSplash(player, character, config, clientOrigin :: Vector3, aimPoint :: Vector3)
-+		return
+ 	local dealt = applyToTarget(player, targetModel, amount, config)
+ 	Remotes.DamageDealt:FireClient(player, config.id, dealt, headshot, targetHum.Health <= 0)
++	if config.pierce ~= nil then
++		local base = WeaponDamage.compute(config, { distance = distance, headshot = false, pellets = 1 })
++		firePierce(player, character, config, origin, aim, targetModel, base)
++	elseif config.chain ~= nil then
++		local base = WeaponDamage.compute(config, { distance = distance, headshot = false, pellets = 1 })
++		fireChain(player, character, config, targetModel, base)
 +	end
- 	if targetModel == nil or targetModel == character then
- 		return -- shot at nothing (or yourself): ammo spent, no damage
- 	end
-diff --git a/src/StarterPlayer/StarterPlayerScripts/Input/WeaponController.client.luau b/src/StarterPlayer/StarterPlayerScripts/Input/WeaponController.client.luau
-index a9eda42..54ca3d5 100644
---- a/src/StarterPlayer/StarterPlayerScripts/Input/WeaponController.client.luau
-+++ b/src/StarterPlayer/StarterPlayerScripts/Input/WeaponController.client.luau
-@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
- local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
- local WeaponConfigs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponConfigs"))
- local WeaponState = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponState"))
-+local WeaponTiers = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponTiers"))
+ end
  
- local player = Players.LocalPlayer
- local camera = workspace.CurrentCamera
-@@ -45,7 +46,31 @@ ammoLabel.Font = Enum.Font.GothamBold
- ammoLabel.Text = ""
- ammoLabel.Parent = gui
- 
-+local nameLabel = Instance.new("TextLabel")
-+nameLabel.AnchorPoint = Vector2.new(1, 1)
-+nameLabel.Position = UDim2.new(1, -20, 1, -60)
-+nameLabel.Size = UDim2.fromOffset(240, 30)
-+nameLabel.BackgroundTransparency = 1
-+nameLabel.TextXAlignment = Enum.TextXAlignment.Right
-+nameLabel.TextStrokeTransparency = 0.4
-+nameLabel.TextSize = 24
-+nameLabel.Font = Enum.Font.GothamBold
-+nameLabel.Text = ""
-+nameLabel.Parent = gui
-+
-+-- Weapon name in its tier colour (grey/green/blue/purple/gold).
-+local function refreshName()
-+	local c = current
-+	if not c then
-+		nameLabel.Text = ""
-+		return
-+	end
-+	nameLabel.TextColor3 = WeaponTiers.colorOf(c.config.tier) :: Color3
-+	nameLabel.Text = ("%s [%s]"):format(c.config.name, c.config.tier)
-+end
-+
- local function refreshAmmo()
-+	refreshName()
- 	local c = current
- 	if not c or c.config.class == "Melee" then
- 		ammoLabel.Text = ""
-diff --git a/tests/WeaponTiers.spec.luau b/tests/WeaponTiers.spec.luau
+ local function onReload(player: Player, weaponId: any)
+diff --git a/src/StarterPlayer/StarterPlayerScripts/UI/SuperWeaponHud.client.luau b/src/StarterPlayer/StarterPlayerScripts/UI/SuperWeaponHud.client.luau
 new file mode 100644
-index 0000000..1c13eaf
+index 0000000..6c0cd78
 --- /dev/null
-+++ b/tests/WeaponTiers.spec.luau
-@@ -0,0 +1,240 @@
++++ b/src/StarterPlayer/StarterPlayerScripts/UI/SuperWeaponHud.client.luau
+@@ -0,0 +1,41 @@
++--!strict
++-- Shows short messages from SuperWeaponService (keys found, hatch locked, weapon obtained). Display only.
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++
++local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
++local WeaponTiers = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponTiers"))
++
++local SHOW_SECONDS = 4
++
++local gui = Instance.new("ScreenGui")
++gui.Name = "SuperWeaponHud"
++gui.ResetOnSpawn = false
++gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
++
++local label = Instance.new("TextLabel")
++label.AnchorPoint = Vector2.new(0.5, 0)
++label.Position = UDim2.new(0.5, 0, 0.12, 0)
++label.Size = UDim2.fromOffset(520, 36)
++label.BackgroundTransparency = 1
++label.TextColor3 = WeaponTiers.colorOf("Super") :: Color3
++label.TextStrokeTransparency = 0.3
++label.Font = Enum.Font.GothamBold
++label.TextSize = 22
++label.Text = ""
++label.Parent = gui
++
++local shown = 0
++Remotes.SuperWeaponNotice.OnClientEvent:Connect(function(text: any)
++	if type(text) ~= "string" then
++		return
++	end
++	shown += 1
++	local mine = shown
++	label.Text = string.sub(text, 1, 120)
++	task.delay(SHOW_SECONDS, function()
++		if shown == mine then
++			label.Text = ""
++		end
++	end)
++end)
+diff --git a/tests/SuperWeapons.spec.luau b/tests/SuperWeapons.spec.luau
+new file mode 100644
+index 0000000..bd1cb64
+--- /dev/null
++++ b/tests/SuperWeapons.spec.luau
+@@ -0,0 +1,421 @@
 +--!nocheck
-+-- Spec for tier colours, zone weights, loot rolls and loot rules. Run from the repo root.
-+local Tiers = require("../src/ReplicatedStorage/Shared/WeaponTiers")
-+local Rules = require("../src/ReplicatedStorage/Shared/LootRules")
++-- Spec for super weapons: configs, loot exclusion, Dead Zone damage, special-effect maths, obtain rules.
++-- Run from the repo root (Lune/Luau). See output/test-run.txt for how it was actually run.
 +local Check = require("../src/ReplicatedStorage/Shared/WeaponConfigCheck")
 +local Types = require("../src/ReplicatedStorage/Shared/AmmoTypes")
++local Tiers = require("../src/ReplicatedStorage/Shared/WeaponTiers")
++local MD = require("../src/ReplicatedStorage/Shared/MonsterDamage")
++local Math = require("../src/ReplicatedStorage/Shared/SuperWeaponMath")
++local Unlock = require("../src/ReplicatedStorage/Shared/SuperWeaponUnlock")
++local Damage = require("../src/ReplicatedStorage/Shared/WeaponDamage")
++-- ZoneMap needs Roblox's `script`; the zone ring data is plain config, so use it directly.
++if _G.Color3 == nil and rawget(_G, "Color3") == nil then
++	_G.Color3 = { fromRGB = function() return {} end } -- zone configs only use it for colours
++end
++local ZONE_CONFIGS = {}
++for _, n in ipairs({ "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone" }) do
++	ZONE_CONFIGS[#ZONE_CONFIGS + 1] = require("../src/ReplicatedStorage/Configs/Zones/" .. n .. "Config")
++end
++local function zoneAt(x, z)
++	local m = math.max(math.abs(x), math.abs(z))
++	for _, cfg in ipairs(ZONE_CONFIGS) do
++		if m >= cfg.innerHalfSize and m < cfg.outerHalfSize then
++			return cfg.name
++		end
++	end
++	return nil
++end
++local Cfg = require("../src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig")
++local Sources = require("../src/ReplicatedStorage/Configs/Weapons/SuperWeaponSources")
 +
 +local passed, failed = 0, 0
 +local function test(name, fn)
@@ -1079,331 +1339,378 @@ index 0000000..1c13eaf
 +		error(("expected %s, got %s"):format(tostring(b), tostring(a)), 2)
 +	end
 +end
-+
-+-- Deterministic generator (LCG) so the statistics are reproducible.
-+local function makeRng(seed)
-+	local state = seed
-+	return function()
-+		state = (state * 1103515245 + 12345) % 2147483648
-+		return state / 2147483648
++local function near(a, b)
++	if math.abs(a - b) > 1e-6 then
++		error(("expected %s, got %s"):format(tostring(b), tostring(a)), 2)
 +	end
 +end
 +
-+local function sample(zone, n)
-+	local rng = makeRng(42)
-+	local counts = {}
-+	for _ = 1, n do
-+		local t = Tiers.rollTier(zone, rng())
-+		counts[t] = (counts[t] or 0) + 1
-+	end
-+	return counts
++local IDS = { "Railgun", "PlasmaCannon", "TeslaRifle", "Daybreaker", "Minigun" }
++local LEGENDARY_IDS = { "GrenadeLauncher", "Flamethrower" }
++local supers, legendaries, rollable = {}, {}, {}
++for _, id in ipairs(IDS) do
++	supers[id] = require("../src/ReplicatedStorage/Configs/Weapons/" .. id .. "Config")
++end
++for _, id in ipairs(LEGENDARY_IDS) do
++	legendaries[id] = require("../src/ReplicatedStorage/Configs/Weapons/" .. id .. "Config")
++end
++for _, id in ipairs({ "Bat", "Knife", "Pistol", "Revolver", "Shotgun", "SMG", "Rifle", "Sniper", "LMG" }) do
++	rollable[id] = require("../src/ReplicatedStorage/Configs/Weapons/" .. id .. "Config")
++end
++for k, v in pairs(legendaries) do
++	rollable[k] = v
 +end
 +
-+test("colours: grey/green/blue/purple/gold for the five tiers, all distinct", function()
-+	local want = {
-+		Common = { 158, 158, 158 },
-+		Uncommon = { 76, 175, 80 },
-+		Rare = { 33, 150, 243 },
-+		Epic = { 156, 39, 176 },
-+		Legendary = { 255, 193, 7 },
-+	}
-+	local seen = {}
-+	for tier, rgb in pairs(want) do
-+		local c = Tiers.getColor(tier)
-+		eq(c.r, rgb[1])
-+		eq(c.g, rgb[2])
-+		eq(c.b, rgb[3])
-+		local key = c.r .. "," .. c.g .. "," .. c.b
-+		eq(seen[key], nil)
-+		seen[key] = true
-+	end
-+	-- dominant channel sanity: green is greenest, blue is bluest, gold is warm
-+	eq(Tiers.COLORS.Uncommon.g > Tiers.COLORS.Uncommon.r, true)
-+	eq(Tiers.COLORS.Rare.b > Tiers.COLORS.Rare.r, true)
-+	eq(Tiers.COLORS.Epic.r > Tiers.COLORS.Epic.g and Tiers.COLORS.Epic.b > Tiers.COLORS.Epic.g, true)
-+	eq(Tiers.COLORS.Legendary.r > Tiers.COLORS.Legendary.b, true)
-+	eq(Tiers.getColor("nonsense").r, 158) -- unknown falls back to Common grey
-+end)
-+
-+test("weights: every zone has 5 non-negative weights with a positive total", function()
-+	for zone, w in pairs(Tiers.ZONE_WEIGHTS) do
-+		eq(#w, 5)
-+		local total = 0
-+		for _, v in ipairs(w) do
-+			eq(v >= 0, true)
-+			total = total + v
++test("5 super configs: valid, ids match, tier Super, red-tier ammo/class known", function()
++	local n = 0
++	for id, cfg in pairs(supers) do
++		n += 1
++		local ok, why = Check.validate(cfg, Types)
++		if not ok then
++			error(id .. ": " .. why)
 +		end
-+		eq(total > 0, true, zone)
++		eq(cfg.id, id)
++		eq(cfg.tier, "Super")
 +	end
-+	eq(Tiers.getWeights("Nowhere"), nil)
-+	eq(Tiers.getWeights("Downtown").Epic, 0)
++	eq(n, 5)
 +end)
 +
-+test("Downtown never rolls Epic or Legendary (20000 rolls)", function()
-+	local c = sample("Downtown", 20000)
-+	eq(c.Epic, nil)
-+	eq(c.Legendary, nil)
-+	eq(c.Common ~= nil and c.Uncommon ~= nil and c.Rare ~= nil, true)
-+end)
-+
-+test("DeadZone never rolls Common (20000 rolls)", function()
-+	local c = sample("DeadZone", 20000)
-+	eq(c.Common, nil)
-+	eq(c.Legendary ~= nil and c.Epic ~= nil, true)
-+end)
-+
-+test("Super is never rolled in any zone, with extreme rng values too", function()
-+	for zone in pairs(Tiers.ZONE_WEIGHTS) do
-+		local c = sample(zone, 5000)
-+		eq(c.Super, nil)
-+		for _, r in ipairs({ 0, 0.5, 0.999999, 1 }) do
-+			local t = Tiers.rollTier(zone, r)
-+			eq(t ~= "Super" and Tiers.getWeights(zone)[t] > 0, true)
++test("config check rejects bad pierce, chain and nightMultiplier", function()
++	local function with(field, value)
++		local c = {}
++		for k, v in pairs(supers.Railgun) do
++			c[k] = v
 +		end
++		c[field] = value
++		return (Check.validate(c, Types))
 +	end
++	eq(with("pierce", { maxTargets = 1, falloff = 0.5 }), false)
++	eq(with("pierce", { maxTargets = 3, falloff = 0 }), false)
++	eq(with("pierce", { maxTargets = 3, falloff = 1.5 }), false)
++	eq(with("chain", { maxJumps = 0, range = 10, falloff = 0.5 }), false)
++	eq(with("chain", { maxJumps = 2, range = 500, falloff = 0.5 }), false)
++	eq(with("nightMultiplier", 0.5), false)
++	eq(with("nightMultiplier", 99), false)
++	eq(with("pierce", { maxTargets = 3, falloff = 0.5 }), true)
 +end)
 +
-+test("average tier rises outward: Downtown < Suburbs < Industrial < Wastes < DeadZone", function()
-+	local order = { "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone" }
-+	for i = 2, #order do
-+		eq(Tiers.averageTier(order[i]) > Tiers.averageTier(order[i - 1]), true, order[i])
-+	end
-+	-- and the sampled mean agrees with the weights
-+	local idx = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 }
-+	local prev = 0
-+	for _, zone in ipairs(order) do
-+		local c, n, sum = sample(zone, 20000), 0, 0
-+		for t, k in pairs(c) do
-+			n = n + k
-+			sum = sum + idx[t] * k
-+		end
-+		local mean = sum / n
-+		eq(mean > prev, true, zone)
-+		eq(math.abs(mean - Tiers.averageTier(zone)) < 0.05, true, zone)
-+		prev = mean
-+	end
-+end)
-+
-+test("rollTier: nil for unknown zone and Gate; deterministic; Super flagged not rollable", function()
-+	eq(Tiers.rollTier("Moon", 0.5), nil)
-+	eq(Tiers.rollTier(nil, 0.5), nil)
-+	eq(Tiers.rollTier("Gate", 0.5), nil)
-+	eq(Tiers.rollTier("Downtown", 0.0), "Common")
-+	eq(Tiers.rollTier("DeadZone", 0.0), "Uncommon")
-+	eq(Tiers.rollTier("DeadZone", 0.999), "Legendary")
-+	eq(Tiers.rollTier("Wastes", 0.5), Tiers.rollTier("Wastes", 0.5))
-+	eq(Tiers.TIERS[6], "Super")
++test("Super is never rolled as loot: not in ROLLABLE or any zone weights, sweep over every zone", function()
 +	eq(Tiers.isRollable("Super"), false)
-+	eq(Tiers.isRollable("Epic"), true)
-+	eq(Tiers.colorOf("Epic").r, 156) -- no Color3 outside Roblox: RGB table
-+end)
-+
-+test("weaponsForTier lists ids of that tier, sorted", function()
-+	local cfgs = { b = { tier = "Rare" }, a = { tier = "Rare" }, c = { tier = "Epic" } }
-+	eq(table.concat(Tiers.weaponsForTier("Rare", cfgs), ","), "a,b")
-+	eq(#Tiers.weaponsForTier("Legendary", cfgs), 0)
-+end)
-+
-+test("pickWeapon: picks within the tier, falls back to a lower tier, nil for no configs", function()
-+	local cfgs = { A = { tier = "Common" }, B = { tier = "Common" }, C = { tier = "Rare" } }
-+	eq(Tiers.pickWeapon(cfgs, "Rare"), "C")
-+	local lo = Tiers.pickWeapon(cfgs, "Common", 0)
-+	local hi = Tiers.pickWeapon(cfgs, "Common", 0.99)
-+	eq(lo, "A")
-+	eq(hi, "B")
-+	eq(Tiers.pickWeapon(cfgs, "Legendary"), "C") -- nothing legendary: nearest lower tier
-+	eq(Tiers.pickWeapon({}, "Common"), nil)
-+end)
-+
-+test("pickWeapon on the real roster returns a weapon of the rolled tier for every rollable tier", function()
-+	local names = { "Bat", "Knife", "Pistol", "Revolver", "Shotgun", "SMG", "Rifle", "Sniper", "LMG", "GrenadeLauncher", "Flamethrower" }
-+	local cfgs = {}
-+	for _, n in ipairs(names) do
-+		local cfg = require("../src/ReplicatedStorage/Configs/Weapons/" .. n .. "Config")
-+		eq((Check.validate(cfg, Types)), true)
-+		cfgs[cfg.id] = cfg
-+	end
-+	for _, t in ipairs(Tiers.ROLLABLE) do
-+		local id = Tiers.pickWeapon(cfgs, t, 0.3)
-+		eq(cfgs[id].tier, t)
-+	end
-+end)
-+
-+test("LootRules.canPickUp: range, alive, already taken, unknown weapon, bad input", function()
-+	eq((Rules.canPickUp(5, true, nil, true)), true)
-+	eq((Rules.canPickUp(Rules.PICKUP_RANGE, true, nil, true)), true)
-+	eq((Rules.canPickUp(Rules.PICKUP_RANGE + 1, true, nil, true)), false)
-+	eq((Rules.canPickUp(5, false, nil, true)), false)
-+	eq((Rules.canPickUp(5, true, true, true)), false)
-+	eq((Rules.canPickUp(5, true, nil, false)), false)
-+	eq((Rules.canPickUp(0 / 0, true, nil, true)), false)
-+	eq((Rules.canPickUp("5", true, nil, true)), false)
-+	eq((Rules.canPickUp(math.huge, true, nil, true)), false)
-+	eq(Rules.PICKUPS_PER_ZONE.Gate, nil)
-+end)
-+
-+test("roster: every config validates and its tier is in the TIERS list and rollable", function()
-+	local names = { "Bat", "Knife", "Pistol", "Revolver", "Shotgun", "SMG", "Rifle", "Sniper", "LMG", "GrenadeLauncher", "Flamethrower" }
-+	for _, n in ipairs(names) do
-+		local cfg = require("../src/ReplicatedStorage/Configs/Weapons/" .. n .. "Config")
-+		eq((Check.validate(cfg, Types)), true)
-+		local found = false
-+		for _, t in ipairs(Tiers.TIERS) do
-+			if t == cfg.tier then
-+				found = true
-+			end
-+		end
-+		eq(found, true, n)
-+		eq(Tiers.isRollable(cfg.tier), true)
-+	end
-+end)
-+
-+test("all 5 rollable tiers have a colour, and the colours are pairwise distinct", function()
-+	eq(#Tiers.ROLLABLE, 5)
-+	local seen = {}
-+	for _, t in ipairs(Tiers.ROLLABLE) do
-+		local c = Tiers.COLORS[t]
-+		eq(c ~= nil, true, t)
-+		local key = c.r .. "," .. c.g .. "," .. c.b
-+		eq(seen[key], nil, t)
-+		seen[key] = true
-+	end
-+end)
-+
-+test("fixed sweep of rand01 (0..0.999, step 0.001): never Super; average tier index non-decreasing outward", function()
-+	local idx = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 }
-+	local order = { "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone" }
-+	local prev = 0
-+	for _, zone in ipairs(order) do
-+		local sum = 0
++	eq(table.find(Tiers.ROLLABLE, "Super"), nil)
++	for zone, w in pairs(Tiers.ZONE_TIER_WEIGHTS) do
++		eq(w.Super, nil)
 +		for i = 0, 999 do
 +			local t = Tiers.rollTier(zone, i / 1000)
-+			eq(t ~= nil and t ~= "Super", true, zone)
-+			if zone == "Downtown" then
-+				eq(t ~= "Epic" and t ~= "Legendary", true)
-+			elseif zone == "DeadZone" then
-+				eq(t ~= "Common", true)
++			if t == "Super" or t == nil then
++				error(zone .. " rolled " .. tostring(t))
 +			end
-+			sum = sum + idx[t]
 +		end
-+		local avg = sum / 1000
-+		eq(avg >= prev, true, zone)
-+		prev = avg
 +	end
++	eq(Tiers.rollTier("Gate", 0.5), nil)
++end)
++
++test("pickWeapon over the roster plus all super configs never returns a Super weapon", function()
++	local all = {}
++	for k, v in pairs(rollable) do
++		all[k] = v
++	end
++	for k, v in pairs(supers) do
++		all[k] = v
++	end
++	for _, tier in ipairs(Tiers.ROLLABLE) do
++		for i = 0, 99 do
++			local id = Tiers.pickWeapon(all, tier, i / 100)
++			if id == nil or all[id].tier == "Super" then
++				error(tier .. " -> " .. tostring(id))
++			end
++		end
++	end
++	eq(#Tiers.weaponsForTier("Super", all), 5)
++end)
++
++test("every super weapon does FULL penetration damage to every DeadZone elite (and the Gate warden)", function()
++	local checked = 0
++	for mid, p in pairs(Cfg.MONSTERS) do
++		if p.zone == "DeadZone" or p.zone == "Gate" then
++			checked += 1
++			for id, w in pairs(supers) do
++				near(MD.apply(100, w, p), 100 * (1 - p.resistance))
++			end
++		end
++	end
++	if checked < 2 then
++		error("expected a DeadZone and a Gate monster")
++	end
++end)
++
++test("Legendary weapons do <=10% of raw to DeadZone elites; no rollable weapon beats that", function()
++	local elite = Cfg.MONSTERS.DeadZone_Elite
++	for id, w in pairs(rollable) do
++		local d = MD.apply(100, w, elite)
++		if d > 10 or d <= 0 then
++			error(id .. " did " .. d)
++		end
++	end
++	for id, w in pairs(legendaries) do
++		eq(w.tier, "Legendary")
++		if MD.apply(100, w, elite) > 10 then
++			error(id)
++		end
++	end
++end)
++
++test("super weapons are a real upgrade: effective DPS on an elite is >=10x the best Legendary", function()
++	local elite = Cfg.MONSTERS.DeadZone_Elite
++	local function dps(w)
++		local per = MD.apply(Damage.compute(w, { distance = 5, headshot = false, pellets = 1 }), w, elite)
++		if w.splashRadius then
++			per = MD.apply(Damage.splash(w, 0), w, elite)
++		end
++		return per * w.fireRate
++	end
++	local best = 0
++	for _, w in pairs(legendaries) do
++		best = math.max(best, dps(w))
++	end
++	for id, w in pairs(supers) do
++		if dps(w) < best * 10 then
++			error(id .. " dps " .. dps(w) .. " vs legendary " .. best)
++		end
++	end
++end)
++
++test("sources: every super weapon has a source, at least 3 different types, none unknown", function()
++	local types, count = {}, 0
++	for _, id in ipairs(IDS) do
++		local s = Sources.SOURCES[id]
++		if not s then
++			error("no source for " .. id)
++		end
++		if table.find(Sources.SOURCE_TYPES, s.type) == nil then
++			error(id .. " has unknown type " .. tostring(s.type))
++		end
++		types[s.type] = true
++	end
++	for id in pairs(Sources.SOURCES) do
++		if supers[id] == nil then
++			error("source for unknown weapon " .. id)
++		end
++	end
++	for _ in pairs(types) do
++		count += 1
++	end
++	if count < 3 then
++		error("only " .. count .. " source types")
++	end
++end)
++
++test("sources: every position lies inside its declared zone (keys, parts and sources)", function()
++	local function inZone(label, zone, x, z)
++		local got = zoneAt(x, z)
++		if got ~= zone then
++			error(("%s at %d,%d is in %s, expected %s"):format(label, x, z, tostring(got), zone))
++		end
++	end
++	for id, s in pairs(Sources.SOURCES) do
++		inZone(id, s.zone, s.x, s.z)
++	end
++	for name, k in pairs(Sources.KEYS) do
++		inZone(name, k.zone, k.x, k.z)
++	end
++	for name, spots in pairs(Sources.PARTS) do
++		for i, p in ipairs(spots) do
++			inZone(name .. i, p.zone, p.x, p.z)
++		end
++	end
++end)
++
++test("sources: bunker keys exist, puzzle solution uses its switches, recipe parts exist, boss has a profile", function()
++	for id, s in pairs(Sources.SOURCES) do
++		if s.type == "Bunker" then
++			for _, k in ipairs(s.requiresKeys) do
++				if Sources.KEYS[k] == nil then
++					error(id .. " needs unknown key " .. k)
++				end
++			end
++		elseif s.type == "Puzzle" then
++			for _, name in ipairs(s.solution) do
++				if table.find(s.switches, name) == nil then
++					error(id .. " solution uses unknown switch " .. name)
++				end
++			end
++			eq(#s.solution, #s.switches)
++		elseif s.type == "Crafting" then
++			for part, need in pairs(s.recipe) do
++				local spots = Sources.PARTS[part]
++				if spots == nil or #spots < need then
++					error(id .. " cannot collect enough " .. part)
++				end
++			end
++		elseif s.type == "BossDrop" then
++			if Cfg.MONSTERS[s.boss] == nil then
++				error("no profile for boss " .. s.boss)
++			end
++		end
++	end
++end)
++
++test("night bonus: only night monsters, only with nightMultiplier, never below 1", function()
++	near(Math.nightMultiplier(supers.Daybreaker, true), 2.5)
++	near(Math.nightMultiplier(supers.Daybreaker, false), 1)
++	near(Math.nightMultiplier(supers.Railgun, true), 1)
++	near(Math.nightMultiplier({ nightMultiplier = 0.2 }, true), 1)
++	near(Math.nightMultiplier(nil, true), 1)
++	near(Math.scaleForNight(supers.Daybreaker, 10, true), 25)
++	near(Math.scaleForNight(supers.Daybreaker, 10, false), 10)
++	near(Math.scaleForNight(supers.Daybreaker, -5, true), 0)
++	near(Math.scaleForNight(supers.Daybreaker, 0 / 0, true), 0)
++end)
++
++test("pierce: damage falls x0.75 per monster, stops at maxTargets, bad input gives 0", function()
++	eq(Math.pierceLimit(supers.Railgun), 4)
++	eq(Math.pierceLimit(supers.Minigun), 1)
++	near(Math.pierceDamage(supers.Railgun, 100, 0), 100)
++	near(Math.pierceDamage(supers.Railgun, 100, 1), 75)
++	near(Math.pierceDamage(supers.Railgun, 100, 2), 56.25)
++	near(Math.pierceDamage(supers.Railgun, 100, 3), 42.19)
++	eq(Math.pierceDamage(supers.Railgun, 100, 4), 0)
++	eq(Math.pierceDamage(supers.Railgun, 100, -1), 0)
++	eq(Math.pierceDamage(supers.Railgun, 100, 1.5), 0)
++	eq(Math.pierceDamage(supers.Railgun, 0 / 0, 0), 0)
++	near(Math.pierceDamage(supers.Minigun, 100, 0), 100)
++	eq(Math.pierceDamage(supers.Minigun, 100, 1), 0)
++end)
++
++test("chain: nearest first, hops from the previous target, range/jump limits, no repeats or shooter", function()
++	local start = { x = 0, y = 0, z = 0 }
++	local a, b, c, d, far, shooter, primary = {}, {}, {}, {}, {}, {}, {}
++	local cands = {
++		{ model = primary, x = 1, y = 0, z = 0 }, -- the primary itself is never chained to
++		{ model = shooter, x = 2, y = 0, z = 0 },
++		{ model = b, x = 40, y = 0, z = 0 }, -- 20 from a
++		{ model = a, x = 20, y = 0, z = 0 }, -- 20 from start
++		{ model = c, x = 60, y = 0, z = 0 }, -- 20 from b
++		{ model = far, x = 200, y = 0, z = 0 }, -- out of range of everything
++		{ model = d, x = 80, y = 0, z = 0 }, -- 20 from c
++	}
++	local plan = Math.chainPlan(supers.TeslaRifle, 100, start, cands, primary, shooter)
++	eq(#plan, 4)
++	eq(plan[1].model, a)
++	eq(plan[2].model, b)
++	eq(plan[3].model, c)
++	eq(plan[4].model, d)
++	near(plan[1].damage, 70)
++	near(plan[2].damage, 49)
++	near(plan[3].damage, 34.3)
++	near(plan[4].damage, 24.01)
++	eq(plan[4].jump, 4)
++	eq(#Math.chainPlan(supers.TeslaRifle, 100, start, { { model = far, x = 200, y = 0, z = 0 } }, primary, shooter), 0)
++	eq(#Math.chainPlan(supers.Railgun, 100, start, cands, primary, shooter), 0) -- not a chain weapon
++	eq(#Math.chainPlan(supers.TeslaRifle, 0, start, cands, primary, shooter), 0)
++	eq(#Math.chainPlan(supers.TeslaRifle, 100, start, {}, primary, shooter), 0)
++end)
++
++test("bunker keys: all required keys needed, missing one is named", function()
++	local ok = Unlock.hasKeys({ WastesKeycard = true }, { "WastesKeycard" })
++	eq(ok, true)
++	local ok2, missing = Unlock.hasKeys({ FoundryKeycard = true }, { "WastesKeycard" })
++	eq(ok2, false)
++	eq(missing, "WastesKeycard")
++	eq((Unlock.hasKeys({}, { "A", "B" })), false)
++	eq((Unlock.hasKeys(nil, { "A" })), false)
++	eq((Unlock.hasKeys({ A = true }, nil)), false)
++end)
++
++test("puzzle: right order solves, wrong switch resets, first switch restarts at 1, bad input resets", function()
++	local sol = Sources.SOURCES.TeslaRifle.solution
++	local p, r = 0, nil
++	p, r = Unlock.advancePuzzle(p, sol, sol[1])
++	eq(r, "progress")
++	eq(p, 1)
++	p, r = Unlock.advancePuzzle(p, sol, sol[2])
++	p, r = Unlock.advancePuzzle(p, sol, sol[3])
++	eq(p, 3)
++	p, r = Unlock.advancePuzzle(p, sol, sol[4])
++	eq(r, "solved")
++	eq(p, 0)
++	p, r = Unlock.advancePuzzle(2, sol, "Breaker_2")
++	eq(r, "reset")
++	eq(p, 0)
++	p, r = Unlock.advancePuzzle(2, sol, sol[1])
++	eq(r, "reset")
++	eq(p, 1)
++	p, r = Unlock.advancePuzzle(2, sol, "Nonsense")
++	eq(p, 0)
++	p, r = Unlock.advancePuzzle(2, sol, 42)
++	eq(r, "reset")
++	p, r = Unlock.advancePuzzle(nil, {}, "x")
++	eq(r, "reset")
++	-- brute force: of all 24 orders of the four breakers exactly one solves
++	local names, solved = Sources.SOURCES.TeslaRifle.switches, 0
++	for i = 1, 4 do
++		for j = 1, 4 do
++			for k = 1, 4 do
++				for l = 1, 4 do
++					if i ~= j and i ~= k and i ~= l and j ~= k and j ~= l and k ~= l then
++						local q, res = 0, nil
++						for _, idx in ipairs({ i, j, k, l }) do
++							q, res = Unlock.advancePuzzle(q, sol, names[idx])
++						end
++						if res == "solved" then
++							solved += 1
++						end
++					end
++				end
++			end
++		end
++	end
++	eq(solved, 1)
++end)
++
++test("boss drop: only players with >= minShare of the damage, sorted; none when nobody hit it", function()
++	local got = Unlock.bossDropRecipients({ [3] = 600, [1] = 300, [2] = 50, [4] = 50 }, 0.15)
++	eq(#got, 2)
++	eq(got[1], 1)
++	eq(got[2], 3)
++	eq(#Unlock.bossDropRecipients({}, 0.15), 0)
++	eq(#Unlock.bossDropRecipients({ [1] = 0 }, 0.15), 0)
++	eq(#Unlock.bossDropRecipients({ [1] = 10 }, 0 / 0), 0)
++	eq(#Unlock.bossDropRecipients(nil, 0.15), 0)
++	eq(#Unlock.bossDropRecipients({ [1] = 1 }, Sources.BOSS_MIN_SHARE), 1)
++end)
++
++test("crafting: needs every part, consumes the recipe, does not change the input, extras kept", function()
++	local recipe = Sources.SOURCES.PlasmaCannon.recipe
++	local have = { PlasmaCore = 1, CoolantCell = 1, FocusLens = 1 }
++	local ok, missing = Unlock.canCraft(have, recipe)
++	eq(ok, false)
++	eq(missing, "CoolantCell")
++	eq(Unlock.craft(have, recipe), nil)
++	have.CoolantCell = 3
++	have.Scrap = 7
++	local left = Unlock.craft(have, recipe)
++	eq(left.PlasmaCore, 0)
++	eq(left.CoolantCell, 1)
++	eq(left.FocusLens, 0)
++	eq(left.Scrap, 7)
++	eq(have.CoolantCell, 3) -- input untouched
++	eq((Unlock.canCraft({}, recipe)), false)
++	eq((Unlock.canCraft(have, {})), false)
++	eq((Unlock.canCraft(nil, recipe)), false)
++end)
++
++test("canClaim: range, alive, downed, already owned and bad input", function()
++	local R = Sources.INTERACT_RANGE
++	eq((Unlock.canClaim(5, R, true, false, false)), true)
++	eq((Unlock.canClaim(R + 1, R, true, false, false)), false)
++	eq((Unlock.canClaim(5, R, false, false, false)), false)
++	eq((Unlock.canClaim(5, R, true, true, false)), false)
++	eq((Unlock.canClaim(5, R, true, false, true)), false)
++	eq((Unlock.canClaim(0 / 0, R, true, false, false)), false)
++	eq((Unlock.canClaim(nil, R, true, false, false)), false)
 +end)
 +
 +print(("%d passed, %d failed"):format(passed, failed))
 +if failed > 0 then
 +	error("tests failed")
 +end
-diff --git a/tests/Weapons.spec.luau b/tests/Weapons.spec.luau
-index 275ac41..a60bd2d 100644
---- a/tests/Weapons.spec.luau
-+++ b/tests/Weapons.spec.luau
-@@ -46,19 +46,62 @@ local function claim(over)
- 	return c
- end
- 
--test("configs: 4 weapons, one melee, all valid", function()
--	local melee = 0
--	for _, cfg in ipairs({ Pistol, Rifle, Shotgun, Bat }) do
-+local ALL = {
-+	Bat = Bat,
-+	Knife = require("../src/ReplicatedStorage/Configs/Weapons/KnifeConfig"),
-+	Pistol = Pistol,
-+	Revolver = require("../src/ReplicatedStorage/Configs/Weapons/RevolverConfig"),
-+	Shotgun = Shotgun,
-+	SMG = require("../src/ReplicatedStorage/Configs/Weapons/SMGConfig"),
-+	Rifle = Rifle,
-+	Sniper = require("../src/ReplicatedStorage/Configs/Weapons/SniperConfig"),
-+	LMG = require("../src/ReplicatedStorage/Configs/Weapons/LMGConfig"),
-+	GrenadeLauncher = require("../src/ReplicatedStorage/Configs/Weapons/GrenadeLauncherConfig"),
-+	Flamethrower = require("../src/ReplicatedStorage/Configs/Weapons/FlamethrowerConfig"),
-+}
-+
-+test("configs: 11 weapons, all valid, ids match, all five tiers covered", function()
-+	local count, melee = 0, 0
-+	local tiers = {}
-+	for key, cfg in pairs(ALL) do
-+		count += 1
- 		local ok, why = Check.validate(cfg, Types)
- 		if not ok then
--			error(cfg.id .. ": " .. why)
-+			error(key .. ": " .. why)
- 		end
-+		eq(cfg.id, key)
-+		tiers[cfg.tier] = true
- 		if cfg.class == "Melee" then
- 			melee += 1
- 		end
- 	end
--	eq(melee, 1)
-+	eq(count, 11)
-+	eq(melee, 2)
-+	for _, t in ipairs({ "Common", "Uncommon", "Rare", "Epic", "Legendary" }) do
-+		eq(tiers[t], true)
-+	end
-+	eq(tiers.Super, nil)
-+end)
-+
-+test("configs: splashRadius is validated, and set on the launcher and flamethrower", function()
-+	eq(ALL.GrenadeLauncher.splashRadius > 0, true)
-+	eq(ALL.Flamethrower.splashRadius > 0, true)
-+	for _, bad in ipairs({ 0, -4, 9999 }) do
-+		local c = {}
-+		for k, v in pairs(ALL.GrenadeLauncher) do
-+			c[k] = v
-+		end
-+		c.splashRadius = bad
-+		eq((Check.validate(c, Types)), false)
-+	end
-+	local c2 = {}
-+	for k, v in pairs(ALL.GrenadeLauncher) do
-+		c2[k] = v
-+	end
-+	c2.splashRadius = "big"
-+	eq((Check.validate(c2, Types)), false)
- end)
-+
- test("configs: bad tier, bad ammo and missing field are rejected", function()
- 	local bad = {}
- 	for k, v in pairs(Pistol) do
-@@ -209,6 +252,38 @@ test("melee: same pipeline, no ammo use, no falloff, no reload", function()
- 	eq((Validator.validate(far)), false)
- end)
- 
-+local Splash = require("../src/ReplicatedStorage/Shared/WeaponSplash")
-+local GL = ALL.GrenadeLauncher
-+
-+test("splash: one entry per model (nearest part), never the shooter, nothing outside the radius", function()
-+	local shooter, a, b, c = { n = "shooter" }, { n = "a" }, { n = "b" }, { n = "c" }
-+	local plan = Splash.plan({
-+		{ model = a, distance = 6 },
-+		{ model = a, distance = 2 }, -- second part of the same model
-+		{ model = shooter, distance = 0 },
-+		{ model = b, distance = 11 },
-+		{ model = c, distance = 13 }, -- outside 12
-+		{ model = b, distance = 0 / 0 }, -- NaN ignored
-+	}, shooter, GL.splashRadius)
-+	eq(#plan, 2)
-+	eq(plan[1].model, a)
-+	eq(plan[1].distance, 2)
-+	eq(plan[2].model, b)
-+	eq(plan[2].distance, 11)
-+	eq(#Splash.plan({ { model = a, distance = 1 } }, shooter, 0), 0)
-+	eq(#Splash.plan({ { model = shooter, distance = 1 } }, shooter, 10), 0)
-+end)
-+
-+test("splash: damage is full at the centre, half at the edge, zero outside", function()
-+	eq(Damage.splash(GL, 0), 90)
-+	eq(Damage.splash(GL, 12), 45)
-+	eq(Damage.splash(GL, 6), 67.5)
-+	eq(Damage.splash(GL, 12.1), 0)
-+	eq(Damage.splash(GL, -1), 0)
-+	eq(Damage.splash(GL, 0 / 0), 0)
-+	eq(Damage.splash(Pistol, 0), 0) -- no splashRadius
-+end)
-+
- print(("%d passed, %d failed"):format(passed, failed))
- if failed > 0 then
- 	error("tests failed")

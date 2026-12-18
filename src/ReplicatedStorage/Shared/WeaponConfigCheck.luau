@@ -58,6 +58,33 @@ function WeaponConfigCheck.validate(config: any, types: Types): (boolean, string
 			return false, "penetration must be a number >= 0"
 		end
 	end
+	if config.pierce ~= nil then
+		local p = config.pierce
+		if type(p) ~= "table" or type(p.maxTargets) ~= "number" or p.maxTargets < 2 or p.maxTargets % 1 ~= 0 then
+			return false, "pierce.maxTargets must be an integer >= 2"
+		end
+		if type(p.falloff) ~= "number" or not (p.falloff > 0 and p.falloff <= 1) then
+			return false, "pierce.falloff must be in (0, 1]"
+		end
+	end
+	if config.chain ~= nil then
+		local c = config.chain
+		if type(c) ~= "table" or type(c.maxJumps) ~= "number" or c.maxJumps < 1 or c.maxJumps % 1 ~= 0 then
+			return false, "chain.maxJumps must be an integer >= 1"
+		end
+		if type(c.range) ~= "number" or not (c.range > 0 and c.range <= 100) then
+			return false, "chain.range must be in (0, 100]"
+		end
+		if type(c.falloff) ~= "number" or not (c.falloff > 0 and c.falloff <= 1) then
+			return false, "chain.falloff must be in (0, 1]"
+		end
+	end
+	if config.nightMultiplier ~= nil then
+		local n = config.nightMultiplier
+		if type(n) ~= "number" or n ~= n or n < 1 or n > 10 then
+			return false, "nightMultiplier must be a number in [1, 10]"
+		end
+	end
 	if config.class == "Melee" then
 		if config.magSize ~= 0 or config.reloadTime ~= 0 then
 			return false, "melee needs magSize 0 and reloadTime 0"

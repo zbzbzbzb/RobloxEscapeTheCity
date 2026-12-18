@@ -47,3 +47,9 @@ Unverified:
 - WeaponService wiring (monsterProfile, applyToTarget, DamageDealt amounts) never ran: no Studio.
 - stylua and selene not run.
 - `MONSTERS.hp` is not applied to Humanoids by any code yet; no monster spawner exists. Numbers are first guesses. Nothing pushed.
+
+# Task 09 - Super weapons (endgame) and how to obtain them
+Added: 5 Super configs (Railgun, PlasmaCannon, TeslaRifle, Daybreaker, Minigun), `Configs/Weapons/SuperWeaponSources`, `Shared/{SuperWeaponMath,SuperWeaponUnlock}`, `Systems/SuperWeaponService` (started in Main), `UI/SuperWeaponHud.client`, remote `SuperWeaponNotice`, `tests/SuperWeapons.spec.luau`, README "Super weapons" (table + [HUMAN] checklist), `output/super-weapons-design.md`.
+Changed: `WeaponConfigCheck` validates `pierce`/`chain`/`nightMultiplier`; `AmmoTypes` has 5 new classes; `WeaponConfigs` loads only `*Config` modules (the sources file lives in the same folder); `WeaponService` applies night bonus, pierce, chain and records boss damage; `CombatBalanceConfig` gets the `Wastes_Broodmother` boss profile.
+Sources: Bunker (Railgun, Minigun), Puzzle (Tesla), BossDrop (Daybreaker), Crafting (Plasma). Rocket Launcher omitted on purpose (Grenade Launcher covers it).
+Unverified: tests ran under Lua 5.4 on stripped copies, not Luau/Lune (SuperWeapons 18, MonsterDamage 10, Weapons 19, WeaponTiers 14, all 0 failed; see test-run.txt). `SuperWeaponService`, the `WeaponService` pierce/chain/night hooks, the HUD and `WeaponConfigs` filter never ran (no Studio); `--!strict` never type-checked; stylua/selene not run. Placeholders: bunker interiors, boss model, sounds, coordinates, `NightMonster` tagging (no spawner yet), ammo supply, saving. Nothing pushed.
