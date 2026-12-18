@@ -1,2 +1,5 @@
-No Luau runtime available: `which luau lune` found neither, so tests/DayNightMath.spec.luau was NOT run.
+tests/HealthMath.spec.luau was NOT run: no Luau runtime on this machine (`which luau lune` finds neither), and it cannot be installed here.
+The spec covers applyDamage(50,30,40) -> 40/0, applyDamage(50,30,10) -> 50/20, negative and NaN damage unchanged, plus heal, addArmour, shouldGoDowned, pickRespawnPoint.
+Expected results were worked out by hand, not by execution. Run `lune run tests/HealthMath.spec` to check.
 `stylua --check src` and `selene src`: not installed, not run.
+(Earlier note: tests/DayNightMath.spec.luau was also not run for the same reason.)

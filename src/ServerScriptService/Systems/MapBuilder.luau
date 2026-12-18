@@ -212,6 +212,28 @@ local function buildSpawn(map: Instance)
 	spawn.Parent = map
 end
 
+-- One safehouse marker per zone, mid-ring and clear of the arterial roads.
+-- HealthService listens for the "Checkpoint" tag and records the touched one as LastCheckpoint.
+local function buildCheckpoints(map: Instance)
+	local folder = makeContainer("Folder", "Checkpoints", map)
+	for _, cfg in ZoneMap.ZONE_CONFIGS do
+		local mid = (cfg.innerHalfSize + cfg.outerHalfSize) / 2
+		local marker = makePart(
+			"Checkpoint_" .. cfg.name,
+			Vector3.new(14, 1, 14),
+			Vector3.new(mid, 0.5, 60),
+			Color3.fromRGB(80, 200, 120),
+			folder
+		)
+		marker.Material = Enum.Material.Neon
+		marker.CanCollide = false
+		marker.CanTouch = true
+		marker:SetAttribute("ZoneName", cfg.name)
+		marker:SetAttribute("CheckpointName", marker.Name)
+		CollectionService:AddTag(marker, "Checkpoint")
+	end
+end
+
 -- Returns the new Map model, or nil if workspace.Map already existed.
 function MapBuilder.build(): Instance?
 	if Workspace:FindFirstChild("Map") then
@@ -227,6 +249,7 @@ function MapBuilder.build(): Instance?
 	buildWallAndGate(map)
 	buildRegions(map)
 	buildSpawn(map)
+	buildCheckpoints(map)
 	map.Parent = Workspace
 	return map
 end

@@ -13,3 +13,6 @@ ZoneService.start()
 
 local DayNightService = require(script.Parent.Systems.DayNightService)
 DayNightService.start()
+
+local HealthService = require(script.Parent.Systems.HealthService)
+HealthService.start()

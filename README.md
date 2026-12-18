@@ -72,6 +72,45 @@ Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s
 
 **[HUMAN] Studio play-test:** run `rojo serve`, press Play and wait through a full cycle (or lower `DAY_SECONDS`/`NIGHT_SECONDS`). Check that the sky, ambient and fog darken at dusk, street lights switch on and off at the right phases, the HUD countdown matches, and the banner appears. Lighting, fog and lights cannot be checked on this machine.
 
+## Health, armour, death and respawn
+- **Config** (`Shared/HealthConfig.luau`): `MAX_HEALTH` 100, `MAX_ARMOUR` 100, `HEALING_ITEMS` (Bandage heal 25 / 2s, Medkit heal 75 / 5s), `HEAL_COOLDOWN`, `RESPAWN_DELAY`, `LOOT_ON_DEATH = "keep"`, and `DOWNED` (`ENABLED`, `BLEEDOUT_SECONDS`, `REVIVE_SECONDS`, `REVIVE_RANGE`, ...).
+- **Pure maths** (`Shared/HealthMath.luau`): `applyDamage(health, armour, dmg) -> (health, armour, absorbed)` (armour first, floor 0, negative/NaN damage ignored), `heal`, `addArmour` (clamped), `shouldGoDowned`, `pickRespawnPoint` (falls back to `DowntownSpawn`).
+- **Service** (`Systems/HealthService.luau`, `HealthService.start()` from `Main.server.luau`, idempotent). Any drop in `Humanoid.Health` is re-run through armour. Server API: `damage(player, amount)`, `addArmour(player, amount)`, `revive(target, rescuer?)`.
+- **HUD:** `UI/HealthHud.client.luau` (bars, heal progress, downed text; keys 4 = Bandage, 5 = Medkit; Downed banner with bleed-out countdown).
+- **Checkpoints:** `MapBuilder` makes one `Checkpoint_<Zone>` safehouse marker per zone (Downtown to DeadZone) in `Map.Checkpoints`, tagged `Checkpoint`. Touching one while alive sets the player attribute `LastCheckpoint`. On respawn the character is moved to that marker, or to `DowntownSpawn` if there is none (or it is missing).
+
+**Loot is kept on death (`LOOT_ON_DEATH = "keep"`).** Why: there is no inventory system yet, so dropping has nothing to drop; the map is huge and the core loop is pushing outwards, so losing a legendary gun to a far-away corpse would punish players harshly; and a respawn at the last safehouse already costs time and distance. Armour is worn gear and resets to 0 on respawn. Revisit when inventory exists (`"drop"` is not implemented). Healing items are not consumed yet for the same reason: the server validates and applies them, but there is no stock to decrement.
+
+Healing: `UseHealingItem` is accepted only if the name is whitelisted in `HEALING_ITEMS`, the player is alive and not downed, no heal is in progress (busy), the cooldown has passed and health is below max. Any damage (even fully absorbed by armour) cancels a heal in progress.
+
+Downed (co-op, `DOWNED.ENABLED`): a lethal hit while another living, non-downed player exists leaves the player at 1 HP, WalkSpeed 0, with attribute `Downed = true`. A teammate holds the `RevivePrompt` (ProximityPrompt on the root part, `REVIVE_SECONDS`, `REVIVE_RANGE`) to revive them at `REVIVE_HEALTH`. After `BLEEDOUT_SECONDS` they die. A hit while already downed kills. Solo players die normally.
+
+Remotes (`ReplicatedStorage/Remotes`, all in `NAMES`):
+| Remote | Direction | Args |
+|---|---|---|
+| `UseHealingItem` | client -> server | `itemName: string` (validated against the whitelist) |
+| `HealingStarted` | server -> client | `itemName, useTime` |
+| `HealingFinished` | server -> client | `itemName` |
+| `HealingCancelled` | server -> client | `reason: "damaged"\|"downed"\|"died"` |
+| `HealthChanged` | server -> client | `health, armour` |
+| `PlayerDowned` | server -> all clients | `userId, downed: bool` |
+| `ReviveRequest` | client -> server | `target: Player`; server runs the `REVIVE_SECONDS` timer and re-checks range/state |
+
+Server API: `HealthService.damage(player, amount, source?)`, `useHealingItem(player, itemName)`, `addArmour(player, amount)`, `revive(target, rescuer?)`. Requests are rate-limited to one per `REQUEST_MIN_INTERVAL`. Checkpoint parts carry a `CheckpointName` attribute.
+
+Attributes on Player: `Armour` (number), `Downed` (bool), `Healing` (item name or nil), `LastCheckpoint` (checkpoint part name or nil).
+
+**Tests:** `tests/HealthMath.spec.luau` (see `output/test-run.txt` for whether it ran).
+
+**[HUMAN] Studio play-test checklist** (not verifiable on this machine):
+- [ ] Press Play: first spawn is at DowntownSpawn; HUD shows HP 100 and Armour 0.
+- [ ] Walk onto `Checkpoint_Suburbs`; `LastCheckpoint` appears on the player in Explorer; reset the character (or die) and confirm you respawn on that marker after `RESPAWN_DELAY`.
+- [ ] Press 4 and 5: heal bar text counts down, health rises by 25 / 75 and clamps at 100; re-pressing mid-heal or during cooldown does nothing.
+- [ ] Take damage during a heal: it is cancelled and no health is restored.
+- [ ] Set Armour to 50 in Explorer, take a 30 hit: armour 20, health unchanged; take 40: armour 0, health -10 more.
+- [ ] Two-player test: lethal hit downs one player (red Downed banner counts down); the other holds the prompt and revives; letting `BLEEDOUT_SECONDS` pass kills them.
+- [ ] Solo: a lethal hit kills and respawns normally. No errors in Output.
+
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
 ```
