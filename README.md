@@ -113,7 +113,7 @@ Attributes on Player: `Armour` (number), `Downed` (bool), `Healing` (item name o
 
 ## Weapons
 Config-driven, server-authoritative guns and melee.
-- **Configs** (`Configs/Weapons/<Name>Config.luau`): `PistolConfig`, `RifleConfig`, `ShotgunConfig`, `BatConfig` (melee). Fields: `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread, pellets, headshotMultiplier, sounds`. `tier` must be in NAMING.md's list; `ammoType` follows the class (`Shared/AmmoTypes.luau`: Pistol -> PistolAmmo, Rifle -> RifleAmmo, Shotgun -> Shells, Melee -> None). `WeaponConfigs` loads and validates every config via `WeaponConfigCheck`; invalid ones are skipped with a warning.
+- **Configs** (`Configs/Weapons/<Name>Config.luau`): the weapon configs (see the roster under "Weapon tiers and loot"). Fields: `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread, pellets, headshotMultiplier, sounds`. `tier` must be in NAMING.md's list; `ammoType` follows the class (`Shared/AmmoTypes.luau`: Pistol -> PistolAmmo, Rifle -> RifleAmmo, Shotgun -> Shells, Melee -> None). `WeaponConfigs` loads and validates every config via `WeaponConfigCheck`; invalid ones are skipped with a warning.
 - **Pure modules** (`Shared/`): `WeaponDamage` (the only damage arithmetic: falloff, headshot, pellets), `WeaponState` (ammo, cooldown, reload lock), `HitValidator` (rate, range, cone, self-hit, NaN checks).
 - **Service** (`Systems/WeaponService.luau`, `WeaponService.start()` from `Main.server.luau`): the client sends `RequestFireWeapon(weaponId, origin, aimPoint, targetModel)` / `RequestReloadWeapon(weaponId)`. The server checks the player holds a Tool with attribute `WeaponId`, runs `WeaponState` (ammo, cooldown, reload lock), `HitValidator`, then its own `workspace:Raycast` from the client origin if within 5 studs of the Head (else the Head) toward `aimPoint` (shotgun pellets get server-chosen spread, single shots follow the client aim bounded by the cone check; melee adds an OverlapParams-based a `GetPartBoundsInRadius` overlap), then `WeaponDamage.compute`, then `HealthService.damage` (players) or `Humanoid:TakeDamage` (NPCs). Guns and melee share this path.
 - **Client** (`StarterPlayerScripts/Input/WeaponController.client.luau`): click to fire, R to reload, muzzle flash (PointLight/ParticleEmitter on an Attachment named `Muzzle`), sounds, hit marker and ammo HUD. Server replies via `AmmoChanged`, `DamageDealt` (hit markers) and `WeaponFired` (other players' flash/sound).
@@ -155,6 +155,73 @@ Config-driven, server-authoritative guns and melee.
 - [ ] Bat swing damages a target within 7 studs, not further.
 - [ ] Remote spam: fire `RequestFireWeapon` in a loop faster than `fireRate`; only the rate-allowed shots deal damage and there are no errors.
 - [ ] Exploit tries (e.g. a command-bar `FireServer` loop, far or self targets, fake weaponId): no damage, no errors.
+
+## Weapon tiers and loot
+
+### Tiers and colours (`Shared/WeaponTiers.luau`)
+| Tier | Colour | RGB | Rolled in loot |
+|---|---|---|---|
+| Common | grey | 158,158,158 | yes |
+| Uncommon | green | 76,175,80 | yes |
+| Rare | blue | 33,150,243 | yes |
+| Epic | purple | 156,39,176 | yes |
+| Legendary | gold | 255,193,7 | yes |
+| Super | red (reserved) | 255,23,68 | never (separate task) |
+
+`colorOf(tier)` returns a `Color3` in Roblox, else the RGB table. `rollTier(zone, rand01)` is deterministic for a number in [0,1) and returns nil for an unknown zone or the Gate. `weaponsForTier(tier, configs)` lists the ids of a tier.
+
+### Roster (`Configs/Weapons`)
+| Id | Class | Tier | Ammo |
+|---|---|---|---|
+| Bat | Melee | Common | None |
+| Knife | Melee | Common | None |
+| Pistol | Pistol | Common | PistolAmmo |
+| Revolver | Pistol | Uncommon | PistolAmmo |
+| Shotgun | Shotgun | Uncommon | Shells |
+| SMG | SMG | Uncommon | PistolAmmo |
+| Rifle (assault rifle) | Rifle | Rare | RifleAmmo |
+| Sniper | Sniper | Rare | SniperAmmo |
+| LMG | LMG | Epic | RifleAmmo |
+| GrenadeLauncher | Launcher | Legendary | Grenades |
+| Flamethrower | Flamethrower | Legendary | Fuel |
+
+Optional `splashRadius` (studs, > 0) is validated by `WeaponConfigCheck`: GrenadeLauncher 12, Flamethrower 6. `WeaponService` damages each model within the radius of the server-raycast impact once, never the shooter. Flamethrower pellets are ignored by splash (one splash per shot); there is no projectile, burn effect or wall check.
+
+### Zone tier weights (`ZONE_TIER_WEIGHTS`, relative)
+| Zone | Common | Uncommon | Rare | Epic | Legendary |
+|---|---|---|---|---|---|
+| Downtown | 70 | 25 | 5 | 0 | 0 |
+| Suburbs | 40 | 35 | 20 | 5 | 0 |
+| Industrial | 20 | 30 | 30 | 17 | 3 |
+| Wastes | 8 | 20 | 32 | 28 | 12 |
+| DeadZone | 0 | 5 | 30 | 40 | 25 |
+| Gate | no loot roll | | | | |
+
+### LootService (`Systems/LootService.luau`)
+- `start()` is called from `Main.server.luau` after the map is built and is safe to call twice.
+- For each `<Zone>Region_<n>` part in `workspace.Map.Regions` it spawns `LootRules.PICKUPS_PER_REGION` (4) pickups at random points inside it. Zones without weights (Gate) are skipped; a missing Regions folder gives a warning.
+- Each pickup rolls a tier for its zone (Common if the roll is nil), then picks a weapon of that tier. It is an anchored Neon part in the tier colour with a tier-coloured light, a BillboardGui label `<Tier> <Name>`, attributes `WeaponId` and `Tier`, and a ProximityPrompt.
+- On `Triggered` the server re-checks that the player is alive, not downed, within `LootRules.PICKUP_RANGE` and that the pickup is not already claimed. It then gives a Tool (attributes `WeaponId`, `Tier`, tinted `Handle`, `Muzzle` Attachment) and removes the pickup. A replacement is rolled after `RESPAWN_SECONDS` (120).
+- The HUD (`WeaponController`) shows the held weapon's name in its tier colour.
+
+### Adding a LootTemplates model
+1. Build a Tool with a `Handle` part and an Attachment named `Muzzle` on it.
+2. Name it `<Tier>_<Id>`, e.g. `Legendary_GrenadeLauncher`. The tier must match the config's tier.
+3. Put it in `ServerStorage/LootTemplates`. `LootService` clones it instead of generating a Tool, and still sets `WeaponId` and `Tier` and tints nothing it didn't generate.
+
+### Tests
+`tests/Weapons.spec.luau` and `tests/WeaponTiers.spec.luau`. `output/test-run.txt` records the runtime (Lua 5.4 on stripped copies, not real Luau).
+
+### [HUMAN] Studio play-test checklist
+- [ ] Rojo sync shows `LootService`, `WeaponTiers`, `WeaponSplash`, `LootRules` and the 11 configs, with no "rejected" warnings from `WeaponConfigs`.
+- [ ] Press Play: pickups are visible in each zone, glow and are coloured per tier (grey/green/blue/purple/gold), with a readable `<Tier> <Name>` label.
+- [ ] Outer zones (Wastes, DeadZone) show clearly better tiers than Downtown; Downtown shows no purple/gold.
+- [ ] Hold the prompt: you get a working Tool with `WeaponId` and `Tier`; you can equip and fire it. The pickup disappears and returns after ~2 minutes. A second player cannot take the same pickup.
+- [ ] The HUD weapon name is in the tier colour.
+- [ ] Grenade launcher: damages every dummy in the blast once, never you, less at the edge.
+- [ ] Flamethrower: short range, automatic, damages targets in front.
+- [ ] Pickups sit on the ground on the real map; tune `randomSpot` and `PICKUPS_PER_REGION` if not.
+- [ ] Replace the placeholder handles with `LootTemplates` models, and the `rbxassetid://0` sounds.
 
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:

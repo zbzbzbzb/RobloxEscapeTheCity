@@ -46,6 +46,12 @@ function WeaponConfigCheck.validate(config: any, types: Types): (boolean, string
 	if config.headshotMultiplier < 1 then
 		return false, "headshotMultiplier must be >= 1"
 	end
+	if config.splashRadius ~= nil then
+		local r = config.splashRadius
+		if type(r) ~= "number" or r ~= r or r <= 0 or r > 50 then
+			return false, "splashRadius must be a number in (0, 50]"
+		end
+	end
 	if config.class == "Melee" then
 		if config.magSize ~= 0 or config.reloadTime ~= 0 then
 			return false, "melee needs magSize 0 and reloadTime 0"

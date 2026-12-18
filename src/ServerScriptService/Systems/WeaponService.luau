@@ -10,6 +10,7 @@ local Remotes = require(ReplicatedStorage.Remotes)
 local HitValidator = require(ReplicatedStorage.Shared.HitValidator)
 local WeaponDamage = require(ReplicatedStorage.Shared.WeaponDamage)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
+local WeaponSplash = require(ReplicatedStorage.Shared.WeaponSplash)
 local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
 local HealthService = require(script.Parent.HealthService)
 
@@ -116,6 +117,43 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 	end
 end
 
+-- Explosive weapons: ray to the impact point, then damage every model in the blast sphere once (never the shooter).
+local function fireSplash(player: Player, character: Model, config: any, clientOrigin: Vector3, aimPoint: Vector3)
+	local head = character:FindFirstChild("Head")
+	local headPos = if head and head:IsA("BasePart") then head.Position else (character :: any).HumanoidRootPart.Position
+	local origin = if (clientOrigin - headPos).Magnitude <= MAX_ORIGIN_OFFSET then clientOrigin else headPos
+	local aim = aimPoint - origin
+	if aim.Magnitude < 0.01 or aim.Magnitude > MAX_AIM_DISTANCE then
+		return
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	local reach = config.range
+	local result = workspace:Raycast(origin, aim.Unit * reach, params)
+	local impact = if result then result.Position else origin + aim.Unit * reach
+
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	overlap.FilterDescendantsInstances = { character }
+	local candidates: { WeaponSplash.Candidate } = {}
+	for _, part in workspace:GetPartBoundsInRadius(impact, config.splashRadius, overlap) do
+		local model = part:FindFirstAncestorOfClass("Model")
+		if model and getHumanoid(model) then
+			table.insert(candidates, { model = model, distance = (part.Position - impact).Magnitude })
+		end
+	end
+	for _, target in WeaponSplash.plan(candidates, character, config.splashRadius) do
+		local model = target.model :: Model
+		local hum = getHumanoid(model)
+		local amount = WeaponDamage.splash(config, target.distance)
+		if hum and hum.Health > 0 and amount > 0 then
+			applyToTarget(player, model, amount, config.name)
+			Remotes.DamageDealt:FireClient(player, config.id, amount, false, hum.Health <= 0)
+		end
+	end
+end
+
 local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint: any, targetModel: any)
 	if type(weaponId) ~= "string" then
 		return
@@ -149,6 +187,10 @@ local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint
 		end
 	end
 
+	if config.splashRadius ~= nil then
+		fireSplash(player, character, config, clientOrigin :: Vector3, aimPoint :: Vector3)
+		return
+	end
 	if targetModel == nil or targetModel == character then
 		return -- shot at nothing (or yourself): ammo spent, no damage
 	end

@@ -21,3 +21,20 @@ README Weapons section now has: config fields, how to add a weapon, remotes tabl
 - WeaponService.start() hooks CharacterAdded for players already in the game.
 - Removed strip_run.py and extra patches from the repo; output/ keeps NOTES, test-run, one patch.
 - Tests still NOT run under Luau; WeaponService/WeaponConfigs/WeaponController have never been executed. The last test run (Lua 5.4 on stripped copies) predates these edits, and the runner script was removed.
+
+# Task 07 - Weapon tiers and roster
+Added: 7 configs (Knife, Revolver, SMG, Sniper, LMG, GrenadeLauncher, Flamethrower; final tiers per task: Shotgun Uncommon, Sniper Rare (SniperAmmo), LMG Epic; flamethrower has 5 pellets but the splash path ignores pellets (one splash per shot)), `Shared/{WeaponTiers,WeaponSplash,LootRules}`, `WeaponDamage.splash`, `splashRadius` validation, new classes in `AmmoTypes`, `Systems/LootService` (started in Main), splash path in `WeaponService`, tier-coloured name in `WeaponController`, `tests/WeaponTiers.spec.luau`, README "Weapon tiers and loot" with [HUMAN] checklist. `output/strip_run.py` is the Lua 5.4 test runner.
+
+Unverified (no Studio, no Luau/Lune):
+- Tests ran under Lua 5.4 on stripped copies only (see test-run.txt); real Luau and `--!strict` type checking never ran. stylua/selene not run.
+- LootService, WeaponService splash path, WeaponController HUD never executed: pickup placement (ground raycast, ring boxes), BillboardGui look, ProximityPrompt behaviour, Tool pickup, GetPartBoundsInRadius splash, flamethrower feel (it is a short-range splash weapon, not a particle cone), colours on screen.
+- Flamethrower/launcher have no projectile, ammo pickup or burn effect; splash ignores walls between blast and target. No ammo items exist yet.
+- Generic Tool handles are plain parts; sounds are placeholders. Balance numbers and zone weights are first guesses.
+- Super weapons are not implemented (separate task). Nothing pushed.
+
+## LootService step (unverified)
+- LootService now spawns `LootRules.PICKUPS_PER_REGION` pickups inside each `<Zone>Region_<n>` part of workspace.Map.Regions; label is "<Tier> <Name>"; HUD name uses `WeaponTiers.colorOf`. Not run in Studio (no Roblox runtime); tests were not re-run for this step as it touches only Roblox-API code.
+
+## Step 6 (Task 07) - Docs
+README "Weapon tiers and loot" rewritten: tier/colour table, roster table, zone weights, LootService behaviour, LootTemplates `<Tier>_<Id>` how-to, [HUMAN] Studio checklist. Docs only; nothing new was run. Latest test run: 33 tests (Weapons 19, WeaponTiers 14) under Lua 5.4 on stripped copies, not real Luau.
+Still unverified (no Studio): LootService spawning/placement/prompt/Tool give, WeaponService splash, flamethrower feel, WeaponController HUD colour, the Color3 branch of colorOf, stylua/selene, HealthMath/DayNightMath specs. Unused `PICKUPS_PER_ZONE` remains in LootRules. Nothing pushed.

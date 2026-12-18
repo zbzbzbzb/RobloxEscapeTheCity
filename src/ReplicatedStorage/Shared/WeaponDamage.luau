@@ -39,4 +39,16 @@ function WeaponDamage.compute(config: any, hit: Hit): number
 	return math.floor(dmg * n * 100 + 0.5) / 100
 end
 
+local SPLASH_EDGE = 0.5 -- fraction of damage left at the edge of the blast
+
+-- Damage to one model at `distance` studs from the blast centre. Full at the centre, 50% at the edge, 0 outside.
+function WeaponDamage.splash(config: any, distance: number): number
+	local radius = config.splashRadius
+	if type(radius) ~= "number" or radius <= 0 or distance ~= distance or distance < 0 or distance > radius then
+		return 0
+	end
+	local scale = 1 - (1 - SPLASH_EDGE) * (distance / radius)
+	return math.floor(config.damage * scale * 100 + 0.5) / 100
+end
+
 return WeaponDamage

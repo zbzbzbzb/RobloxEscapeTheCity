@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
 local WeaponConfigs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponConfigs"))
 local WeaponState = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponState"))
+local WeaponTiers = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponTiers"))
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -45,7 +46,31 @@ ammoLabel.Font = Enum.Font.GothamBold
 ammoLabel.Text = ""
 ammoLabel.Parent = gui
 
+local nameLabel = Instance.new("TextLabel")
+nameLabel.AnchorPoint = Vector2.new(1, 1)
+nameLabel.Position = UDim2.new(1, -20, 1, -60)
+nameLabel.Size = UDim2.fromOffset(240, 30)
+nameLabel.BackgroundTransparency = 1
+nameLabel.TextXAlignment = Enum.TextXAlignment.Right
+nameLabel.TextStrokeTransparency = 0.4
+nameLabel.TextSize = 24
+nameLabel.Font = Enum.Font.GothamBold
+nameLabel.Text = ""
+nameLabel.Parent = gui
+
+-- Weapon name in its tier colour (grey/green/blue/purple/gold).
+local function refreshName()
+	local c = current
+	if not c then
+		nameLabel.Text = ""
+		return
+	end
+	nameLabel.TextColor3 = WeaponTiers.colorOf(c.config.tier) :: Color3
+	nameLabel.Text = ("%s [%s]"):format(c.config.name, c.config.tier)
+end
+
 local function refreshAmmo()
+	refreshName()
 	local c = current
 	if not c or c.config.class == "Melee" then
 		ammoLabel.Text = ""

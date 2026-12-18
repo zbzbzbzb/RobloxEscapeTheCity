@@ -46,19 +46,62 @@ local function claim(over)
 	return c
 end
 
-test("configs: 4 weapons, one melee, all valid", function()
-	local melee = 0
-	for _, cfg in ipairs({ Pistol, Rifle, Shotgun, Bat }) do
+local ALL = {
+	Bat = Bat,
+	Knife = require("../src/ReplicatedStorage/Configs/Weapons/KnifeConfig"),
+	Pistol = Pistol,
+	Revolver = require("../src/ReplicatedStorage/Configs/Weapons/RevolverConfig"),
+	Shotgun = Shotgun,
+	SMG = require("../src/ReplicatedStorage/Configs/Weapons/SMGConfig"),
+	Rifle = Rifle,
+	Sniper = require("../src/ReplicatedStorage/Configs/Weapons/SniperConfig"),
+	LMG = require("../src/ReplicatedStorage/Configs/Weapons/LMGConfig"),
+	GrenadeLauncher = require("../src/ReplicatedStorage/Configs/Weapons/GrenadeLauncherConfig"),
+	Flamethrower = require("../src/ReplicatedStorage/Configs/Weapons/FlamethrowerConfig"),
+}
+
+test("configs: 11 weapons, all valid, ids match, all five tiers covered", function()
+	local count, melee = 0, 0
+	local tiers = {}
+	for key, cfg in pairs(ALL) do
+		count += 1
 		local ok, why = Check.validate(cfg, Types)
 		if not ok then
-			error(cfg.id .. ": " .. why)
+			error(key .. ": " .. why)
 		end
+		eq(cfg.id, key)
+		tiers[cfg.tier] = true
 		if cfg.class == "Melee" then
 			melee += 1
 		end
 	end
-	eq(melee, 1)
+	eq(count, 11)
+	eq(melee, 2)
+	for _, t in ipairs({ "Common", "Uncommon", "Rare", "Epic", "Legendary" }) do
+		eq(tiers[t], true)
+	end
+	eq(tiers.Super, nil)
 end)
+
+test("configs: splashRadius is validated, and set on the launcher and flamethrower", function()
+	eq(ALL.GrenadeLauncher.splashRadius > 0, true)
+	eq(ALL.Flamethrower.splashRadius > 0, true)
+	for _, bad in ipairs({ 0, -4, 9999 }) do
+		local c = {}
+		for k, v in pairs(ALL.GrenadeLauncher) do
+			c[k] = v
+		end
+		c.splashRadius = bad
+		eq((Check.validate(c, Types)), false)
+	end
+	local c2 = {}
+	for k, v in pairs(ALL.GrenadeLauncher) do
+		c2[k] = v
+	end
+	c2.splashRadius = "big"
+	eq((Check.validate(c2, Types)), false)
+end)
+
 test("configs: bad tier, bad ammo and missing field are rejected", function()
 	local bad = {}
 	for k, v in pairs(Pistol) do
@@ -207,6 +250,38 @@ test("melee: same pipeline, no ammo use, no falloff, no reload", function()
 	eq((Validator.validate(close)), true)
 	local far = claim({ config = Bat, targetPos = { x = 30, y = 0, z = 0 } })
 	eq((Validator.validate(far)), false)
+end)
+
+local Splash = require("../src/ReplicatedStorage/Shared/WeaponSplash")
+local GL = ALL.GrenadeLauncher
+
+test("splash: one entry per model (nearest part), never the shooter, nothing outside the radius", function()
+	local shooter, a, b, c = { n = "shooter" }, { n = "a" }, { n = "b" }, { n = "c" }
+	local plan = Splash.plan({
+		{ model = a, distance = 6 },
+		{ model = a, distance = 2 }, -- second part of the same model
+		{ model = shooter, distance = 0 },
+		{ model = b, distance = 11 },
+		{ model = c, distance = 13 }, -- outside 12
+		{ model = b, distance = 0 / 0 }, -- NaN ignored
+	}, shooter, GL.splashRadius)
+	eq(#plan, 2)
+	eq(plan[1].model, a)
+	eq(plan[1].distance, 2)
+	eq(plan[2].model, b)
+	eq(plan[2].distance, 11)
+	eq(#Splash.plan({ { model = a, distance = 1 } }, shooter, 0), 0)
+	eq(#Splash.plan({ { model = shooter, distance = 1 } }, shooter, 10), 0)
+end)
+
+test("splash: damage is full at the centre, half at the edge, zero outside", function()
+	eq(Damage.splash(GL, 0), 90)
+	eq(Damage.splash(GL, 12), 45)
+	eq(Damage.splash(GL, 6), 67.5)
+	eq(Damage.splash(GL, 12.1), 0)
+	eq(Damage.splash(GL, -1), 0)
+	eq(Damage.splash(GL, 0 / 0), 0)
+	eq(Damage.splash(Pistol, 0), 0) -- no splashRadius
 end)
 
 print(("%d passed, %d failed"):format(passed, failed))

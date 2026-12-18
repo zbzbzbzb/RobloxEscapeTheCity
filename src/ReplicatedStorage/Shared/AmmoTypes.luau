@@ -8,6 +8,11 @@ local AmmoTypes = {
 		Pistol = "PistolAmmo",
 		Rifle = "RifleAmmo",
 		Shotgun = "Shells",
+		SMG = "PistolAmmo",
+		Sniper = "SniperAmmo",
+		LMG = "RifleAmmo",
+		Launcher = "Grenades",
+		Flamethrower = "Fuel",
 		Melee = "None",
 	},
 }

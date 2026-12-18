@@ -1,4 +1,6 @@
-PASS configs: 4 weapons, one melee, all valid
+=== Weapons ===
+PASS configs: 11 weapons, all valid, ids match, all five tiers covered
+PASS configs: splashRadius is validated, and set on the launcher and flamethrower
 PASS configs: bad tier, bad ammo and missing field are rejected
 PASS spam: firing faster than fireRate is refused by state and validator
 PASS range: beyond range + tolerance is refused, inside is accepted
@@ -14,16 +16,32 @@ PASS headshot multiplies damage
 PASS falloff reduces gun damage at long range, floor at 50%
 PASS shotgun pellets add up and are clamped to the config
 PASS melee: same pipeline, no ammo use, no falloff, no reload
-16 passed, 0 failed
+PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
+PASS splash: damage is full at the centre, half at the edge, zero outside
+19 passed, 0 failed
+=== WeaponTiers ===
+PASS colours: grey/green/blue/purple/gold for the five tiers, all distinct
+PASS weights: every zone has 5 non-negative weights with a positive total
+PASS Downtown never rolls Epic or Legendary (20000 rolls)
+PASS DeadZone never rolls Common (20000 rolls)
+PASS Super is never rolled in any zone, with extreme rng values too
+PASS average tier rises outward: Downtown < Suburbs < Industrial < Wastes < DeadZone
+PASS rollTier: nil for unknown zone and Gate; deterministic; Super flagged not rollable
+PASS weaponsForTier lists ids of that tier, sorted
+PASS pickWeapon: picks within the tier, falls back to a lower tier, nil for no configs
+PASS pickWeapon on the real roster returns a weapon of the rolled tier for every rollable tier
+PASS LootRules.canPickUp: range, alive, already taken, unknown weapon, bad input
+PASS roster: every config validates and its tier is in the TIERS list and rollable
+PASS all 5 rollable tiers have a colour, and the colours are pairwise distinct
+PASS fixed sweep of rand01 (0..0.999, step 0.001): never Super; average tier index non-decreasing outward
+14 passed, 0 failed
 --- HOW THIS WAS RUN (read this) ---
-tests/Weapons.spec.luau was NOT run under Luau/Lune (neither is installed). It was run under plain Lua 5.4.6
-(from Ubuntu .deb, unpacked in /tmp) via output/strip_run.py, which strips the Luau-only syntax
-(type annotations, `export type`, `+=`) from copies of the pure modules and the spec, and shims math.clamp/table.find.
-So the logic is executed, but not by the real Luau VM; the stripped copies are not the committed files.
-WeaponService, WeaponConfigs and WeaponController (Roblox APIs) were NOT run at all.
-stylua / selene were not run (not installed).
-Command: LD_LIBRARY_PATH=<lib dir> python3 -I output/strip_run.py . <lua5.4>
-Luau/Lune: not installed (which luau lune empty). Re-run this session under Lua 5.4.6, 16 tests.
-
---- Step 6 (docs only) ---
-No code changed and no tests were re-run in this step. The 16 passes above are from the step 5 run under Lua 5.4.6 on stripped copies, not real Luau.
+NOT run under Luau or Lune (neither is installed). Run under plain Lua 5.4.6 (Ubuntu .deb unpacked in /tmp/luaX)
+on syntax-stripped COPIES of src/ and the specs, via a runner kept outside the repo (copy in tools/strip_run.py and output/strip_run.py).
+Exact command:
+  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I tools/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 Weapons WeaponTiers
+Not the real Luau VM; the stripped copies are not the committed files. Pure logic only.
+Specs run: Weapons (19) and WeaponTiers (14, incl. 3 new: roster tier-in-list, 5 colours distinct, 0..0.999 sweep).
+HealthMath/DayNightMath not re-run (stripper limits).
+NOT run at all: LootService, WeaponService, WeaponConfigs, WeaponController (Roblox APIs). stylua/selene not run.
+colorOf's Color3 branch is untested (no Color3 outside Roblox).
