@@ -178,3 +178,16 @@ PASS roster: every config validates and its tier is in the TIERS list and rollab
 PASS all 5 rollable tiers have a colour, and the colours are pairwise distinct
 PASS fixed sweep of rand01 (0..0.999, step 0.001): never Super; average tier index non-decreasing outward
 14 passed, 0 failed
+
+== Task 10 step 1: MonsterAiConfig + MonsterBrain + MonsterAi.spec ==
+Command:
+  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I output/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 MonsterAi MonsterDamage Weapons WeaponTiers SuperWeapons
+Result: MonsterAi 16, MonsterDamage 10, Weapons 19, WeaponTiers 14, SuperWeapons 18 passed; 0 failed in every spec.
+Caveat: NOT real Luau. Plain Lua 5.4.6 on syntax-stripped COPIES of src/ and the specs. --!strict never type-checked.
+
+== Task 10 step 2: MonsterAiService + Main/WeaponService wiring ==
+Command:
+  LD_LIBRARY_PATH=/tmp/luaX/x/usr/lib/x86_64-linux-gnu python3 -I output/strip_run.py "$PWD" /tmp/luaX/x/usr/bin/lua5.4 MonsterAi SuperWeapons MonsterDamage Weapons WeaponTiers
+Result: MonsterAi 16, SuperWeapons 18, MonsterDamage 10, Weapons 19, WeaponTiers 14 passed; 0 failed in every spec.
+Caveat: NOT real Luau. Plain Lua 5.4.6 on syntax-stripped COPIES. --!strict never type-checked.
+MonsterAiService, Main and WeaponService changes are Roblox-API code and were NOT executed by any test.

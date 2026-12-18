@@ -313,6 +313,48 @@ Four source types are used (Bunker x2, Puzzle, BossDrop, Crafting).
 - [ ] Build real bunker interiors, a real substation room and the real boss model; replace placeholder sounds (`rbxassetid://0`), tool models (`LootTemplates/Super_<Id>`), ammo supply (no ammo pickups exist yet).
 - [ ] Exploit tries: fire the prompts from far away or while downed (nothing happens); no errors in Output.
 
+## Monster AI
+
+Server-side, throttled monster controller. Pure logic: `Shared/MonsterBrain.luau`. Settings: `Configs/Monsters/MonsterAiConfig.luau`. Runner: `Systems/MonsterAiService.luau` (started from `Main.server.luau`). hp/resistance/armour stay in `CombatBalanceConfig.MONSTERS` (not duplicated).
+
+### Config fields
+- Global: `TICK_RATE` (5-10 updates/monster/s), `SCHEDULER_HZ`, `ACTIVE_RADIUS`, `REPATH_INTERVAL`, `REPATH_MOVE_DISTANCE`, `WAYPOINT_REACHED`, `HOME_REACHED`, `IDLE_MIN/MAX`, `WANDER_TIMEOUT`, `ATTACK_HYSTERESIS`, `MAX_UPDATES_PER_FRAME`, `NOISE_DECAY`, loudness presets, `PATH_AGENT`.
+- Per monster id (same ids as `MONSTERS`): `walkSpeed`, `chaseSpeed`, `sightRange`, `sightAngle`, `hearingRange`, `attackRange`, `attackDamage`, `attackCooldown`, `giveUpDistance`, `loseSightTime`, `wanderRadius`.
+
+### State machine
+Idle -> Wander -> Idle; Idle/Wander/Return -> Chase when a living, non-downed player is seen (cone + range + raycast) or heard; Chase <-> Attack by `attackRange` (with hysteresis); attacks respect `attackCooldown`; Chase/Attack -> GiveUp when the target is past `giveUpDistance`, unseen for `loseSightTime`, dead or downed; GiveUp -> Return (walk home) -> Idle.
+
+### Throttling and activity radius
+One Heartbeat loop runs at `SCHEDULER_HZ`; each monster is updated every `period` frames (staggered by index), giving about `TICK_RATE` updates/s, capped by `MAX_UPDATES_PER_FRAME`. Monsters farther than `ACTIVE_RADIUS` from every living player are dormant: they stop and cost nothing. Sight raycasts are only done for players inside `sightRange`. Paths are recomputed at most every `REPATH_INTERVAL` and only if the target moved `REPATH_MOVE_DISTANCE`.
+
+### API
+- `MonsterAiService.start()` (idempotent).
+- `register(model, monsterId)`: needs a Humanoid and HumanoidRootPart/PrimaryPart. Sets MaxHealth/Health from `MONSTERS[id].hp`, WalkSpeed, and the `MonsterId` attribute. Returns false for unknown ids.
+- `unregister(model)`; also automatic on death or Destroying.
+- `reportNoise(position, loudness?, sourcePlayer?)`: audible within `hearingRange * loudness` for `NOISE_DECAY` s. `WeaponService` calls it on every shot.
+- Chase uses `PathfindingService:CreatePath` + `ComputeAsync` inside `pcall`, falling back to `Humanoid:MoveTo` straight at the target. Attacks call `HealthService.damage(player, attackDamage, model.Name)`.
+
+### How a spawner registers a monster
+```lua
+local model = template:Clone()
+model:PivotTo(CFrame.new(spawnPos))
+model.Parent = workspace
+MonsterAiService.register(model, "Suburbs_Runner")
+```
+Alternative: set the `MonsterId` attribute and add the `Monster` CollectionService tag; the service registers it. Set `PrimaryPart`/anchoring so the model can walk (not Anchored).
+
+### Tests
+`tests/MonsterAi.spec.luau` (16 tests: pure logic and config). The service itself is not covered by tests.
+
+### [HUMAN] Studio play-test checklist
+- [ ] Pathfinding: a monster chases you around walls, through gaps and up jumps; no stuck loops; straight-line fallback works when the path is blocked.
+- [ ] Chase/attack/give-up: it chases at `chaseSpeed`, hits only inside `attackRange` at the `attackCooldown` rate, damages armour first via HealthService, ignores downed players, and gives up beyond `giveUpDistance` or after `loseSightTime`, then walks home and wanders.
+- [ ] Sound aggro: a gunshot outside sight but inside `hearingRange` pulls the monster; a far shot does not.
+- [ ] Sight: no detection behind the monster or through walls.
+- [ ] Dormancy: beyond `ACTIVE_RADIUS` monsters stand still; they wake when you approach.
+- [ ] Performance: spawn about 100 monsters; check MicroProfiler / Script Performance for MonsterAiService and the server Heartbeat; tune `TICK_RATE`, `MAX_UPDATES_PER_FRAME`, `ACTIVE_RADIUS`.
+- [ ] Death/Destroy: killing or deleting a monster leaves no errors and no leaked updates.
+
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
 ```

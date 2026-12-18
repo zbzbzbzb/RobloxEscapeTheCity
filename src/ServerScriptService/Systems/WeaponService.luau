@@ -17,6 +17,8 @@ local SuperWeaponMath = require(ReplicatedStorage.Shared.SuperWeaponMath)
 local SuperWeaponService = require(script.Parent.SuperWeaponService)
 local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
 local HealthService = require(script.Parent.HealthService)
+local MonsterAiService = require(script.Parent.MonsterAiService)
+local MonsterAiConfig = require(ReplicatedStorage.Configs.Monsters.MonsterAiConfig)
 
 local STARTING_RESERVE_MAGS = 3
 local RAY_SLACK = 3 -- studs added to the server ray
@@ -275,6 +277,7 @@ local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint
 		return
 	end
 	sendAmmo(player, config.id, st)
+	MonsterAiService.reportNoise(character:GetPivot().Position, MonsterAiConfig.GUNSHOT_LOUDNESS, player)
 	for _, other in Players:GetPlayers() do
 		if other ~= player then
 			Remotes.WeaponFired:FireClient(other, player, config.id)

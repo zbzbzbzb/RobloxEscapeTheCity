@@ -53,3 +53,12 @@ Added: 5 Super configs (Railgun, PlasmaCannon, TeslaRifle, Daybreaker, Minigun),
 Changed: `WeaponConfigCheck` validates `pierce`/`chain`/`nightMultiplier`; `AmmoTypes` has 5 new classes; `WeaponConfigs` loads only `*Config` modules (the sources file lives in the same folder); `WeaponService` applies night bonus, pierce, chain and records boss damage; `CombatBalanceConfig` gets the `Wastes_Broodmother` boss profile.
 Sources: Bunker (Railgun, Minigun), Puzzle (Tesla), BossDrop (Daybreaker), Crafting (Plasma). Rocket Launcher omitted on purpose (Grenade Launcher covers it).
 Unverified: tests ran under Lua 5.4 on stripped copies, not Luau/Lune (SuperWeapons 18, MonsterDamage 10, Weapons 19, WeaponTiers 14, all 0 failed; see test-run.txt). `SuperWeaponService`, the `WeaponService` pierce/chain/night hooks, the HUD and `WeaponConfigs` filter never ran (no Studio); `--!strict` never type-checked; stylua/selene not run. Placeholders: bunker interiors, boss model, sounds, coordinates, `NightMonster` tagging (no spawner yet), ammo supply, saving. Nothing pushed.
+
+# Task 10 - Monster AI base
+Added: `Configs/Monsters/MonsterAiConfig`, `Shared/MonsterBrain` (pure), `Systems/MonsterAiService` (started in Main), `tests/MonsterAi.spec.luau`, README "Monster AI" with [HUMAN] checklist. `WeaponService` calls `MonsterAiService.reportNoise` on each shot.
+
+Unverified:
+- Tests ran under Lua 5.4 on stripped copies, not Luau (MonsterAi 16, SuperWeapons 18, MonsterDamage 10, Weapons 19, WeaponTiers 14, 0 failed; see test-run.txt). `--!strict` never type-checked; stylua/selene not run.
+- `MonsterAiService`, the Main and WeaponService hooks never ran (no Studio): PathfindingService behaviour, waypoint following, line-of-sight raycasts, sound aggro, attacks, dormancy and performance with ~100 monsters are all untested.
+- No spawner exists yet, so nothing calls `register` (or tags `Monster`). Monster templates are empty. Balance numbers are first guesses. Possible circular require WeaponService -> MonsterAiService -> HealthService is none (no cycle), but is unchecked at runtime.
+- Nothing pushed.
