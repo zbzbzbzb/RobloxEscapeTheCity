@@ -57,6 +57,21 @@ Consumers:
 
 **[HUMAN] Studio play-test:** run `rojo serve`, connect, press Play, walk from Downtown outwards (e.g. along the +X road) and check the player's `Zone` attribute in the Explorer changes at each ring boundary and the Output shows no errors. Not verified on this machine.
 
+## Day/night cycle
+Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s = 840s.
+
+- **Config** (`Shared/DayNightConfig.luau`): `DAY_SECONDS`, `NIGHT_SECONDS`, `DUSK_SECONDS`, `DAWN_SECONDS`, `CLOCK` ranges, `DAY_LIGHTING`/`NIGHT_LIGHTING` (Ambient, OutdoorAmbient, Brightness, fog), `DAY_DENSITY`/`NIGHT_DENSITY`, `DANGER_ZONES_AT_NIGHT`.
+- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
+- **Service** (`Systems/DayNightService.luau`, started from `Main.server.luau`): `start()` (idempotent), `getPhase()`, `isNight()`, `isDangerFor(zone)`, signal `PhaseChanged:Connect(function(new, old) end)`. Only the server writes `Lighting.ClockTime`; clients never do.
+- **Events:** `Remotes.PhaseChanged` (FireAllClients with `'day'|'dusk'|'night'|'dawn'`) and the server signal above.
+- **Attributes on Workspace:** `DayPhase` (string) and `NightStartsAt` (server time, compare with `workspace:GetServerTimeNow()`).
+- **Danger:** `isNightDanger` is true for Downtown, Suburbs and Industrial at night only.
+- **Street lights:** `MapBuilder` places lamps tagged `StreetLight` with a disabled `PointLight`. The service enables them at dusk/night and disables them at dawn/day, including lamps added later.
+- **HUD:** `UI/DayNightHud.client.luau` shows the countdown and a phase banner.
+- **Tests:** `tests/DayNightMath.spec.luau` (needs Lune or Luau; output in `output/test-run.txt`).
+
+**[HUMAN] Studio play-test:** run `rojo serve`, press Play and wait through a full cycle (or lower `DAY_SECONDS`/`NIGHT_SECONDS`). Check that the sky, ambient and fog darken at dusk, street lights switch on and off at the right phases, the HUD countdown matches, and the banner appears. Lighting, fog and lights cannot be checked on this machine.
+
 ## Tooling
 `aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
 ```

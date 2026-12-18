@@ -10,3 +10,6 @@ MapBuilder.build()
 
 local ZoneService = require(script.Parent.Systems.ZoneService)
 ZoneService.start()
+
+local DayNightService = require(script.Parent.Systems.DayNightService)
+DayNightService.start()

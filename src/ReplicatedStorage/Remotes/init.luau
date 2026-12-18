@@ -2,7 +2,7 @@
 -- Returns named RemoteEvents, creating them on the server if missing.
 local RunService = game:GetService("RunService")
 
-local NAMES = { "ZoneChanged", "DamageDealt" }
+local NAMES = { "ZoneChanged", "DamageDealt", "PhaseChanged" }
 
 local container = script
 local remotes: { [string]: RemoteEvent } = {}

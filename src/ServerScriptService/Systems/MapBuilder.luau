@@ -2,6 +2,7 @@
 -- Generates the greybox city map in code. Does nothing if workspace.Map already exists.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+local CollectionService = game:GetService("CollectionService")
 
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 
@@ -63,6 +64,42 @@ local function buildRoads(map: Instance, roads: { ZoneMap.Road })
 			Color3.fromRGB(45, 45, 50),
 			folder
 		)
+	end
+end
+
+local LAMP_SPACING = 120
+local LAMP_HEIGHT = 16
+
+local function makeLamp(name: string, x: number, z: number, parent: Instance)
+	local pole = makePart(name .. "_Pole", Vector3.new(1, LAMP_HEIGHT, 1), Vector3.new(x, LAMP_HEIGHT / 2, z), Color3.fromRGB(40, 40, 45), parent)
+	local lamp = makePart(name, Vector3.new(2, 1, 2), Vector3.new(x, LAMP_HEIGHT + 0.5, z), Color3.fromRGB(255, 236, 170), parent)
+	lamp.Material = Enum.Material.Neon
+	local light = Instance.new("PointLight")
+	light.Name = "Light"
+	light.Range = 45
+	light.Brightness = 2
+	light.Color = Color3.fromRGB(255, 220, 150)
+	light.Enabled = false -- DayNightService switches it on at dusk/night
+	light.Parent = lamp
+	CollectionService:AddTag(lamp, "StreetLight")
+	pole.CanCollide = false
+end
+
+local function buildStreetLights(map: Instance, roads: { ZoneMap.Road })
+	local folder = makeContainer("Folder", "StreetLights", map)
+	local count = 0
+	for _, road in roads do
+		local alongX = road.sx >= road.sz
+		local length = if alongX then road.sx else road.sz
+		local side = (if alongX then road.sz else road.sx) / 2 + 2
+		local n = math.max(1, math.floor(length / LAMP_SPACING))
+		for i = 1, n do
+			local offset = -length / 2 + (i - 0.5) * (length / n)
+			local x = if alongX then road.cx + offset else road.cx + side
+			local z = if alongX then road.cz + side else road.cz + offset
+			count += 1
+			makeLamp(("StreetLight_%d"):format(count), x, z, folder)
+		end
 	end
 end
 
@@ -185,6 +222,7 @@ function MapBuilder.build(): Instance?
 	local roads = ZoneMap.getRoadSegments()
 	buildGround(map)
 	buildRoads(map, roads)
+	buildStreetLights(map, roads)
 	buildBlockouts(map, roads)
 	buildWallAndGate(map)
 	buildRegions(map)
