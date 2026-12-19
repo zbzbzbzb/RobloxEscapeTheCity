@@ -18,6 +18,8 @@ local NAMES = {
 	"WeaponFired",
 	"AmmoChanged",
 	"SuperWeaponNotice",
+	"BossState",
+	"GameWon",
 }
 
 local container = script

@@ -31,3 +31,6 @@ MonsterAiService.start()
 
 local MonsterSpawnerService = require(script.Parent.Systems.MonsterSpawnerService)
 MonsterSpawnerService.start()
+
+local WardenService = require(script.Parent.Systems.WardenService)
+WardenService.start()

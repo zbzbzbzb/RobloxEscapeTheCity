@@ -489,6 +489,11 @@ local function onPlayerRemoving(player: Player)
 	perPlayer[player] = nil
 end
 
+-- Used by WardenService to summon elites. Goes through the same caps bookkeeping as natural spawns.
+function MonsterSpawnerService.spawnAt(player: Player, zone: string, id: string, level: number, pos: Vector3): Model?
+	return spawnMonster(player, zone, id, level, pos)
+end
+
 -- Test/debug hooks.
 function MonsterSpawnerService.getCounts(): (number, { [Player]: number })
 	return serverCount, perPlayer

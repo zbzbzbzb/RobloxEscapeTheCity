@@ -494,3 +494,37 @@ Same pattern as the Wastes. Stats in `CombatBalanceConfig`, `MonsterAiConfig`, `
 - [ ] Studio: Wraith blink lands on solid ground and is not unfair at close range.
 - [ ] Wire your vehicles to `WeaponService.ramMonster` (with a per-vehicle hit cooldown) and tune `RAM_*` in `CombatBalanceConfig`.
 - [ ] Tune hp, damage and drop chances by feel; a squad with one Plasma Cannon should need minutes, not seconds.
+
+## Final boss: The Warden (Gate)
+Id `Gate_Warden` (unchanged; hp 6000 / resistance 0.6 / Elite in `CombatBalanceConfig`, movement and attack in `MonsterAiConfig`). Tuning in `Configs/Monsters/WardenConfig.luau`, pure rules in `Shared/Warden.luau`, Roblox side in `Systems/WardenService.luau` (started from `Main.server.luau`), HUD in `StarterPlayerScripts/UI/BossHud.client.luau`, spec `tests/Warden.spec.luau`.
+
+- **Arena:** `MapBuilder.buildWardenArena` makes `Map.GateArena (EntryTrigger, EntryBarriers close during the fight, open on reset or win)` in the Dead Zone before the gate (centre x=1650): floor marker, ring wall with four entrances, six cover pillars. The Warden stands there, dormant (takes no damage) until a player is within `TRIGGER_RADIUS`.
+- **HP scaling:** `maxHp = base * (1 + 0.75 * (n - 1))`, n = players in the arena when the fight starts, capped at `MAX_SCALED_PLAYERS` (6). Plates scale the same way (2500 per player). Not rescaled when players join later.
+
+| Players | Max hp | Plate pool |
+|---|---|---|
+| 1 | 6000 | 2500 |
+| 2 | 10500 | 5000 |
+| 3 | 15000 | 7500 |
+| 4 | 19500 | 10000 |
+| 5 | 24000 | 12500 |
+| 6+ | 28500 (cap) | 15000 (cap) |
+
+- **Phase 1 (hp > 66%):** armour plates. Only `Super` tier weapons hurt it; anything else does 0 to plates and hp. Plates drain first, overflow reaches hp.
+- **Phase 2 (66-33%):** summons `SUMMON_PER_WAVE` Dead Zone elites (Juggernaut, Wraith, Hive Mother; never Hivelings) every 25 s, never over `SpawnConfig.MAX_PER_PLAYER` / `MAX_PER_SERVER` or `SUMMON_MAX_LIVE`. Normal damage rules apply (Elite armour, resistance 0.6).
+- **Phase 3 (< 33%):** enrage, damage x1.5 and speed x1.4 (model attributes `EnrageDamage` / `EnrageSpeed`, read by `MonsterAiService`). No more summons (`SUMMON_IN_PHASE3`), existing ones are kept.
+- **Win:** hp 0 clears summons, opens the gate (`GateDoor` stops colliding), sets `Workspace.WardenDefeated`, fires `GameWon("WardenDefeated")` to all; a player who then touches `GateTrigger` gets `GameWon("Escaped")` and the player attribute `Escaped`. If nobody is in the arena for 20 s the fight resets.
+- **Remotes:** `BossState` (server -> all clients, every 0.25 s while fighting: `{ active, shown, name, hp, maxHp, plates, plateHp, maxPlates, phase }`, `{ active = false, shown = false }` hides the bar) and `GameWon` (`reason: "WardenDefeated" | "Escaped"`).
+- **API (`Shared/Warden`, pure):** `scaledHp(players)`, `platePool(players)`, `phaseFor(hp, maxHp)` -> 1/2/3, `applyHit(raw, weaponConfig, state)` (state `{hp, maxHp, plates}`, mutated, returns hp damage), `summonPlan(phase, state, counts, now, rand?)` -> elite ids, `enrageStats(phase, base)` -> `{damage, speed}`, `inArena(pos)`, `isVictory(hp)`. Roblox side: `WardenService.start()`, `WardenService.hit(...)`.
+- Weapon hits and vehicle rams on the Warden go through `WardenService.hit` (called from `WeaponService`).
+
+**[HUMAN] Studio play-test checklist** (not verifiable on this machine):
+- [ ] Rojo sync, Play: `Map.GateArena (EntryTrigger, EntryBarriers close during the fight, open on reset or win)` exists, a block-rig `Gate_Warden` stands in it, no Output errors; `BossState` and `GameWon` remotes exist.
+- [ ] Arena layout: entrances, six pillars give usable cover, barriers close on fight start and open on reset/win.
+- [ ] Walk in: the bar appears with phase text; shooting from outside the radius does nothing.
+- [ ] Phase 1: Rifle/Legendary shots show 0 and no plate loss; a Super weapon (e.g. Plasma Cannon) drains the plate bar, then hp.
+- [ ] Phase 2 at 66% hp: elites appear around it every 25 s, count stays within the caps; Phase 3 at 33%: it visibly speeds up and hits harder.
+- [ ] Kill it: banner, gate door goes see-through and passable, walking into the gate shows "YOU ESCAPED THE CITY".
+- [ ] HUD: top-centre bar, phase label, plate bar in P1 only, orange-red in P3, hidden outside the fight; victory screen layout.
+- [ ] Multiplayer scaling, 1, 2 and 4 players: bar max hp matches `scaledHp`. Leave the arena for 20 s mid-fight: it resets.
+- [ ] Art/audio: replace the block rig with `ServerStorage/MonsterTemplates/Warden`; tune hp, plates, summon interval, enrage numbers and arena size.

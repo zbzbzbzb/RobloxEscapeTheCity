@@ -181,6 +181,42 @@ local function buildWallAndGate(map: Instance)
 	trigger.CanTouch = true
 end
 
+-- Warden arena in the Dead Zone before the gate: a ring of low barrier walls (with 4 entrances), cover pillars
+-- inside, and a floor marker. Greybox only; cover is spread so players can break line of sight from the Warden.
+local function buildWardenArena(map: Instance)
+	local WardenConfig = require(ReplicatedStorage.Configs.Monsters.WardenConfig)
+	local arena = makeContainer("Model", "GateArena", map, true)
+	local cx, r = WardenConfig.ARENA_CENTER_X, WardenConfig.ARENA_RADIUS
+	local floor = makePart("ArenaFloor", Vector3.new(2 * r, 0.4, 2 * r), Vector3.new(cx, 0.2, 0), Color3.fromRGB(60, 30, 30), arena)
+	floor.CanCollide = false
+	local color = Color3.fromRGB(80, 80, 85)
+	local seg, gap = 2 * r - 60, 30 -- each side is two walls with a 30-stud entrance in the middle
+	local half = (seg) / 2
+	for _, side in { -1, 1 } do
+		for _, sign in { -1, 1 } do
+			makePart("ArenaWallZ", Vector3.new(4, 14, half - gap / 2 + 30), Vector3.new(cx + side * r, 7, sign * (gap / 2 + (half - gap / 2 + 30) / 2)), color, arena)
+			makePart("ArenaWallX", Vector3.new(half - gap / 2 + 30, 14, 4), Vector3.new(cx + sign * (gap / 2 + (half - gap / 2 + 30) / 2), 7, side * r), color, arena)
+		end
+	end
+	for i, off in { { -50, -50 }, { -50, 50 }, { 50, -50 }, { 50, 50 }, { 0, -70 }, { 0, 70 } } do
+		makePart("ArenaCover_" .. i, Vector3.new(10, 12, 10), Vector3.new(cx + off[1], 6, off[2]), color, arena)
+	end
+	-- Entry trigger + entry barriers across the 4 entrances; WardenService closes them (CanCollide on)
+	-- while the fight runs and opens them on reset / victory.
+	local trigger = makePart("EntryTrigger", Vector3.new(2 * r, 20, 2 * r), Vector3.new(cx, 10, 0), color, arena)
+	trigger.Transparency = 1
+	trigger.CanCollide = false
+	trigger.CanQuery = false
+	trigger.CanTouch = true
+	local barriers = makeContainer("Folder", "EntryBarriers", arena)
+	for i, e in { { -r, 0, 4, 30 }, { r, 0, 4, 30 }, { 0, -r, 30, 4 }, { 0, r, 30, 4 } } do
+		local b = makePart("EntryBarrier_" .. i, Vector3.new(e[3], 14, e[4]), Vector3.new(cx + e[1], 7, e[2]), Color3.fromRGB(200, 40, 40), barriers)
+		b.Material = Enum.Material.ForceField
+		b.Transparency = 0.9
+		b.CanCollide = false
+	end
+end
+
 local function buildRegions(map: Instance)
 	local folder = makeContainer("Folder", "Regions", map)
 	for _, cfg in ZoneMap.ZONE_CONFIGS do
@@ -247,6 +283,7 @@ function MapBuilder.build(): Instance?
 	buildStreetLights(map, roads)
 	buildBlockouts(map, roads)
 	buildWallAndGate(map)
+	buildWardenArena(map)
 	buildRegions(map)
 	buildSpawn(map)
 	buildCheckpoints(map)

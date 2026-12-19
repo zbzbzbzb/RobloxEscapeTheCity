@@ -20,6 +20,7 @@ local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
 local HealthService = require(script.Parent.HealthService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
 local MonsterAiConfig = require(ReplicatedStorage.Configs.Monsters.MonsterAiConfig)
+local WardenService = require(script.Parent.WardenService)
 
 local STARTING_RESERVE_MAGS = 3
 local RAY_SLACK = 3 -- studs added to the server ray
@@ -151,6 +152,14 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 	end
 	-- Daybreaker-style bonus first, then armour/resistance scaling.
 	amount = SuperWeaponMath.scaleForNight(config, amount, targetModel:GetAttribute("NightMonster") == true)
+	-- The Warden has its own phase / plate rules (Shared/Warden), owned by WardenService.
+	if WardenService.isWarden(targetModel) then
+		local wd = WardenService.hit(targetModel, amount, config)
+		if wd > 0 then
+			SuperWeaponService.recordDamage(targetModel, shooter, wd)
+		end
+		return wd
+	end
 	local profile = monsterProfile(targetModel)
 	-- Back hit: the shooter stands behind the monster (Juggernaut / Hive Mother take extra damage).
 	local hit: any = nil
@@ -421,6 +430,9 @@ function WeaponService.ramMonster(driver: Player, targetModel: Model, speed: num
 	local profile = if type(id) == "string" then (CombatBalanceConfig.MONSTERS :: { [string]: any })[id] else nil
 	if not hum or hum.Health <= 0 or not profile then
 		return 0
+	end
+	if WardenService.isWarden(targetModel) then
+		return WardenService.hit(targetModel, MonsterDamage.ramRaw(speed), { tier = "Super" })
 	end
 	local state = { plates = targetModel:GetAttribute("PlateHp") }
 	if state.plates == nil then

@@ -193,3 +193,17 @@ PASS melee: same pipeline, no ammo use, no falloff, no reload
 PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
 PASS splash: damage is full at the centre, half at the edge, zero outside
 19 passed, 0 failed
+=== Warden (real Luau) ===
+PASS config: Gate_Warden id is still in balance and AI configs
+PASS scaledHp rises with players and stops at the cap
+PASS phaseFor: 1/2/3 at the configured thresholds
+PASS phase 1: Legendary does 0 to plates and hp
+PASS phase 1: Super hit drains plates first, then overflows to hp
+PASS phase 2: plates gone, Legendary now hurts a little, Super much more
+PASS summonPlan: only phase 2, only Dead Zone elite ids, respects caps and interval
+PASS enrageStats: damage and speed up only in phase 3
+PASS isVictory only at hp 0
+PASS killing blow: phase 3 hits end at hp 0 exactly and victory follows
+PASS inArena: centre and edge inside, outside and nil not
+PASS Warden still validates with the roster (MonsterRoster untouched)
+12 passed, 0 failed

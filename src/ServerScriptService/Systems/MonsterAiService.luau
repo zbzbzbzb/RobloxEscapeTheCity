@@ -346,6 +346,13 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 	-- Night buff (set by the spawner as attribute NightBuffed) scales speed and damage in Wastes.
 	local phase = if m.model:GetAttribute("NightBuffed") == true then "night" else "day"
 	local ps: any = MonsterRoster.phaseStats(m.id, phase)
+	-- Warden phase 3 enrage (set by WardenService as model attributes).
+	local enrageSpeed, enrageDamage = m.model:GetAttribute("EnrageSpeed"), m.model:GetAttribute("EnrageDamage")
+	if type(enrageSpeed) == "number" and type(enrageDamage) == "number" then
+		ps.chaseSpeed *= enrageSpeed
+		ps.walkSpeed *= enrageSpeed
+		ps.damage *= enrageDamage
+	end
 	if newState.mode == "Chase" or newState.mode == "Attack" then
 		local speed = ps.chaseSpeed
 		if m.id == "Wastes_MutantHound" and tracked and tracked.entry and isSeated(tracked.entry) then
