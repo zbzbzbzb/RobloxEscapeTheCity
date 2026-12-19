@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 -- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
 return {
 	id = "Minigun",
@@ -15,5 +16,5 @@ return {
 	pellets = 1,
 	automatic = true,
 	headshotMultiplier = 1.2,
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.Minigun, -- ids live in AtmosphereConfig
 }

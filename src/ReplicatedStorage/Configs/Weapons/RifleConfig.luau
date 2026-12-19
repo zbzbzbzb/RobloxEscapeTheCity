@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 return {
 	id = "Rifle",
 	name = "Assault Rifle",
@@ -14,5 +15,5 @@ return {
 	pellets = 1,
 	automatic = true, -- hold mouse 1 to keep firing
 	headshotMultiplier = 1.75,
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.Rifle, -- ids live in AtmosphereConfig
 }

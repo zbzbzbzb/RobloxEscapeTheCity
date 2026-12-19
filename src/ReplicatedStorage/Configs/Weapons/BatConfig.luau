@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 return {
 	id = "Bat",
 	name = "Baseball Bat",
@@ -14,5 +15,5 @@ return {
 	pellets = 1,
 	automatic = false, -- one shot per click
 	headshotMultiplier = 1.25,
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.Bat, -- ids live in AtmosphereConfig
 }

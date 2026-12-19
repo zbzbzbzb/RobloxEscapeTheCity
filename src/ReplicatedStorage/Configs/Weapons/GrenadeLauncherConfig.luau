@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 return {
 	id = "GrenadeLauncher",
 	name = "Grenade Launcher",
@@ -15,5 +16,5 @@ return {
 	automatic = false,
 	headshotMultiplier = 1,
 	splashRadius = 12, -- studs; damages each model once, never the shooter
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.GrenadeLauncher, -- ids live in AtmosphereConfig
 }

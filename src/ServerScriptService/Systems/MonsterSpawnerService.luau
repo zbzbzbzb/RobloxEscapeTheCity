@@ -19,6 +19,7 @@ local LootService = require(script.Parent.LootService)
 local ZoneService = require(script.Parent.ZoneService)
 local DayNightService = require(script.Parent.DayNightService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
+local AtmosphereSounds = require(script.Parent.AtmosphereSounds)
 
 local TICK = 1 -- seconds between spawner steps
 local DESPAWN_CHECK = 5 -- seconds between distance checks
@@ -364,8 +365,12 @@ function spawnMonster(player: Player, zone: string, id: string, level: number, p
 		hum.Health = hp
 		playAnimation(hum, id, "idle", true)
 		playSound(model, id, "idle")
+		AtmosphereSounds.attachMonsterLoop(model, id)
 	end
 	local nightOnly = SpawnRules.isNightOnly(zone, id)
+	if model:GetAttribute("MonsterId") == nil then
+		model:SetAttribute("MonsterId", id) -- read by WeaponService and the client warning sounds
+	end
 	model:SetAttribute("NightMonster", nightOnly)
 	model:SetAttribute("MonsterLevel", stats.level)
 	model:SetAttribute("SpawnZone", zone)

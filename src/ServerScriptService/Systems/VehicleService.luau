@@ -18,6 +18,7 @@ local BikeMath = require(ReplicatedStorage.Shared.BikeMath)
 local HealthService = require(script.Parent.HealthService)
 local WeaponService = require(script.Parent.WeaponService)
 local VehicleAccess = require(script.Parent.VehicleAccess)
+local AtmosphereSounds = require(script.Parent.AtmosphereSounds)
 
 local VehicleService = {}
 
@@ -511,6 +512,7 @@ function VehicleService.spawnBike(kind: string, cf: CFrame): Model
 		onFrameTouched(bike, other)
 	end))
 	bike.model.Parent = Workspace
+	AtmosphereSounds.attachVehicleLoop(bike.model, bike.frame, kind)
 	pcall(function()
 		bike.frame:SetNetworkOwner(nil)
 	end)

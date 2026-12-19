@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 -- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
 return {
 	id = "PlasmaCannon",
@@ -16,5 +17,5 @@ return {
 	automatic = false,
 	headshotMultiplier = 1,
 	splashRadius = 14, -- studs; damages each model once, never the shooter
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.PlasmaCannon, -- ids live in AtmosphereConfig
 }

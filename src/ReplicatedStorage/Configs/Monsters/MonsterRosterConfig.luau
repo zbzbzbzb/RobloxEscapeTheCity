@@ -5,6 +5,7 @@
 -- model.template = name of the Model in ServerStorage/MonsterTemplates; size/colour build a block rig until art exists.
 -- loot entry: { kind = "weapon" | "ammo", item = id, chance = 0-1, qtyMin, qtyMax }. Each entry is rolled on its own.
 local P = "rbxassetid://0"
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 
 local function anims(extra: { [string]: string }?): { [string]: string }
 	local a = { idle = P, walk = P, run = P, attack = P, death = P }
@@ -16,8 +17,10 @@ local function anims(extra: { [string]: string }?): { [string]: string }
 	return a
 end
 
-local function sounds(): { [string]: string }
-	return { idle = P, aggro = P, attack = P, hurt = P, death = P }
+-- Sound ids live in Configs/Atmosphere/AtmosphereConfig (the only place with sound ids).
+local function sounds(id: string): { [string]: string }
+	local e = AtmosphereConfig.MONSTERS[id] or AtmosphereConfig.MONSTER_FALLBACK
+	return { idle = e.idle, aggro = e.aggro, attack = e.attack, hurt = e.hurt, death = e.death }
 end
 
 return {
@@ -25,7 +28,7 @@ return {
 		displayName = "Shambler",
 		model = { template = "Shambler", size = { 2, 5.5, 1.5 }, color = { 120, 140, 110 } },
 		animations = anims(),
-		sounds = sounds(),
+		sounds = sounds("Downtown_Shambler"),
 		special = {},
 		loot = {
 			{ kind = "ammo", item = "PistolAmmo", chance = 0.5, qtyMin = 4, qtyMax = 10 },
@@ -36,7 +39,7 @@ return {
 		displayName = "Runner",
 		model = { template = "Runner", size = { 1.8, 5, 1.3 }, color = { 170, 90, 80 } },
 		animations = anims(),
-		sounds = sounds(),
+		sounds = sounds("Suburbs_Runner"),
 		special = {},
 		loot = {
 			{ kind = "ammo", item = "PistolAmmo", chance = 0.5, qtyMin = 5, qtyMax = 12 },
@@ -47,7 +50,7 @@ return {
 		displayName = "Crawler",
 		model = { template = "Crawler", size = { 2.5, 1.8, 4 }, color = { 90, 70, 100 } },
 		animations = anims({ hide = P, emerge = P }),
-		sounds = sounds(),
+		sounds = sounds("Suburbs_Crawler"),
 		special = {
 			hideTag = "CarCover", -- CollectionService tag on parts (cars) it may hide under
 			ambushRadius = 12, -- emerges when a player comes this close
@@ -62,7 +65,7 @@ return {
 		displayName = "Brute",
 		model = { template = "Brute", size = { 3.5, 7.5, 2.5 }, color = { 100, 100, 110 } },
 		animations = anims(),
-		sounds = sounds(),
+		sounds = sounds("Industrial_Brute"),
 		special = {
 			knockbackForce = 40, -- studs/s impulse on hit; matches MonsterAiConfig knockback
 		},
@@ -76,7 +79,7 @@ return {
 		displayName = "Spitter",
 		model = { template = "Spitter", size = { 2, 5.5, 1.6 }, color = { 110, 190, 60 } },
 		animations = anims({ spit = P }),
-		sounds = sounds(),
+		sounds = sounds("Industrial_Spitter"),
 		special = {
 			projectileRange = 40, -- studs; must be >= attackRange (28)
 			projectileSpeed = 60, -- studs/s
@@ -97,7 +100,7 @@ return {
 		displayName = "Ghoul",
 		model = { template = "Ghoul", size = { 2.2, 5.5, 1.6 }, color = { 110, 120, 80 } },
 		animations = anims(),
-		sounds = sounds(),
+		sounds = sounds("Wastes_Ghoul"),
 		special = {},
 		nightBuff = { hp = 1.3, damage = 1.25, speed = 1.1 },
 		loot = {
@@ -109,7 +112,7 @@ return {
 		displayName = "Stalker",
 		model = { template = "Stalker", size = { 1.8, 6, 1.3 }, color = { 60, 70, 75 } },
 		animations = anims({ cloak = P, reveal = P }),
-		sounds = sounds(),
+		sounds = sounds("Wastes_Stalker"),
 		special = {
 			hiddenTransparency = 0.95, -- while hidden
 			revealRadius = 14, -- becomes visible when a player is this close
@@ -127,7 +130,7 @@ return {
 		displayName = "Howler",
 		model = { template = "Howler", size = { 2, 5.2, 1.5 }, color = { 150, 110, 70 } },
 		animations = anims({ howl = P }),
-		sounds = sounds(),
+		sounds = sounds("Wastes_Howler"),
 		special = {
 			callRadius = 45, -- reinforcements appear within this distance of the Howler
 			callCount = 2, -- monsters per howl
@@ -145,7 +148,7 @@ return {
 		displayName = "Mutant Hound",
 		model = { template = "MutantHound", size = { 1.8, 2.6, 4 }, color = { 90, 60, 50 } },
 		animations = anims(),
-		sounds = sounds(),
+		sounds = sounds("Wastes_MutantHound"),
 		special = {
 			vehicleChaseSpeed = 34, -- studs/s while the target sits in a vehicle seat
 			seatedPriority = 60, -- a seated target within this distance beats a nearer one on foot
@@ -160,7 +163,7 @@ return {
 		displayName = "Night Wraith",
 		model = { template = "Wraith", size = { 2, 6.5, 1.4 }, color = { 40, 30, 60 } },
 		animations = anims(),
-		sounds = sounds(),
+		sounds = sounds("Wastes_Wraith"),
 		special = {},
 		nightBuff = { hp = 1.25, damage = 1.2, speed = 1.1 },
 		loot = {
@@ -175,7 +178,7 @@ return {
 		displayName = "Juggernaut",
 		model = { template = "Juggernaut", size = { 5, 10, 3.5 }, color = { 70, 70, 80 } },
 		animations = anims({ slam = P }),
-		sounds = sounds(),
+		sounds = sounds("DeadZone_Juggernaut"),
 		special = {
 			knockbackForce = 55, -- must match MonsterAiConfig.knockback
 			-- Back hits / vehicle rams use backMultiplier / ramMultiplier from CombatBalanceConfig.
@@ -190,7 +193,7 @@ return {
 		displayName = "Dead Zone Wraith",
 		model = { template = "DeadZoneWraith", size = { 2, 7, 1.4 }, color = { 120, 200, 255 } },
 		animations = anims({ blink = P }),
-		sounds = sounds(),
+		sounds = sounds("DeadZone_Wraith"),
 		special = {
 			teleportCooldown = 6, -- seconds between blinks
 			teleportMinDistance = 15, -- only blinks when the target is farther than this
@@ -206,7 +209,7 @@ return {
 		displayName = "Hive Mother",
 		model = { template = "HiveMother", size = { 6, 8, 6 }, color = { 110, 160, 60 } },
 		animations = anims({ spawn = P }),
-		sounds = sounds(),
+		sounds = sounds("DeadZone_HiveMother"),
 		special = {
 			minionId = "DeadZone_Hiveling",
 			spawnCount = 3, -- hivelings per brood
@@ -223,7 +226,7 @@ return {
 		displayName = "Hiveling",
 		model = { template = "Hiveling", size = { 1.2, 2, 1.8 }, color = { 150, 190, 90 } },
 		animations = anims(),
-		sounds = sounds(),
+		sounds = sounds("DeadZone_Hiveling"),
 		special = { summonedOnly = true },
 		loot = {
 			{ kind = "ammo", item = "RifleAmmo", chance = 0.2, qtyMin = 2, qtyMax = 6 },

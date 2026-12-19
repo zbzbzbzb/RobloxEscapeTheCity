@@ -267,6 +267,22 @@ Applies to NPC hits only (single-hit and splash). Players still go through `Heal
 - None of these: no reduction.
 `MONSTERS.hp` is not applied by `WeaponService`; set the Humanoid's health from it when spawning monsters.
 
+### Config fields (`Configs/Atmosphere/AtmosphereConfig.luau`)
+- `MUSIC[zone] = {day, night, volume}` and `MUSIC_FADE_SECONDS`: zone music crossfade.
+- `AMBIENCE.cityDay / nightBed / windWastes / deadHum = {id, volume}` and `AMBIENCE_FADE_SECONDS`.
+- `HOWL_IDS`, `HOWL_VOLUME`, `HOWL_MIN_SECONDS`, `HOWL_MAX_SECONDS`, `HOWL_DISTANCE`, `ALWAYS_HOWL` (Wastes, DeadZone).
+- `ZONES[zone] = {fogColor, fogWeight, fogScale, tint, saturation, brightness}` and `ZONE_BLEND_SECONDS`: fog and ColorCorrection per zone.
+- `MONSTERS[monsterId] = {idle, aggro, attack, hurt, death, loop, warn, warnRadius}`, plus `MONSTER_FALLBACK`, `MONSTER_LOOP_MAX_DISTANCE`, `WARN_COOLDOWN`, `WARN_VOLUME`.
+- `VEHICLES[kind] = {engine, horn, crash, volume, minPitch, maxPitch}` and `VEHICLE_LOOP_MAX_DISTANCE`.
+- `WEAPONS[weaponId] = {fire, reload, hit}`.
+
+### Replacing placeholder ids
+1. Upload audio you have the rights to (Creator Hub > Audio), or pick one from the Toolbox. Copy the asset id.
+2. In `AtmosphereConfig.luau`, replace `rbxassetid://0` with `rbxassetid://<id>` in the field you want. It is the only file that holds ids. Don't edit the weapon, roster or vehicle configs, because they read from it.
+3. Leave fields you don't have audio for as `rbxassetid://0`. They are skipped silently.
+4. Run `node output/luau_run.mjs`. The "well-formed rbxassetid" test fails on a malformed id.
+5. Music and ambience must be set to loop. Day and night tracks of a zone should differ.
+
 ### [HUMAN] Studio checklist
 - [ ] Make two dummies (Model + Humanoid, MaxHealth/Health 2000). Set `MonsterId` = `DeadZone_Juggernaut` on one and `Downtown_Shambler` on the other.
 - [ ] Shoot each with a Common weapon (e.g. 20 raw): Downtown takes 20; the Juggernaut takes 2 (20 x 0.1).
@@ -826,3 +842,27 @@ Each HUD element has exactly one owner script (all under `StarterPlayer/StarterP
 - [ ] Spawn the Warden: the boss bar is not covered by the clock; the zone banner and the Warden banner (40%) are readable.
 - [ ] Respawn after death: the pill and compass still show the right zone (late-join uses the `Zone` player attribute).
 - [ ] Hiding the default player list is acceptable (or move the stack).
+
+## Audio and atmosphere
+Zone music, day/night ambience, howls, monster warnings, vehicle engines, gun sounds, and per-zone fog/colour (Dead Zone = dark red).
+
+- **One config for all sound ids:** `Configs/Atmosphere/AtmosphereConfig.luau` (music per zone day/night, ambience beds, howls, monster sounds, vehicle engines, weapon sounds) plus the per-zone fog/colour numbers. `MonsterRosterConfig` and every `Configs/Weapons/*Config` take their `sounds` from it. **Every id is still the silent placeholder `rbxassetid://0`**: no real audio was added (none could be chosen or uploaded here). The code skips placeholder ids, so it runs silently without errors until real ids are pasted in.
+- **Pure rules:** `Shared/AtmosphereRules.luau` (fog/colour per zone and phase, music and ambience choice, howl timing, warning level and cooldown, engine pitch, fade step, id validation).
+- **Client:** `StarterPlayerScripts/Audio/AtmosphereController.client.luau` reacts to the player's `Zone` attribute / `Remotes.ZoneChanged` and the Workspace `DayPhase` attribute / `Remotes.PhaseChanged`. It crossfades music and ambience, schedules howls (night, or always in Wastes/Dead Zone), plays a warning stinger when a monster (model with attribute `MonsterId`, in `Workspace` or the `Workspace.Monsters` folder the spawner uses) comes within its `warnRadius`, pitches vehicle engines by speed (H = horn, big speed drop = crash sound), and blends fog and a `ColorCorrectionEffect` per zone. It never sets the time of day; only `DayNightService` does.
+- **Server:** `Systems/AtmosphereSounds.luau` attaches a looping 3D `Sound` (`AtmosphereLoop`) to each spawned monster (`MonsterSpawnerService`) and to each bike/car/truck (`VehicleService`, `CarService`; tagged `VehicleEngine`). `MonsterSpawnerService` now also sets the `MonsterId` attribute.
+- **Dead Zone:** fog colour is red-dominant and dark (tested by day, dusk and night), thicker than every other zone.
+- **Known limits:** fog is set on the client each frame, but the server also writes `Lighting` fog during dusk/dawn, so a slight flicker is possible there (not tested; fix would be to give `DayNightService` the zone fog). Day/night amount on the client is stepped by phase (dusk/dawn = 0.5), not smooth. No reverb, no footsteps, no gun sounds for other players beyond the existing `WeaponFired` path.
+- **Tests:** `tests/Atmosphere.spec.luau` (29 tests); `output/test-run.txt` has all 24 specs, 0 failed, 102 src files compiled on the real Luau VM (`node output/luau_run.mjs /tmp/lw "$PWD" <specs>`). The controller and server helper were compiled but **not run** (they need Roblox).
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Upload or choose real audio and replace the `rbxassetid://0` values in `AtmosphereConfig` (music, ambience, howls, monsters, vehicles, weapons). Check licences.
+- [ ] Rojo sync, Play: no Output errors from `AtmosphereController`; a `ZoneColorCorrection` effect appears in Lighting.
+- [ ] Cross each zone border by day and by night, and across dusk and dawn: the music and ambience crossfade audibly, with no hard cut or overlap.
+- [ ] Walk Downtown to Dead Zone: fog thickens and turns dark red, music crossfades at each ring, no cut or overlap.
+- [ ] Day: city ambience in Downtown/Suburbs/Industrial. Night: night bed and distant howls. Wastes/Dead Zone: howls by day too.
+- [ ] Dead Zone fog looks red and dark, thicker than other zones, by day and at night.
+- [ ] Hear a monster growl or its warning stinger before it is in sight (behind a building, in fog). Then approach: the warning stinger plays once, then not again for about 12 s.
+- [ ] Spawned monsters have an audible 3D growl that fades with distance; vehicles have an engine loop whose pitch rises with speed.
+- [ ] Vehicles: engine pitch rises with speed, H plays the horn, and a hard collision plays the crash sound.
+- [ ] Each weapon fires, reloads and hits with its own sound; levels are balanced against music.
+- [ ] Check the dusk/dawn fog for flicker (server and client both write fog) and the look on low graphics settings.

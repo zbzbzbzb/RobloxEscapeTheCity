@@ -1,4 +1,35 @@
-Compiling 98 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 102 src files as part of every spec bundle (a syntax error in any fails the spec)
+=== Atmosphere (real Luau) ===
+PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
+PASS validate catches a bad id
+PASS every zone has music, fog and colour settings
+PASS every weapon config has fire/reload/hit sounds that come from AtmosphereConfig
+PASS every monster in the roster has all sound slots, and a warn radius and loop in AtmosphereConfig
+PASS every vehicle kind has an engine entry
+PASS DeadZone fog is red-dominant by day and by night
+PASS DeadZone night fog is red-dominant, dark and thicker than every other zone
+PASS fog gets thicker (smaller end) with each ring by day
+PASS fog with an unknown or nil zone falls back to Downtown and never errors
+PASS nightAmountForPhase
+PASS music follows the zone and switches day/night track
+PASS ambience: city by day, night bed at night, wind in the Wastes, hum in the Dead Zone
+PASS howls: night anywhere, always in Wastes/DeadZone, never by day in the safe zones
+PASS howl delay stays inside the configured range and is shorter in the Wastes at night
+PASS pickHowl always returns a listed id, even for r=1 or out of range
+PASS warningLevel: 0 beyond the radius, 1 when touching, rising as it nears
+PASS shouldWarn: in range once, then blocked by the cooldown, then allowed again
+PASS bigger monsters warn from further away
+PASS enginePitch rises with speed, clamps, and unknown kinds give 1
+PASS fadeStep moves toward the target without overshooting
+PASS colorCorrection: DeadZone tints red (R above G and B)
+PASS every zone has a music entry and an atmosphere entry with all fields
+PASS DeadZone fog and tint are red-dominant (R>G, R>B) and darker than Downtown
+PASS night tracks differ from day tracks when distinct ids are configured (each zone has separate slots)
+PASS fog and colour blend clamp at nightAmount 0 and 1
+PASS howls are silent by day/dawn in safe zones and play at night
+PASS every roster monster has a warning-sound profile with a positive range and volume
+PASS every vehicle kind has engine, horn and crash ids
+29 passed, 0 failed
 === Bikes (real Luau) ===
 PASS Bicycle has 1 seat, Motorbike has 2
 PASS Motorbike is faster and more fragile than the default car
@@ -397,4 +428,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 98 src files compiled on the real Luau VM
+All 102 src files compiled on the real Luau VM

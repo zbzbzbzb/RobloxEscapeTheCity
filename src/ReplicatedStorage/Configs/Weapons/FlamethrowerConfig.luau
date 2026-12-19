@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 return {
 	id = "Flamethrower",
 	name = "Flamethrower",
@@ -15,5 +16,5 @@ return {
 	automatic = true,
 	headshotMultiplier = 1,
 	splashRadius = 6, -- studs; damages each model once, never the shooter
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.Flamethrower, -- ids live in AtmosphereConfig
 }

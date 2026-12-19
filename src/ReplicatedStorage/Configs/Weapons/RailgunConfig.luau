@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 -- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
 return {
 	id = "Railgun",
@@ -16,5 +17,5 @@ return {
 	automatic = false,
 	headshotMultiplier = 1.5,
 	pierce = { maxTargets = 4, falloff = 0.75 }, -- passes through up to 4 monsters, x0.75 per extra one
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.Railgun, -- ids live in AtmosphereConfig
 }

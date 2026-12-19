@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 -- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
 return {
 	id = "TeslaRifle",
@@ -16,5 +17,5 @@ return {
 	automatic = true,
 	headshotMultiplier = 1,
 	chain = { maxJumps = 4, range = 25, falloff = 0.7 }, -- arcs to nearby monsters, x0.7 per jump
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.TeslaRifle, -- ids live in AtmosphereConfig
 }

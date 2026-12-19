@@ -20,6 +20,7 @@ local HealthService = require(script.Parent.HealthService)
 local WeaponService = require(script.Parent.WeaponService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
 local VehicleAccess = require(script.Parent.VehicleAccess)
+local AtmosphereSounds = require(script.Parent.AtmosphereSounds)
 local Rules = require(ReplicatedStorage.Shared.VehicleSpawnRules)
 
 local CarService = {}
@@ -665,6 +666,7 @@ function CarService.spawnCar(kind: string, cf: CFrame): Model
 		end)
 	)
 	car.model.Parent = Workspace
+	AtmosphereSounds.attachVehicleLoop(car.model, car.body, kind)
 	pcall(function()
 		car.body:SetNetworkOwner(nil)
 	end)

@@ -1,4 +1,5 @@
 --!strict
+local AtmosphereConfig = require("../Atmosphere/AtmosphereConfig")
 -- SUPER weapon. Never rolled as loot; obtained through Configs/Weapons/SuperWeaponSources.luau.
 return {
 	id = "Daybreaker",
@@ -16,5 +17,5 @@ return {
 	automatic = true,
 	headshotMultiplier = 1,
 	nightMultiplier = 2.5, -- extra damage to monsters tagged NightMonster
-	sounds = { fire = "rbxassetid://0", reload = "rbxassetid://0", hit = "rbxassetid://0" }, -- TODO[HUMAN]: real ids
+	sounds = AtmosphereConfig.WEAPONS.Daybreaker, -- ids live in AtmosphereConfig
 }
