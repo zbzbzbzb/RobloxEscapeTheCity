@@ -20,6 +20,8 @@ local NAMES = {
 	"SuperWeaponNotice",
 	"BossState",
 	"GameWon",
+	"VehicleState",
+	"RequestExitVehicle",
 }
 
 local container = script

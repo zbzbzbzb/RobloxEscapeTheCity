@@ -514,6 +514,15 @@ Id `Gate_Warden` (unchanged; hp 6000 / resistance 0.6 / Elite in `CombatBalanceC
 - **Phase 2 (66-33%):** summons `SUMMON_PER_WAVE` Dead Zone elites (Juggernaut, Wraith, Hive Mother; never Hivelings) every 25 s, never over `SpawnConfig.MAX_PER_PLAYER` / `MAX_PER_SERVER` or `SUMMON_MAX_LIVE`. Normal damage rules apply (Elite armour, resistance 0.6).
 - **Phase 3 (< 33%):** enrage, damage x1.5 and speed x1.4 (model attributes `EnrageDamage` / `EnrageSpeed`, read by `MonsterAiService`). No more summons (`SUMMON_IN_PHASE3`), existing ones are kept.
 - **Win:** hp 0 clears summons, opens the gate (`GateDoor` stops colliding), sets `Workspace.WardenDefeated`, fires `GameWon("WardenDefeated")` to all; a player who then touches `GateTrigger` gets `GameWon("Escaped")` and the player attribute `Escaped`. If nobody is in the arena for 20 s the fight resets.
+- **Controls per platform:**
+
+| | PC | Gamepad | Mobile |
+|---|---|---|---|
+| Ride / passenger | E on prompt | X on prompt | tap prompt |
+| Drive | W/S throttle, A/D steer | left stick | thumbstick |
+| Exit | F (or jump) | ButtonB | on-screen Exit button |
+
+- **API:** `VehicleService.start()` (called from `Main.server.luau`); pure rules in `BikeMath` (`validate`, `seatFor`, crash/ram helpers); config in `BikeConfig` (`Bicycle`, `Motorbike`, `SPAWNS`, `DEFAULT_CAR`). Server calls `WeaponService.ramMonster(driver, monster, speed)`.
 - **Remotes:** `BossState` (server -> all clients, every 0.25 s while fighting: `{ active, shown, name, hp, maxHp, plates, plateHp, maxPlates, phase }`, `{ active = false, shown = false }` hides the bar) and `GameWon` (`reason: "WardenDefeated" | "Escaped"`).
 - **API (`Shared/Warden`, pure):** `scaledHp(players)`, `platePool(players)`, `phaseFor(hp, maxHp)` -> 1/2/3, `applyHit(raw, weaponConfig, state)` (state `{hp, maxHp, plates}`, mutated, returns hp damage), `summonPlan(phase, state, counts, now, rand?)` -> elite ids, `enrageStats(phase, base)` -> `{damage, speed}`, `inArena(pos)`, `isVictory(hp)`. Roblox side: `WardenService.start()`, `WardenService.hit(...)`.
 - Weapon hits and vehicle rams on the Warden go through `WardenService.hit` (called from `WeaponService`).
@@ -528,3 +537,34 @@ Id `Gate_Warden` (unchanged; hp 6000 / resistance 0.6 / Elite in `CombatBalanceC
 - [ ] HUD: top-centre bar, phase label, plate bar in P1 only, orange-red in P3, hidden outside the fight; victory screen layout.
 - [ ] Multiplayer scaling, 1, 2 and 4 players: bar max hp matches `scaledHp`. Leave the arena for 20 s mid-fight: it resets.
 - [ ] Art/audio: replace the block rig with `ServerStorage/MonsterTemplates/Warden`; tune hp, plates, summon interval, enrage numbers and arena size.
+
+## Vehicles: bikes
+`Bicycle` (1 seat) and `Motorbike` (2 seats). Data in `Configs/Vehicles/BikeConfig.luau`, pure rules in `Shared/BikeMath.luau` (validation, motor/steer targets, crash, ram cooldown, seats), Roblox side in `Systems/VehicleService.luau` (started from `Main.server.luau`), client in `StarterPlayerScripts/Input/BikeController.client.luau`, spec `tests/Bikes.spec.luau` (16 tests, real Luau VM).
+
+| | maxSpeed | hp | seats |
+|---|---|---|---|
+| Bicycle | 38 | 60 | 1 |
+| Motorbike | 95 | 150 | 2 |
+| `DEFAULT_CAR` (reference only, no car system yet) | 70 | 400 |
+
+- **Chassis (own build, no toolbox kit, no BodyVelocity/BodyGyro):** `Frame` -> `RearWheel` by a `HingeConstraint` Motor; `Frame` -> `Fork` by a `HingeConstraint` Servo about Y (steering, lock shrinks with speed); `Fork` -> `FrontWheel` by a free hinge; an `AlignOrientation` (PrimaryAxisParallel) keeps the frame upright while yaw stays free. Wheels are Cylinders with the axle on X. Bike faces -Z.
+- **Input:** the driver sits in a `VehicleSeat` (HeadsUpDisplay off) that only supplies `ThrottleFloat`/`SteerFloat`; Roblox default controls feed it (WASD/arrows, gamepad stick, touch thumbstick). The server turns that into a motor target speed and servo angle each tick. The driver owns the physics (`SetNetworkOwner`).
+- **Enter:** `Ride` ProximityPrompt (E / gamepad X / tap) and, on the Motorbike, `Ride as passenger`. The server re-checks distance, seat free, player alive and not already seated. Prompts hide while the seat is taken.
+- **Exit:** F, gamepad ButtonB, on-screen Exit button on touch, or jump. Client fires `RequestExitVehicle`; the server unseats and places the player beside the bike. HUD (speed, seat, bike hp, hint) comes from `VehicleState`.
+- **Crash:** a speed drop of 28 studs/s or more in one tick ejects everyone, damages riders through `HealthService.damage(..., "BikeCrash")` and the bike. Flipped for 3 s: riders ejected, bike stood up. hp 0: explosion, model removed, respawns at its spawn after 20 s. Empty bikes away from spawn go home after 90 s.
+- **Ramming:** the frame's `Touched` calls `WeaponService.ramMonster(driver, monster, speed)` with a 1.2 s cooldown per monster per bike; the bike takes 5% of the damage dealt. Below `RAM_MIN_SPEED` (25) it does nothing, so the Bicycle (38) rams weakly, the Motorbike hard. Dead Zone armour and the Warden follow the existing ram rules.
+- **Spawns:** `BikeConfig.SPAWNS`: Bicycles in Downtown and Suburbs, Motorbikes in Industrial and Wastes.
+- **Remotes:** `VehicleState` (server -> rider: `{active, kind, seat, speed, maxSpeed, hp, maxHp}` or `{active=false}`), `RequestExitVehicle` (client -> server, no arguments).
+
+**[HUMAN] Studio checklist** (nothing here was run in Studio):
+- [ ] Rojo sync, Play: four bikes appear, no Output errors, `VehicleState` / `RequestExitVehicle` exist.
+- [ ] Wheels roll the right way: W drives forward (-Z). If it goes backward flip `BikeMath.FORWARD_SIGN`.
+- [ ] The bike stays upright and steers. If it falls over or won't turn, check the `AlignOrientation` axis (`PrimaryAxis` in OneAttachment mode) and tune `Responsiveness`, `MaxTorque`, wheel friction and `motorTorque`.
+- [ ] Ride prompt works with E, gamepad X and touch; passenger prompt on the Motorbike only; two players on one bike.
+- [ ] Exit with F, ButtonB, touch Exit button and jump; player lands beside the bike, HUD hides.
+- [ ] Drive into a wall: eject, rider damage, bike damage; drive into a monster at speed: it takes ram damage once per 1.2 s.
+- [ ] Destroy a bike: respawn after 20 s; flip it: righted after 3 s; abandon it: it goes home.
+- [ ] Hound chase: Hound `vehicleChaseSpeed` is 34; the Bicycle (38) barely outruns it and the Motorbike (95) clearly does. Check it feels fair, and that a seated rider is chased at the vehicle speed.
+- [ ] Passenger: on the Motorbike a second player boards, is carried, ejected on crash, and can exit alone.
+- [ ] Mobile and console devices: thumbstick/stick control feel, button sizes.
+- [ ] Art, sounds, tune speeds, hp, crash and ram numbers. Bikes are block placeholders.

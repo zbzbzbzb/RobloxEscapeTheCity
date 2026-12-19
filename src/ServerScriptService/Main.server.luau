@@ -34,3 +34,6 @@ MonsterSpawnerService.start()
 
 local WardenService = require(script.Parent.Systems.WardenService)
 WardenService.start()
+
+local VehicleService = require(script.Parent.Systems.VehicleService)
+VehicleService.start()

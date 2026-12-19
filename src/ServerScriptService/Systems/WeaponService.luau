@@ -423,7 +423,7 @@ end
 -- Safe to call more than once.
 -- Vehicle ram (Dead Zone): a vehicle at `speed` studs/s hits a monster. Call from the vehicle's server Touched handler
 -- with the driver. Extra damage, ignores the armour penalty; energy-only monsters (Wraith) ignore it. Returns damage dealt.
--- TODO[HUMAN]: no vehicle system exists in this repo yet; wire this to it and add a per-vehicle hit cooldown.
+-- Called by VehicleService (bikes) from the frame Touched handler, which applies the per-monster cooldown (BikeMath.ramReady).
 function WeaponService.ramMonster(driver: Player, targetModel: Model, speed: number): number
 	local hum = getHumanoid(targetModel)
 	local id = targetModel:GetAttribute("MonsterId")
