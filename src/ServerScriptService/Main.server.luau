@@ -20,6 +20,9 @@ HealthService.start()
 local WeaponService = require(script.Parent.Systems.WeaponService)
 WeaponService.start()
 
+local InventoryService = require(script.Parent.Systems.InventoryService)
+InventoryService.start()
+
 local LootService = require(script.Parent.Systems.LootService)
 LootService.start()
 

@@ -22,6 +22,10 @@ local NAMES = {
 	"GameWon",
 	"VehicleState",
 	"RequestExitVehicle",
+	"EquipSlot",
+	"MoveSlot",
+	"DropSlot",
+	"InventoryChanged",
 }
 
 local container = script

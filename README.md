@@ -656,3 +656,31 @@ All world vehicles come from `Configs/Vehicles/VehicleSpawnConfig.luau` via `Sys
 - [ ] Key and jerry-can spots sit inside real houses/garages (not in walls/underground); move the x/z in the config if not.
 - [ ] Leave a vehicle > 2 min away from all players: it disappears and another spawns in a free slot after ~30 s. Blow one up: same.
 - [ ] Jerry can: fills a half-empty car, a full tank is refused, fuel never exceeds `MaxFuel`; the can respawns.
+
+## Inventory and hotbar
+
+Limited slots force a choice about what to carry. The server owns the state; the client only displays it and sends requests.
+
+**Config** (`Configs/Inventory/InventoryConfig.luau`): `HOTBAR_SLOTS = 4` (weapons only), `BACKPACK_SLOTS = 8` (ammo, healing items, crafting parts), and a max stack size per ammo id, healing item and part (anything else stacks to 1).
+
+**Rules** (`Shared/InventoryRules.luau`, pure, no Roblox globals, tested in `tests/Inventory.spec.luau`): `canAdd`/`add`, `swapIn`, `move`, `drop`, `consume`, count helpers and `ammoLabel(mag, reserve)`. A weapon added to a full hotbar returns `status = "full"` with a `swapSlot` and changes nothing; `swapIn` then replaces it and returns the displaced weapon. Items stack up to the max and return `partial`/`full` when the backpack is out of room. Tier colours come from `WeaponTiers.colorOf`.
+
+**Server** (`Systems/InventoryService.luau`): `LootService` and `SuperWeaponService` grant weapons/items only through `addWeapon`/`addItem`; a Tool that reaches a Backpack without a hotbar slot is destroyed. The backpack is mirrored into `Item_<Name>`, `Ammo_<id>` and `Part_<name>` attributes so HealthService and SuperWeaponService keep working. A full hotbar refuses the pickup or swaps with the held weapon (the old one drops as a pickup); `LootService.start()` runs a 0.5 s loop (`refreshPromptText`) that sets the weapon pickup prompt ActionText to "Swap" when the nearest player (within 40 studs) has a full hotbar, otherwise "Take". The loop is Roblox-only and has not been run.
+
+**Remotes:** `EquipSlot(slot)`, `MoveSlot(area, from, to)`, `DropSlot(area, slot, qty?)` (client -> server, type-checked, one per 0.15 s per player per remote) and `InventoryChanged(snapshot)` (server -> client).
+
+**HUD** (`StarterPlayerScripts/UI/InventoryHud.client.luau`): disables the CoreGui Backpack; tier-coloured hotbar slots with the equipped one outlined; backpack panel (Tab or on-screen "Bag" button) with stack counts and Drop buttons; the single ammo counter (name, mag / reserve, "Carried N"). `WeaponController` publishes `HudWeaponId`, `HudMag`, `HudReserve`, `HudReloading` as client attributes for it.
+
+**Mobile layout:** all sizes are Scale with `UIAspectRatioConstraint`s; the only pixel values are `UISizeConstraint` minimums of 44 px for tap targets. The hotbar sits bottom-centre between the thumbstick and jump button, the Bag button on the right edge. Nothing needs hover or a keyboard (keys 1-4 and Tab are extras).
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] `rojo serve`, Play: the default Roblox backpack bar is gone and the custom hotbar shows.
+- [ ] Pick up weapons: slots fill 1-4 in tier colours; a 5th pickup shows "Swap", swaps, and the old weapon appears on the ground.
+- [ ] Keys 1-4 / click equip a slot; the equipped slot is outlined and the Tool is in hand.
+- [ ] Tab and the Bag button open/close the panel; Drop works on backpack and hotbar slots; items stack to their max.
+- [ ] Ammo counter shows mag / reserve and Carried; fire and reload update it; there is no second ammo label.
+- [ ] Loot a crate with a full backpack: the overflow drops at your feet, nothing is lost. Die and respawn: hotbar weapons return.
+- [ ] Healing items and super weapon crafting still work (attributes mirror the backpack).
+- [ ] Device emulator (Test > Device) with a phone (e.g. iPhone SE, Pixel) and a tablet, portrait and landscape: nothing overlaps the thumbstick or jump button, slots and buttons are comfortable to tap (>= 44 px), the panel fits the screen.
+- [ ] On a real phone: tap to equip, Bag opens, Drop works, no hover or keyboard needed.
+- [ ] Two players: each sees only their own inventory; spamming the remotes does not lag the server.

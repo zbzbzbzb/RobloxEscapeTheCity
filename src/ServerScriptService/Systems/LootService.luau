@@ -2,11 +2,14 @@
 -- Spawns tier-coloured weapon pickups in every zone and hands out Tools when a player uses the prompt.
 -- Better tiers spawn further out (WeaponTiers.ZONE_WEIGHTS). The server rolls everything; the client only
 -- sees the pickup Part. The prompt's Triggered handler re-validates range, state and ownership.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local HealthService = require(script.Parent.HealthService)
+local InventoryService = require(script.Parent.InventoryService)
+local HealthConfig = require(ReplicatedStorage.Shared.HealthConfig)
 local LootRules = require(ReplicatedStorage.Shared.LootRules)
 local LootTables = require(ReplicatedStorage.Shared.LootTables)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
@@ -89,12 +92,12 @@ local function onTriggered(pickup: Part, region: BasePart, zone: string, player:
 		return
 	end
 	pickup:SetAttribute("Claimed", true) -- first valid trigger wins; the rest are rejected above
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	if not backpack then
-		pickup:SetAttribute("Claimed", nil)
+	-- Inventory enforces the hotbar limit: a full hotbar swaps with the held weapon (old one drops as a pickup).
+	local status = InventoryService.addWeapon(player, config.id, true)
+	if status ~= "added" and status ~= "swapped" then
+		pickup:SetAttribute("Claimed", nil) -- refused (duplicate/invalid): stays on the ground
 		return
 	end
-	makeTool(config).Parent = backpack
 	pickup:Destroy()
 	task.delay(LootRules.RESPAWN_SECONDS, function()
 		if started then
@@ -152,7 +155,7 @@ function spawnPickup(region: BasePart, zone: string)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Take"
-	prompt.ObjectText = config.name
+	prompt.ObjectText = ("%s %s"):format(config.tier, config.name) -- the BillboardGui label carries the tier colour
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = pickup
@@ -173,30 +176,48 @@ local CONTAINER_LOOK = {
 	Body = { size = Vector3.new(2, 0.8, 5), color = Color3.fromRGB(80, 90, 70), label = "Body" },
 }
 
--- Applies one rolled item to a player. Returns false if it could not be applied (nothing is granted then).
-local function applyItem(player: Player, item: LootTables.Item): boolean
+local spawnDropPickup: (drop: LootTables.Item, position: Vector3, index: number) -> ()
+
+local function playerSpot(player: Player): Vector3
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	return if root and root:IsA("BasePart") then root.Position else Vector3.zero
+end
+
+-- Applies one rolled item to a player. Returns false if nothing could be applied.
+-- Weapons, ammo, healing items and parts go through InventoryService (slot limits). `spill` = true (containers, which
+-- close after one roll): whatever does not fit is dropped as a pickup at the player's feet. spill = false (a pickup
+-- on the ground): the pickup keeps the leftover (item.qty is reduced) and stays.
+local function applyItem(player: Player, item: LootTables.Item, spill: boolean): boolean
 	local category = item.category
 	if category == "weapon" then
-		local config = WeaponConfigs.get(item.item)
-		local backpack = player:FindFirstChildOfClass("Backpack")
-		if not config or not backpack then
+		local status = InventoryService.addWeapon(player, item.item, not spill)
+		if status == "added" or status == "swapped" then
+			return true
+		end
+		if spill and status == "full" and WeaponConfigs.get(item.item) then
+			spawnDropPickup(item, playerSpot(player), 1)
+			return true
+		end
+		return false
+	elseif category == "ammo" or category == "medkit" or category == "bandage" or category == "part" then
+		if (category == "medkit" or category == "bandage") and HealthConfig.HEALING_ITEMS[item.item] == nil then
 			return false
 		end
-		makeTool(config).Parent = backpack
-	elseif category == "ammo" then
-		local key = "Ammo_" .. item.item
-		local current = player:GetAttribute(key)
-		player:SetAttribute(key, (if type(current) == "number" then current else 0) + item.qty)
-	elseif category == "medkit" or category == "bandage" then
-		return HealthService.addHealingItem(player, item.item, item.qty)
+		local added = InventoryService.addItem(player, item.item, item.qty)
+		local left = item.qty - added
+		if left > 0 then
+			if spill then
+				spawnDropPickup({ category = category, item = item.item, qty = left }, playerSpot(player), 2)
+			else
+				item.qty = left
+			end
+		end
+		return added > 0 or spill
 	elseif category == "armour" then
 		HealthService.addArmour(player, item.qty)
 	elseif category == "key" then
 		player:SetAttribute("Key_" .. item.item, true)
-	elseif category == "part" then
-		local key = "Part_" .. item.item -- SuperWeaponService.partsOf reads this
-		local current = player:GetAttribute(key)
-		player:SetAttribute(key, (if type(current) == "number" then current else 0) + item.qty)
 	else
 		return false
 	end
@@ -227,7 +248,7 @@ local function onContainerTriggered(box: Part, kind: string, zone: string, playe
 	end
 	setContainerOpen(box, true) -- first valid trigger wins
 	for _, item in LootTables.rollContainer(zone, kind) do
-		applyItem(player, item)
+		applyItem(player, item, true)
 	end
 	local openedAt = os.clock()
 	box:SetAttribute("OpenedAt", openedAt)
@@ -267,6 +288,9 @@ local function spawnContainer(region: BasePart, zone: string, kind: string)
 	box.Parent = folder
 end
 
+local PROMPT_REFRESH_SECONDS = 0.5
+local refreshPromptText: () -> () -- forward declaration; assigned below
+
 -- Safe to call more than once. Call after MapBuilder.build() so the ground exists for the raycasts.
 function LootService.start()
 	if started then
@@ -277,6 +301,12 @@ function LootService.start()
 	f.Name = "Loot"
 	f.Parent = Workspace
 	folder = f
+	task.spawn(function()
+		while started do
+			refreshPromptText()
+			task.wait(PROMPT_REFRESH_SECONDS)
+		end
+	end)
 	local map = Workspace:FindFirstChild("Map")
 	local regions = if map then map:FindFirstChild("Regions") else nil
 	if not regions then
@@ -298,63 +328,117 @@ function LootService.start()
 	end
 end
 
+-- One ground pickup for a drop (monster loot, a swapped-out weapon, a dropped stack). Server-only.
+function spawnDropPickup(drop: LootTables.Item, position: Vector3, i: number)
+	if not folder then
+		return
+	end
+	local config = if drop.category == "weapon" then WeaponConfigs.get(drop.item) else nil
+	if drop.category == "weapon" and not config then
+		return
+	end
+	local color = if config then tierColor(config.tier) else Color3.fromRGB(230, 200, 80)
+	local pickup = Instance.new("Part")
+	pickup.Name = ("Drop_%s"):format(drop.item)
+	pickup.Size = Vector3.new(1.5, 1.5, 1.5)
+	local angle = i * 2.4
+	pickup.Position = position + Vector3.new(math.cos(angle) * 2.5, 1.5, math.sin(angle) * 2.5)
+	pickup.Anchored = true
+	pickup.CanCollide = false
+	pickup.Color = color
+	pickup.Material = Enum.Material.Neon
+	if config then
+		pickup:SetAttribute("WeaponId", config.id)
+		pickup:SetAttribute("Tier", config.tier)
+	end
+	pickup.Parent = folder
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Take"
+	prompt.ObjectText = if config then ("%s %s"):format(config.tier, config.name) else ("%s x%d"):format(drop.item, drop.qty)
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = pickup
+	prompt.Triggered:Connect(function(player: Player)
+		local character = player.Character
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		local distance = if root and root:IsA("BasePart") then (root.Position - pickup.Position).Magnitude else math.huge
+		local ok = LootRules.canPickUp(
+			distance,
+			isAlive(character) and player:GetAttribute("Downed") ~= true,
+			pickup:GetAttribute("Claimed"),
+			true
+		)
+		if not ok then
+			return
+		end
+		pickup:SetAttribute("Claimed", true)
+		if not applyItem(player, drop, false) then
+			pickup:SetAttribute("Claimed", nil)
+			return
+		end
+		pickup:Destroy()
+	end)
+	task.delay(120, function()
+		if pickup.Parent then
+			pickup:Destroy()
+		end
+	end)
+end
+
 -- Monster death drops: LootTables.rollMonsterDrop(monsterId, level) (roster loot + extras that grow with level),
 -- one pickup per entry near `position`. level defaults to the monster's hp-based level.
--- Weapons become a Tool (WeaponId attr); ammo adds to the player attribute "Ammo_<AmmoId>" (no ammo inventory exists yet).
+-- Taking one goes through InventoryService (weapon -> hotbar/swap, ammo and healing -> backpack stacks).
 function LootService.dropMonsterLoot(monsterId: string, position: Vector3, level: number?)
 	if not folder then
 		return
 	end
 	local drops = LootTables.rollMonsterDrop(monsterId, level or LootTables.levelOfMonster(monsterId))
 	for i, drop in drops do
-		local config = if drop.category == "weapon" then WeaponConfigs.get(drop.item) else nil
-		if drop.category == "weapon" and not config then
-			continue
-		end
-		local color = if config then tierColor(config.tier) else Color3.fromRGB(230, 200, 80)
-		local pickup = Instance.new("Part")
-		pickup.Name = ("Drop_%s"):format(drop.item)
-		pickup.Size = Vector3.new(1.5, 1.5, 1.5)
-		local angle = i * 2.4
-		pickup.Position = position + Vector3.new(math.cos(angle) * 2.5, 1.5, math.sin(angle) * 2.5)
-		pickup.Anchored = true
-		pickup.CanCollide = false
-		pickup.Color = color
-		pickup.Material = Enum.Material.Neon
-		pickup.Parent = folder
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.ActionText = "Take"
-		prompt.ObjectText = if config then config.name else ("%s x%d"):format(drop.item, drop.qty)
-		prompt.MaxActivationDistance = 10
-		prompt.RequiresLineOfSight = false
-		prompt.Parent = pickup
-		prompt.Triggered:Connect(function(player: Player)
-			local character = player.Character
-			local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
-			local distance = if root and root:IsA("BasePart") then (root.Position - pickup.Position).Magnitude else math.huge
-			local ok = LootRules.canPickUp(
-				distance,
-				isAlive(character) and player:GetAttribute("Downed") ~= true,
-				pickup:GetAttribute("Claimed"),
-				true
-			)
-			if not ok then
-				return
-			end
-			pickup:SetAttribute("Claimed", true)
-			if not applyItem(player, drop) then
-				pickup:SetAttribute("Claimed", nil)
-				return
-			end
-			pickup:Destroy()
-		end)
-		task.delay(120, function()
-			if pickup.Parent then
-				pickup:Destroy()
-			end
-		end)
+		spawnDropPickup(drop, position, i)
 	end
 end
+
+-- ActionText of a weapon prompt is shared by everyone, so it follows the nearest player: "Swap" while that player's
+-- hotbar is full, otherwise "Take".
+refreshPromptText = function()
+	if not folder then
+		return
+	end
+	local roots: { { root: Vector3, full: boolean } } = {}
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if root and root:IsA("BasePart") then
+			table.insert(roots, { root = root.Position, full = InventoryService.hotbarFull(player) })
+		end
+	end
+	for _, part in folder:GetChildren() do
+		local prompt = if part:IsA("BasePart") and part:GetAttribute("WeaponId") ~= nil then part:FindFirstChildOfClass("ProximityPrompt") else nil
+		if prompt then
+			local best, bestFull = math.huge, false
+			for _, r in roots do
+				local d = (r.root - part.Position).Magnitude
+				if d < best then
+					best, bestFull = d, r.full
+				end
+			end
+			local text = if best <= 40 and bestFull then "Swap" else "Take"
+			if prompt.ActionText ~= text then
+				prompt.ActionText = text
+			end
+		end
+	end
+end
+
+InventoryService.configure({
+	makeTool = function(weaponId: string): Tool?
+		local config = WeaponConfigs.get(weaponId)
+		return if config then makeTool(config) else nil
+	end,
+	spawnDrop = function(drop, position)
+		spawnDropPickup(drop :: any, position, 1)
+	end,
+})
 
 -- Test/debug hook: the Tool a player would receive for a weapon id.
 function LootService.makeTool(weaponId: string): Tool?

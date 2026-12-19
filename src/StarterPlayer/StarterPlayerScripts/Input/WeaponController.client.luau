@@ -10,7 +10,6 @@ local UserInputService = game:GetService("UserInputService")
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
 local WeaponConfigs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponConfigs"))
 local WeaponState = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponState"))
-local WeaponTiers = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponTiers"))
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -35,50 +34,18 @@ marker.TextSize = 32
 marker.TextTransparency = 1
 marker.Parent = gui
 
-local ammoLabel = Instance.new("TextLabel")
-ammoLabel.AnchorPoint = Vector2.new(1, 1)
-ammoLabel.Position = UDim2.new(1, -20, 1, -20)
-ammoLabel.Size = UDim2.fromOffset(160, 40)
-ammoLabel.BackgroundTransparency = 1
-ammoLabel.TextColor3 = Color3.new(1, 1, 1)
-ammoLabel.TextSize = 28
-ammoLabel.Font = Enum.Font.GothamBold
-ammoLabel.Text = ""
-ammoLabel.Parent = gui
-
-local nameLabel = Instance.new("TextLabel")
-nameLabel.AnchorPoint = Vector2.new(1, 1)
-nameLabel.Position = UDim2.new(1, -20, 1, -60)
-nameLabel.Size = UDim2.fromOffset(240, 30)
-nameLabel.BackgroundTransparency = 1
-nameLabel.TextXAlignment = Enum.TextXAlignment.Right
-nameLabel.TextStrokeTransparency = 0.4
-nameLabel.TextSize = 24
-nameLabel.Font = Enum.Font.GothamBold
-nameLabel.Text = ""
-nameLabel.Parent = gui
-
--- Weapon name in its tier colour (grey/green/blue/purple/gold).
-local function refreshName()
+-- The ammo counter and weapon name are drawn by UI/InventoryHud (single counter). This script only
+-- publishes the local prediction as client-side player attributes for the HUD to read.
+local function refreshAmmo()
 	local c = current
 	if not c then
-		nameLabel.Text = ""
+		player:SetAttribute("HudWeaponId", nil)
 		return
 	end
-	nameLabel.TextColor3 = WeaponTiers.colorOf(c.config.tier) :: Color3
-	nameLabel.Text = ("%s [%s]"):format(c.config.name, c.config.tier)
-end
-
-local function refreshAmmo()
-	refreshName()
-	local c = current
-	if not c or c.config.class == "Melee" then
-		ammoLabel.Text = ""
-	elseif c.state.reloading then
-		ammoLabel.Text = "Reloading..."
-	else
-		ammoLabel.Text = ("%d / %d"):format(c.state.ammo, c.state.reserve)
-	end
+	player:SetAttribute("HudWeaponId", c.config.id)
+	player:SetAttribute("HudMag", if c.config.class == "Melee" then nil else c.state.ammo)
+	player:SetAttribute("HudReserve", c.state.reserve)
+	player:SetAttribute("HudReloading", c.state.reloading == true)
 end
 
 local function playSound(id: string?, parent: Instance?)

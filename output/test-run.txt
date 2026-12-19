@@ -87,6 +87,24 @@ PASS addArmour clamps to max
 PASS shouldGoDowned
 PASS pickRespawnPoint uses checkpoint, falls back to DowntownSpawn
 10 passed, 0 failed
+=== Inventory (real Luau) ===
+PASS config limits are 4 hotbar and 8 backpack slots
+PASS weapons fill hotbar slots in order
+PASS full hotbar returns full + swapSlot and never exceeds the limit
+PASS swapIn replaces the slot and returns the displaced weapon
+PASS duplicate weapon is refused
+PASS items stack up to their max and spill into a new slot
+PASS full backpack: partial then full, never beyond 8 slots
+PASS a full backpack still tops up an existing partial stack
+PASS invalid input is rejected without changing state
+PASS move: into empty slot, swap, and merge stacks
+PASS drop: weapon, part of a stack, whole stack, empty/invalid
+PASS a drop frees room for a pickup that was full
+PASS consume removes across stacks
+PASS ammoLabel formats mag / reserve and is safe
+PASS every tier has a distinct colour through WeaponTiers.colorOf
+PASS every config stack size is a positive integer
+16 passed, 0 failed
 === LootTables (real Luau) ===
 PASS validate: shipped config has no errors
 PASS Downtown never rolls Rare/Epic/Legendary/Super weapons
@@ -284,3 +302,4 @@ PASS melee: same pipeline, no ammo use, no falloff, no reload
 PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
 PASS splash: damage is full at the centre, half at the edge, zero outside
 19 passed, 0 failed
+All src/**/*.luau files were compiled by the real Luau VM in this run (bundled by luau_run.mjs); --!strict type checking was NOT run.

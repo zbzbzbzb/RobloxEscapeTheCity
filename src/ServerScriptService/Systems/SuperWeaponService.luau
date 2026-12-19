@@ -14,7 +14,7 @@ local Sources = require(ReplicatedStorage.Configs.Weapons.SuperWeaponSources)
 local Balance = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local SuperWeaponUnlock = require(ReplicatedStorage.Shared.SuperWeaponUnlock)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
-local LootService = require(script.Parent.LootService)
+local InventoryService = require(script.Parent.InventoryService)
 
 local started = false
 local root: Folder? = nil
@@ -121,11 +121,11 @@ function SuperWeaponService.grant(player: Player, weaponId: string): boolean
 	if not config or config.tier ~= "Super" or not backpack or ownsWeapon(player, weaponId) then
 		return false
 	end
-	local tool = LootService.makeTool(weaponId)
-	if not tool then
+	-- Goes through the inventory (slot limit). A full hotbar swaps with the held weapon; the old one drops as a pickup.
+	local status = InventoryService.addWeapon(player, weaponId, true)
+	if status ~= "added" and status ~= "swapped" then
 		return false
 	end
-	tool.Parent = backpack
 	player:SetAttribute("Super_" .. weaponId, true)
 	notice(player, ("You found the %s!"):format(config.name))
 	return true
@@ -149,7 +149,7 @@ local function partsOf(player: Player): { [string]: number }
 end
 
 -- One-time-per-player pickup for keycards and crafting parts (the part stays for other players).
-local function buildPickup(parent: Instance, token: string, label: string, x: number, z: number, color: Color3, onTake: (Player) -> ())
+local function buildPickup(parent: Instance, token: string, label: string, x: number, z: number, color: Color3, onTake: (Player) -> boolean?)
 	local part = makePart("Pickup_" .. token, Vector3.new(1.5, 1.5, 1.5), x, z, 1, color, parent)
 	part.Material = Enum.Material.Neon
 	part.CanCollide = false
@@ -170,8 +170,10 @@ local function buildPickup(parent: Instance, token: string, label: string, x: nu
 		if not ok then
 			return
 		end
+		if onTake(player) == false then
+			return -- could not be given (e.g. backpack full): stays takeable
+		end
 		mine[token] = true
-		onTake(player)
 		notice(player, ("Picked up: %s"):format(label))
 	end)
 end
@@ -242,7 +244,10 @@ local function buildWorkbench(parent: Instance, weaponId: string, src: any)
 		local left = SuperWeaponUnlock.craft(parts, src.recipe)
 		if left and SuperWeaponService.grant(player, weaponId) then
 			for name, n in left do
-				player:SetAttribute("Part_" .. name, n)
+				local have = InventoryService.countOf(player, name)
+				if n < have then
+					InventoryService.consume(player, name, have - n)
+				end
 			end
 		end
 	end)
@@ -345,13 +350,17 @@ function SuperWeaponService.start()
 	for name, spot in Sources.KEYS do
 		buildPickup(folder, "Key_" .. name, name, spot.x, spot.z, Color3.fromRGB(255, 214, 0), function(player)
 			player:SetAttribute("Key_" .. name, true)
+			return true
 		end)
 	end
 	for name, spots in Sources.PARTS do
 		for i, spot in ipairs(spots) do
 			buildPickup(folder, ("Part_%s_%d"):format(name, i), name, spot.x, spot.z, Color3.fromRGB(0, 229, 255), function(player)
-				local n = player:GetAttribute("Part_" .. name)
-				player:SetAttribute("Part_" .. name, (if type(n) == "number" then n else 0) + 1)
+				if InventoryService.addItem(player, name, 1) < 1 then
+					notice(player, "Backpack full")
+					return false
+				end
+				return true
 			end)
 		end
 	end
