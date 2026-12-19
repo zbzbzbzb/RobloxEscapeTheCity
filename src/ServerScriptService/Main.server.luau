@@ -29,6 +29,9 @@ LootService.start()
 local SuperWeaponService = require(script.Parent.Systems.SuperWeaponService)
 SuperWeaponService.start()
 
+local ZoneGateService = require(script.Parent.Systems.ZoneGateService)
+ZoneGateService.start()
+
 local MonsterAiService = require(script.Parent.Systems.MonsterAiService)
 MonsterAiService.start()
 

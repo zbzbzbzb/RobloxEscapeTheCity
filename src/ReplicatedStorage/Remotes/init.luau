@@ -26,6 +26,8 @@ local NAMES = {
 	"MoveSlot",
 	"DropSlot",
 	"InventoryChanged",
+	"OpenGateKeypad",
+	"SubmitGateCode",
 }
 
 local container = script

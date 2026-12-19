@@ -51,7 +51,7 @@ local Config = {
 			categories = { weapon = 18, ammo = 30, medkit = 4, bandage = 24, armour = 4, key = 4, part = 0 },
 			weaponTiers = { Common = 75, Uncommon = 25 },
 			ammo = { PistolAmmo = 70, Shells = 30 },
-			keys = { "DowntownGarageKey" },
+			keys = { "DowntownGarageKey", "PoliceKeycard" },
 			parts = {},
 			armour = { min = 5, max = 15 },
 			ammoQty = { min = 6, max = 16 },

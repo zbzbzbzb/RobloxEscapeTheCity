@@ -302,4 +302,30 @@ PASS melee: same pipeline, no ammo use, no falloff, no reload
 PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
 PASS splash: damage is full at the centre, half at the edge, zero outside
 19 passed, 0 failed
-All src/**/*.luau files were compiled by the real Luau VM in this run (bundled by luau_run.mjs); --!strict type checking was NOT run.
+=== ZoneGates (real Luau) ===
+PASS exactly 4 gates on the 4 zone boundaries, centre to edge
+PASS the four gates use keycard, code, power and bridge
+PASS validate(config) returns no errors
+PASS validate with real zone bounds: every control, key and note sits in the `from` zone
+PASS validate catches a missing gate, a bad code, a wrong boundary and a duplicate id
+PASS validate catches a puzzle spot in the wrong zone
+PASS isValidCode: only 4 ASCII digits in a string
+PASS codeMatches: right code only, bad input never matches
+PASS notes: digits assembled in position order give the gate code
+PASS canInteract: alive, not downed, in range, not too fast
+PASS codeAttempt: five wrong codes lock the keypad, then it opens again
+PASS checkZone: nothing past a closed gate is allowed, gates must be opened in order
+PASS checkZone: the Gate zone and DeadZone need all four gates
+PASS highestAllowedZone follows the first closed gate
+PASS pushBack: puts the player inside the allowed ring on the same ray, never further out
+PASS pushBack from a fast vehicle deep inside a locked zone still lands in the allowed zone
+PASS super weapon sources are unchanged: three locked sources and the gate keys do not clash
+PASS gateForBoundary finds each gate and nothing for a non-boundary
+PASS canEnterZone: you cannot skip a ring
+PASS makeCode always gives 4 digits, even from a bad rand
+PASS checkCode rejects non-digits, wrong length and wrong types; a wrong code is just false
+PASS powerStep: switch before all fuses gives no power
+PASS powerStep: all fuses then switch powers; extra fuses are capped; input not mutated
+PASS canOperate: the bridge stays locked without power, even with the key
+PASS canOperate: keycard, range and already-open checks
+25 passed, 0 failed

@@ -7,6 +7,7 @@ local WeaponTiers = require("../src/ReplicatedStorage/Shared/WeaponTiers")
 local AmmoTypes = require("../src/ReplicatedStorage/Shared/AmmoTypes")
 local HealthConfig = require("../src/ReplicatedStorage/Shared/HealthConfig")
 local Sources = require("../src/ReplicatedStorage/Configs/Weapons/SuperWeaponSources")
+local ZoneGatesConfig = require("../src/ReplicatedStorage/Configs/Zones/ZoneGatesConfig")
 local VehicleSpawn = require("../src/ReplicatedStorage/Configs/Vehicles/VehicleSpawnConfig")
 
 local passed, failed = 0, 0
@@ -146,6 +147,7 @@ test("every rolled item id exists (ammo, healing, armour, key, part, weapon)", f
 	for id in Sources.KEYS do
 		keys[id] = true
 	end
+	keys[ZoneGatesConfig.GATES[1].key] = true
 	local counts: { [string]: number } = {}
 	for _, zone in ZONES do
 		local items = rollMany(zone, 11)

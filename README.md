@@ -684,3 +684,33 @@ Limited slots force a choice about what to carry. The server owns the state; the
 - [ ] Device emulator (Test > Device) with a phone (e.g. iPhone SE, Pixel) and a tablet, portrait and landscape: nothing overlaps the thumbstick or jump button, slots and buttons are comfortable to tap (>= 44 px), the panel fits the screen.
 - [ ] On a real phone: tap to equip, Bag opens, Drop works, no hover or keyboard needed.
 - [ ] Two players: each sees only their own inventory; spamming the remotes does not lag the server.
+
+## Zone gates and escape-room puzzles
+
+Each zone boundary has one barrier. A gate is only passable after its puzzle is solved; the zone behind it is enforced on the server, so walking, driving or riding a bike through the hologram does not help.
+
+| Gate | Boundary | Kind | Puzzle | Opens for |
+|---|---|---|---|---|
+| DowntownSuburbs "Police Checkpoint" | Downtown / Suburbs (z = -300) | Keycard | take `PoliceKeycard` from the police station locker (120, -90), swipe at the reader | that player |
+| SuburbsIndustrial "Suburb Lockdown Gate" | Suburbs / Industrial (z = 700) | Code | 4 notes `CodeNote_1..4` in Suburbs houses each show one digit (random code per server start); type the code on the keypad | that player |
+| IndustrialWastes "Industrial Blast Door" | Industrial / Wastes (z = 1100) | Power | collect 3 `Part_Fuse_n` (900,300), (600,850), (300,-900), insert them at the fuse panel, then throw the `GridSubstation` main switch (850, -850); switch before all fuses = no power | everyone (`GateOpen_IndustrialWastes`) |
+| WastesDeadZone "Collapsed Bridge" | Wastes / DeadZone (z = -1500) | Bridge | take `ControlRoomKey` (-400, -1250), hold the `BridgeControlRoom` lever (400, -1300) for 5 s (server re-checks); locked until the power gate is open: the deck lowers | everyone (`GateOpen_WastesDeadZone`) |
+
+- **Data:** `Configs/Zones/ZoneGatesConfig.luau` (exactly 4 gates, range 14, rate 0.5 s, 5 wrong codes -> 15 s lockout, push-back margin 20). **Pure rules:** `Shared/GateRules.luau` (`validate`, `isValidCode`, `codeMatches`, `noteText`, `canInteract`, `codeAttempt`, `checkZone`, `highestAllowedZone`, `pushBack`). **Service:** `Systems/ZoneGateService.luau`, started from `Main.server.luau`. **UI:** `UI/GateKeypad.client.luau` (display and input only); messages reuse the `SuperWeaponNotice` HUD.
+- **Remotes:** `OpenGateKeypad` (server to client), `SubmitGateCode` (client to server, 4-digit string only), `SuperWeaponNotice` for hints. Workspace attributes `GateOpen_<id>` for world gates; per-player `Gate_<id>` and `Key_<Name>`.
+- **Bunkers:** the existing super weapon bunkers (Railgun, Minigun, Tesla) are the super-weapon puzzles; this task did not change them.
+- **State:** items are player attributes `Key_<Name>` (same pattern as the super weapon keycards; they do not clash with `SuperWeaponSources.KEYS`); Player-scope gates set `Gate_<GateId>`; World-scope gates are server memory (not saved yet).
+- **Enforcement:** `ZoneService.ZoneChanged:Connect(...)` in `ZoneGateService.start()` calls `enforce`, which re-reads the zone from the character's position, and if a closed gate lies between the centre and that zone puts the player back on the same ray inside the highest allowed ring. A seated player moves with their vehicle (`PivotTo`, velocities zeroed; Car/Bike tagged model), otherwise they are stood up and teleported.
+- **Server checks:** every prompt and `SubmitGateCode` check alive, not `Downed`, distance to the control (<= 14) and a 0.5 s rate limit. `SubmitGateCode(gateId, code)` drops anything that is not a string of exactly 4 ASCII digits before touching state. Wrong codes are counted per player and gate.
+- **Super weapon bunkers** (`SuperWeaponService`, `SuperWeaponSources`) are unchanged: Railgun needs `WastesKeycard`, Minigun `FoundryKeycard`, Tesla the breaker order. The Wastes/Industrial bunkers sit behind these gates by zone, so they are reached in order.
+- **Known limits:** `ZoneGatesConfig` lives in ReplicatedStorage, so a cheater can read the code (move it to ServerStorage before launch). Player-scope barriers are a non-colliding hologram; only the zone push-back stops the player (a short flicker inside the zone is possible, one `CHECK_INTERVAL` = 0.35 s). Gate progress is not saved. Spawn/respawn is in Downtown so gates never trap a player.
+- **Tests:** `tests/ZoneGates.spec.luau` (25 tests; 291 PASS over 20 specs); `node output/luau_run.mjs /tmp/lw "$PWD" <specs>`; results in `output/test-run.txt`.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Rojo sync, Play: `workspace.Map.ZoneGates` has 4 barriers, 4 controls, 3 key pickups and 4 notes; nothing floats or sits in a wall (move x/z in `ZoneGatesConfig`).
+- [ ] Walk into Suburbs without the keycard: you are put back with the hint. Take the keycard, swipe, walk through. A second player still needs their own keycard.
+- [ ] Drive a car and ride a bike into a locked zone: vehicle and passengers are moved back, no flipping or stuck seat.
+- [ ] Keypad: opens from the prompt, digits only, closes. Wrong codes say "Wrong code", the 5th locks it for 15 s. Exploit try: `SubmitGateCode:FireServer("x", 12)` / `"12345"` / from far away / while downed does nothing.
+- [ ] Substation: switch without the fuse shows the hint; with the fuse the blast door opens for all players; bridge deck lowers and can be driven over.
+- [ ] Mobile keypad tap targets >= 44 px, fits phone portrait.
+- [ ] Art: real checkpoint, keypad, substation room, control room, bridge model; barrier heights across the whole ring road width.

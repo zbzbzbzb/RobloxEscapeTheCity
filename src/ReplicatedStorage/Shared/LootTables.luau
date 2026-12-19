@@ -4,6 +4,7 @@
 local Config = require(script.Parent.Parent.Configs.Loot.LootTablesConfig)
 local SuperWeaponSources = require(script.Parent.Parent.Configs.Weapons.SuperWeaponSources)
 local VehicleSpawnConfig = require(script.Parent.Parent.Configs.Vehicles.VehicleSpawnConfig)
+local ZoneGatesConfig = require(script.Parent.Parent.Configs.Zones.ZoneGatesConfig)
 local Balance = require(script.Parent.Parent.Configs.Monsters.CombatBalanceConfig)
 local AmmoTypes = require(script.Parent.AmmoTypes)
 local HealthConfig = require(script.Parent.HealthConfig)
@@ -300,6 +301,11 @@ function LootTables.validate(): { string }
 	end
 	for id in SuperWeaponSources.KEYS do
 		keyIds[id] = true
+	end
+	for _, g in ZoneGatesConfig.GATES do
+		if g.kind == "Keycard" then
+			keyIds[g.key] = true
+		end
 	end
 
 	-- containers

@@ -1,6 +1,6 @@
 // Runs the pure Luau specs on the REAL Luau VM (luau-web, a WASM build of Luau). It is not Lune and does not
 // type-check (--!strict is only a comment to the VM). Only modules that need no Roblox `game` can run.
-// SuperWeapons and VehicleSpawn get a stub Color3 because real Luau runners may have a read-only _G (WeaponTiers must not see one).
+// SuperWeapons, VehicleSpawn and ZoneGates get a stub Color3 because real Luau runners may have a read-only _G (WeaponTiers must not see one).
 // Usage: node luau_run.mjs <dir containing node_modules/luau-web> <repo> Spec1 Spec2 ...
 // Each spec and its transitive requires are bundled into one chunk, with a Luau-side require/cache.
 import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
@@ -32,7 +32,7 @@ if (process.env.DUMP) { fs.writeFileSync(process.env.DUMP, bundle('tests/' + spe
 let rc = 0;
 for (const spec of specs) {
   console.log('=== ' + spec + ' (real Luau) ===');
-  const state = await LuauState.createAsync({ print: (...a) => console.log(a.join('\t')), ...((spec === 'SuperWeapons' || spec === 'VehicleSpawn') ? { Color3: { fromRGB: () => ({}) } } : {}) });
+  const state = await LuauState.createAsync({ print: (...a) => console.log(a.join('\t')), ...((spec === 'SuperWeapons' || spec === 'VehicleSpawn' || spec === 'ZoneGates') ? { Color3: { fromRGB: () => ({}) } } : {}) });
   try { await state.loadstring(bundle(`tests/${spec}.spec.luau`), '=' + spec, true)(); }
   catch (e) { console.log('ERROR ' + e.message); rc = 1; }
 }
