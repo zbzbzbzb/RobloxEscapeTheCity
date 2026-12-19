@@ -16,7 +16,8 @@ gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
 local label = Instance.new("TextLabel")
 label.Size = UDim2.fromOffset(280, 32)
-label.Position = UDim2.new(0.5, -140, 0, 8)
+label.AnchorPoint = Vector2.new(1, 0) -- top-right: top-centre belongs to BossHud
+label.Position = UDim2.new(1, -8, 0, 8)
 label.BackgroundColor3 = Color3.new(0, 0, 0)
 label.BackgroundTransparency = 0.45
 label.TextColor3 = Color3.new(1, 1, 1)
@@ -83,8 +84,10 @@ local function refresh()
 		label.Text = "Night: survive! Dawn in " .. fmt(nightAt + Config.NIGHT_SECONDS - now)
 	elseif phase == "dawn" then
 		label.Text = "Dawn - night in " .. fmt(nightAt - now)
+	elseif phase == "dusk" then
+		label.Text = "Dusk - night in " .. fmt(nightAt - now)
 	else
-		label.Text = "Night in " .. fmt(nightAt - now)
+		label.Text = "Day - night in " .. fmt(nightAt - now)
 	end
 end
 

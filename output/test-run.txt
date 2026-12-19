@@ -1,4 +1,4 @@
-Compiling 96 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 98 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Bikes (real Luau) ===
 PASS Bicycle has 1 seat, Motorbike has 2
 PASS Motorbike is faster and more fragile than the default car
@@ -88,6 +88,21 @@ PASS addArmour clamps to max
 PASS shouldGoDowned
 PASS pickRespawnPoint uses checkpoint, falls back to DowntownSpawn
 10 passed, 0 failed
+=== Hud (real Luau) ===
+PASS dangerLevel: day levels rise with the ring (night-only zones one lower)
+PASS dangerLevel: night is always one higher, capped at 5
+PASS dangerLevel: dusk keeps the base level; labels and levels stay in 1..5
+PASS dangerLevel: never lower at night than by day, and Wastes/DeadZone never drop below 4
+PASS dangerLevel: unknown zone or bad input gives level 0 and never errors
+PASS night-only zones agree with DayNightMath.isNightDanger
+PASS zone names and order match the Zone configs
+PASS zoneBanner: shows on entering, not for same zone, unknown zone or bad type
+PASS compassHeading: -Z is north, +X east, +Z south, -X west
+PASS compassHeading: zero vector is N/0, result always in [0,360), tiny west of north wraps
+PASS exitHint: from the centre the exit is due east, 1,800 studs
+PASS exitHint: bearing follows the player; at the Gate it says so
+PASS relativeAngle wraps across north
+13 passed, 0 failed
 === Inventory (real Luau) ===
 PASS config limits are 4 hotbar and 8 backpack slots
 PASS weapons fill hotbar slots in order
@@ -382,4 +397,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 96 src files compiled on the real Luau VM
+All 98 src files compiled on the real Luau VM

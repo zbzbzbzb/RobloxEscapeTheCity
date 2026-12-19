@@ -797,3 +797,32 @@ Every field is validated and clamped on load by `SaveRules.sanitize`: unknown sa
 - [ ] Shut the server down (`BindToClose`) and confirm the save landed. 
 - [ ] Throttling: simulate DataStore errors (API access off, or many rapid saves) and confirm retries with growing waits, then a clear warning, with no data loss and no overwrite of the stored record.
 - [ ] Check that a super weapon with a full hotbar stays owned and appears after a slot frees; check kills from splash, pierce and chain hits count.
+
+## HUD
+Each HUD element has exactly one owner script (all under `StarterPlayer/StarterPlayerScripts/UI`). `ZoneHud` adds only what was missing; it does not duplicate health, ammo, the clock or the boss bar. Rules (pure, no Roblox services): `Shared/HudRules.luau` (`dangerLevel`, `zoneBanner`, `compassHeading`, `exitHint`); spec `tests/Hud.spec.luau`.
+
+| Element | Script | Source of data | Screen position |
+|---|---|---|---|
+| Health + armour bars, downed/healing status | `HealthHud` | Humanoid.Health, player attr `Armour`/`Downed` | bottom-left |
+| Ammo counter (the only one), weapon name, hotbar | `InventoryHud` | player attrs `HudWeaponId/HudMag/HudReserve` | bottom-centre |
+| Clock: `Day/Dusk - night in m:ss`, `Night: survive! Dawn in m:ss` | `DayNightHud` | Workspace attrs `DayPhase`, `NightStartsAt` | top-right (y 8) |
+| Phase banner (Dusk falls...) | `DayNightHud` | `Remotes.PhaseChanged` | 20% height |
+| Zone-name banner on entering | `ZoneHud` | `Remotes.ZoneChanged(zone, old)` | 30% height |
+| Danger pill (1-5, "Zone - Danger: High (4/5)") | `ZoneHud` | zone + Workspace attr `DayPhase` | top-right (y 46) |
+| Compass + exit direction/distance marker | `ZoneHud` | camera look vector, character position | top-right (y 78) |
+| Boss (Warden) health, plates, phase | `BossHud` | `Remotes.BossState` | top-centre |
+
+- **Danger:** base = ring number (Downtown 1 ... Dead Zone 5, Gate 5); night +1 (max 5); the night-only zones (Downtown/Suburbs/Industrial) are -1 by day/dawn (min 1). Wastes and Dead Zone never go below 4.
+- **Compass:** -Z is north (0°), +X east. The exit marker shows the Gate (+X wall, z = 0) within ±90° of where you look.
+- **Changes to existing HUDs:** the clock moved from top-centre to top-right (it overlapped the boss bar) and now names the phase ("Day - night in", "Dusk - night in"). `ZoneHud` hides the default Roblox player list (`SetCoreGuiEnabled`), because the top-right stack uses that space.
+- **Not done:** no minimap (compass only); no per-zone art.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Rojo sync, press Play: `ZoneHud` loads without Output errors and no old HUD vanished.
+- [ ] Walk Downtown to Suburbs and on: the zone banner shows once per entry and fades after ~3.5 s; it does not repeat when staying in the zone.
+- [ ] Danger pill changes at dusk/night (use `Workspace:SetAttribute("DayPhase", "night")` in the server console) and when crossing zones.
+- [ ] Compass turns with the camera; the exit marker points toward the +X Gate and the distance falls as you approach.
+- [ ] Nothing overlaps at 1280x720, a phone-size emulator and 4K: clock/pill/compass top-right, boss bar top-centre while the Warden fights, health bottom-left, hotbar/ammo bottom-centre.
+- [ ] Spawn the Warden: the boss bar is not covered by the clock; the zone banner and the Warden banner (40%) are readable.
+- [ ] Respawn after death: the pill and compass still show the right zone (late-join uses the `Zone` player attribute).
+- [ ] Hiding the default player list is acceptable (or move the stack).
