@@ -32,6 +32,9 @@ SuperWeaponService.start()
 local ZoneGateService = require(script.Parent.Systems.ZoneGateService)
 ZoneGateService.start()
 
+local SafehouseService = require(script.Parent.Systems.SafehouseService)
+SafehouseService.start()
+
 local MonsterAiService = require(script.Parent.Systems.MonsterAiService)
 MonsterAiService.start()
 

@@ -17,6 +17,7 @@ local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
 local EliteRules = require(ReplicatedStorage.Shared.EliteRules)
 local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterConfig)
 local HealthService = require(script.Parent.HealthService)
+local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 
 type Monster = {
 	model: Model,
@@ -276,6 +277,13 @@ end
 
 local function updateMonster(m: Monster, players: { any }, now: number)
 	local pos = m.root.Position
+	-- Monsters cannot enter a safehouse: put one that got inside back on the edge.
+	local outX, outZ = SafehouseRules.pushOut(pos.X, pos.Z)
+	if outX and outZ then
+		m.model:PivotTo(CFrame.new(outX, pos.Y, outZ))
+		m.waypoints = nil
+		pos = m.root.Position
+	end
 	local look = m.root.CFrame.LookVector
 	local monsterInfo = { pos = v3(pos), look = v3(look), stats = m.stats }
 
@@ -286,9 +294,10 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 		table.insert(facts, {
 			id = e.id,
 			pos = e.pos,
-			alive = e.alive,
+			-- A player inside a safehouse is not a valid target (not seen, not heard, never attacked).
+			alive = e.alive and not SafehouseRules.protects(e.vec.X, e.vec.Z),
 			downed = e.downed,
-			hasLineOfSight = close and e.alive and hasLineOfSight(m, e),
+			hasLineOfSight = close and e.alive and hasLineOfSight(m, e) and not SafehouseRules.protects(e.vec.X, e.vec.Z),
 			noise = noiseFor(e, now),
 			entry = e,
 		})
@@ -394,6 +403,9 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 		stopMoving(m)
 		if tracked and tracked.entry then
 			local p: Player = tracked.entry.player
+			if SafehouseRules.protects(tracked.entry.vec.X, tracked.entry.vec.Z) then
+				return -- last guard: nothing attacks a player inside a safehouse
+			end
 			-- Re-check range server-side right at the hit.
 			local flat = Vector3.new(tracked.entry.vec.X - pos.X, 0, tracked.entry.vec.Z - pos.Z).Magnitude
 			if flat <= m.stats.attackRange * AiConfig.ATTACK_HYSTERESIS then
@@ -447,7 +459,11 @@ local function spitAt(m: Monster, entry: any, plan: any)
 		local p: Player = entry.player
 		local ch = p.Character
 		local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
-		if hrp and hrp:IsA("BasePart") and (hrp.Position - landing).Magnitude <= sp.puddleRadius then
+		if
+			hrp
+			and hrp:IsA("BasePart")
+			and SafehouseRules.areaDamageAllowed(hrp.Position.X, hrp.Position.Z, landing.X, landing.Z, sp.puddleRadius)
+		then
 			HealthService.damage(p, plan.damage, m.model.Name)
 		end
 		local puddle = Instance.new("Part")
@@ -469,7 +485,13 @@ local function spitAt(m: Monster, entry: any, plan: any)
 					local c = pl.Character
 					local r = c and c:FindFirstChild("HumanoidRootPart")
 					local h = c and c:FindFirstChildOfClass("Humanoid")
-					if r and r:IsA("BasePart") and h and h.Health > 0 and (r.Position - landing).Magnitude <= sp.puddleRadius then
+					if
+						r
+						and r:IsA("BasePart")
+						and h
+						and h.Health > 0
+						and SafehouseRules.areaDamageAllowed(r.Position.X, r.Position.Z, landing.X, landing.Z, sp.puddleRadius)
+					then
 						HealthService.damage(pl, sp.puddleDps, m.model.Name)
 					end
 				end

@@ -1,3 +1,4 @@
+Compiling 93 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Bikes (real Luau) ===
 PASS Bicycle has 1 seat, Motorbike has 2
 PASS Motorbike is faster and more fragile than the default car
@@ -203,6 +204,36 @@ PASS rate and level rise outward Downtown -> DeadZone
 PASS levelStats scales hp and damage with level
 PASS bad input is safe
 24 passed, 0 failed
+=== Safehouses (real Luau) ===
+PASS config has exactly 5 safehouses in zone order
+PASS validate returns no errors for the real config, with the real zone bounds
+PASS validate catches a missing, extra, misnamed or overlapping safehouse
+PASS validate catches a bad radius, bad trader offer and a house outside its zone
+PASS houses sit on the MapBuilder checkpoint markers (mid-ring, z = 60)
+PASS spawner filter: candidates inside a safehouse are dropped, others kept
+PASS blocksSpawn refuses points inside radius + margin and allows points outside
+PASS blocksSpawn works for every safehouse and rejects bad input safely
+PASS protects: a player inside the radius cannot be attacked, outside can
+PASS pushOut: a monster inside is moved just outside on the same ray; outside is untouched
+PASS reached: only within UNLOCK_RADIUS of the marker
+PASS unlock: adds once, keeps order, ignores unknown names, does not mutate input
+PASS parse/serialize roundtrip drops junk and duplicates
+PASS respawn: nothing unlocked falls back to DowntownSpawn
+PASS respawn: uses the last unlocked safehouse
+PASS canUse: must be near the house and have it unlocked
+PASS rateOk: first request passes, a quick second is refused, later passes
+PASS request args: only whole numbers in range are accepted
+PASS stash: add stacks to the max, spills to new slots, reports what fitted
+PASS stash: a full stash accepts nothing more and stashRoom agrees
+PASS stash: take removes up to the stack, empties the slot, rejects bad slots
+PASS stash never creates or loses items on deposit then withdraw
+PASS trader: offers exist for 4 houses, DeadZone is stash only; offer items are known inventory ids
+PASS trader: offerOf and canTrade refuse bad index, missing cost and a full backpack
+PASS every safehouse sits inside its own zone for houseAt, and houseByName accepts both names
+PASS areaDamageAllowed: spit/puddle never hurt a player inside a safehouse, even if targeted at its edge
+PASS areaDamageAllowed: outside a safehouse and within radius is hurt; beyond radius is not
+PASS areaDamageAllowed: bad input is refused
+28 passed, 0 failed
 === SuperWeapons (real Luau) ===
 PASS 5 super configs: valid, ids match, tier Super, red-tier ammo/class known
 PASS config check rejects bad pierce, chain and nightMultiplier
@@ -329,3 +360,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
+All 93 src files compiled on the real Luau VM

@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local SpawnConfig = require(ReplicatedStorage.Configs.Monsters.SpawnConfig)
 local SpawnRules = require(ReplicatedStorage.Shared.SpawnRules)
 local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
+local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 local EliteRules = require(ReplicatedStorage.Shared.EliteRules)
 local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterConfig)
 local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
@@ -141,7 +142,10 @@ local function candidatePoints(zone: string, center: Vector3, count: number): { 
 			end
 		end
 	end
-	return points
+	-- Never spawn inside a safehouse (SafehouseRules owns the radius).
+	return SafehouseRules.filterSpawnPoints(points, function(v: Vector3)
+		return v.X, v.Z
+	end)
 end
 
 -- True when the player has an unobstructed line from their Head to the point.
@@ -336,8 +340,15 @@ function spawnMonster(player: Player, zone: string, id: string, level: number, p
 	if not stats then
 		return nil
 	end
+	if SafehouseRules.blocksSpawn(pos.X, pos.Z) then
+		return nil -- also covers spawnAt() and hive spawns
+	end
 	local model = makeModel(id)
 	pos = snapToCover(id, pos)
+	if SafehouseRules.blocksSpawn(pos.X, pos.Z) then
+		model:Destroy()
+		return nil
+	end
 	model:PivotTo(CFrame.new(pos))
 	model.Parent = folder
 	if not MonsterAiService.register(model, id) then

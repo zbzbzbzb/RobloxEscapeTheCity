@@ -28,6 +28,12 @@ local NAMES = {
 	"InventoryChanged",
 	"OpenGateKeypad",
 	"SubmitGateCode",
+	"OpenSafehouse",
+	"SafehouseNotice",
+	"StashChanged",
+	"StashDeposit",
+	"StashWithdraw",
+	"TraderTrade",
 }
 
 local container = script

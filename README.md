@@ -77,7 +77,7 @@ Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s
 - **Pure maths** (`Shared/HealthMath.luau`): `applyDamage(health, armour, dmg) -> (health, armour, absorbed)` (armour first, floor 0, negative/NaN damage ignored), `heal`, `addArmour` (clamped), `shouldGoDowned`, `pickRespawnPoint` (falls back to `DowntownSpawn`).
 - **Service** (`Systems/HealthService.luau`, `HealthService.start()` from `Main.server.luau`, idempotent). Any drop in `Humanoid.Health` is re-run through armour. Server API: `damage(player, amount)`, `addArmour(player, amount)`, `revive(target, rescuer?)`.
 - **HUD:** `UI/HealthHud.client.luau` (bars, heal progress, downed text; keys 4 = Bandage, 5 = Medkit; Downed banner with bleed-out countdown).
-- **Checkpoints:** `MapBuilder` makes one `Checkpoint_<Zone>` safehouse marker per zone (Downtown to DeadZone) in `Map.Checkpoints`, tagged `Checkpoint`. Touching one while alive sets the player attribute `LastCheckpoint`. On respawn the character is moved to that marker, or to `DowntownSpawn` if there is none (or it is missing).
+- **Checkpoints:** `MapBuilder` makes one `Checkpoint_<Zone>` safehouse marker per zone (Downtown to DeadZone) in `Map.Checkpoints`, tagged `Checkpoint`. `SafehouseService` unlocks a safehouse when you get near it and sets `LastCheckpoint`; on respawn `HealthService` moves the character to the last unlocked safehouse (`SafehouseRules.respawnName`), or to `DowntownSpawn` if none. See 'Safehouses and checkpoints'.
 
 **Loot is kept on death (`LOOT_ON_DEATH = "keep"`).** Why: there is no inventory system yet, so dropping has nothing to drop; the map is huge and the core loop is pushing outwards, so losing a legendary gun to a far-away corpse would punish players harshly; and a respawn at the last safehouse already costs time and distance. Armour is worn gear and resets to 0 on respawn. Revisit when inventory exists (`"drop"` is not implemented). Healing items are not consumed yet for the same reason: the server validates and applies them, but there is no stock to decrement.
 
@@ -714,3 +714,24 @@ Each zone boundary has one barrier. A gate is only passable after its puzzle is 
 - [ ] Substation: switch without the fuse shows the hint; with the fuse the blast door opens for all players; bridge deck lowers and can be driven over.
 - [ ] Mobile keypad tap targets >= 44 px, fits phone portrait.
 - [ ] Art: real checkpoint, keypad, substation room, control room, bridge model; barrier heights across the whole ring road width.
+
+## Safehouses and checkpoints
+
+One safehouse per zone (Downtown, Suburbs, Industrial, Wastes, DeadZone). A safehouse **is** the existing `Map.Checkpoints/Checkpoint_<Zone>` marker, so there is still only one respawn system (`HealthService`). Safehouses give a respawn point, a monster-free circle, a per-player stash and (4 of 5) a barter trader.
+
+- **Data:** `Configs/Zones/SafehouseConfig.luau` (5 houses at x = mid-ring, z = 60, radius 40; `UNLOCK_RADIUS` 18, `INTERACT_RANGE` 22, `RATE_SECONDS` 0.4, `STASH_SLOTS` 16, `SPAWN_MARGIN` 6). **Pure rules:** `Shared/SafehouseRules.luau` (`validate`, `blocksSpawn`, `filterSpawnPoints`, `protects`, `pushOut`, `reached`, `unlock`, `respawnName`, `canUse`, stash and trader helpers). **Service:** `Systems/SafehouseService.luau` (started from `Main.server.luau`). **UI:** `UI/SafehouseHud.client.luau`.
+- **Unlock:** a living player within 18 studs of the marker unlocks that house (player attribute `SafehouseUnlocked`, comma list) and `LastCheckpoint` is set to it, also when re-visiting an unlocked one. The old touch handler in `HealthService` was removed, so only one thing sets `LastCheckpoint`.
+- **Respawn:** `HealthService.placeAtRespawn` asks `SafehouseRules.respawnName`: `LastCheckpoint` if it is unlocked, else the most recently unlocked house, else `DowntownSpawn`.
+- **Monsters:** `MonsterSpawnerService` drops candidate points inside radius + margin (`SafehouseRules.filterSpawnPoints`, plus a check in `spawnMonster` that also covers `spawnAt`). `MonsterAiService` treats a player inside a radius as not alive/not visible (`SafehouseRules.protects`), re-checks before every attack, and pushes a monster that ends up inside back to the edge (`pushOut`). There is no physical wall.
+- **Stash / trader:** prompts on `Map.Safehouses/Stash_<Zone>` and `Trader_<Zone>` fire `OpenSafehouse`. Stash is per player, shared by all houses, backpack items only (no weapons), in server memory (not saved). Trader barters ammo/healing items (no currency exists).
+- **Remotes (all 6 in `NAMES`):** `OpenSafehouse`, `SafehouseNotice` (unlock banner), `StashChanged` (server to client); `StashDeposit(backpackSlot, qty)`, `StashWithdraw(stashSlot, qty)`, `TraderTrade(offerIndex)` (client to server). The server checks: character alive, not Downed, inside an unlocked house (radius + `INTERACT_RANGE`), whole-number slot/qty in range, one request per 0.4 s per player, then what the stash/backpack can hold. Refusal messages reuse `SuperWeaponNotice`.
+- **Tests:** `tests/Safehouses.spec.luau` (25 tests); `output/test-run.txt` has all 21 specs on the real Luau VM, 0 failed (the run output has no per-file compile lines, so "every `src` file compiled" is not confirmed). The services and UI were compiled, **not executed**.
+- **Known limits:** unlocks and stash are lost when the player leaves (saving belongs to the DataStore task); the trader is barter-only; there is no pure `trade` function (the server applies trades through `InventoryService`, tests cover `canTrade` only); `SafehouseConfig` is readable by clients; the props are greybox parts.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Rojo sync, Play: `workspace.Map.Safehouses` has 5 stash chests and 4 traders next to the green markers, not inside walls or floating.
+- [ ] Walk to each marker: "unlocked" notice, `SafehouseUnlocked` and `LastCheckpoint` attributes update. Die: you respawn at the last unlocked one; a fresh player respawns at DowntownSpawn.
+- [ ] At night stand inside each circle: no monster spawns in it, none walks in, none hits you; step out and they attack again. Check a ranged Spitter and a Wraith blink near the edge.
+- [ ] Stash: open, store a stack, take it back; fill the stash and the backpack, nothing is lost or duplicated. Trade each offer; refused when short of items or the backpack is full.
+- [ ] Exploits: fire `StashDeposit/StashWithdraw/TraderTrade` from far away, from a locked house, while downed, with bad/huge/non-number args and spammed: nothing happens.
+- [ ] Phone UI: panel fits, rows >= 44 px. Art: real safehouse buildings, lights and a visible boundary.

@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local Remotes = require(ReplicatedStorage.Remotes)
 local Config = require(ReplicatedStorage.Shared.HealthConfig)
 local HealthMath = require(ReplicatedStorage.Shared.HealthMath)
+local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 
 local DOWNED = Config.DOWNED
 
@@ -216,8 +217,10 @@ local function lookupRespawnPoints(): { [string]: Vector3 }
 end
 
 local function placeAtRespawn(player: Player, character: Model)
-	local last = player:GetAttribute("LastCheckpoint")
-	local point = HealthMath.pickRespawnPoint(lookupRespawnPoints(), if type(last) == "string" then last else nil)
+	-- Last unlocked safehouse (SafehouseRules), else DowntownSpawn. SafehouseService sets the two attributes.
+	local unlocked = SafehouseRules.parse(player:GetAttribute("SafehouseUnlocked"))
+	local name = SafehouseRules.respawnName(unlocked, player:GetAttribute("LastCheckpoint"))
+	local point = HealthMath.pickRespawnPoint(lookupRespawnPoints(), name)
 	if point then
 		character:PivotTo(CFrame.new(point + Vector3.new(0, 4, 0)))
 	end
@@ -338,18 +341,6 @@ local function onReviveRequest(player: Player, target: any)
 	end)
 end
 
-local function watchCheckpoint(part: Instance)
-	if not part:IsA("BasePart") then
-		return
-	end
-	part.Touched:Connect(function(hit)
-		local player = Players:GetPlayerFromCharacter(hit.Parent)
-		if player and isAlive(player) and player:GetAttribute("LastCheckpoint") ~= cpName(part) then
-			player:SetAttribute("LastCheckpoint", cpName(part))
-		end
-	end)
-end
-
 -- Safe to call more than once.
 function HealthService.start()
 	if started then
@@ -358,11 +349,6 @@ function HealthService.start()
 	started = true
 
 	Players.RespawnTime = Config.RESPAWN_DELAY
-
-	for _, part in CollectionService:GetTagged(Config.CHECKPOINT_TAG) do
-		watchCheckpoint(part)
-	end
-	CollectionService:GetInstanceAddedSignal(Config.CHECKPOINT_TAG):Connect(watchCheckpoint)
 
 	local function onPlayer(player: Player)
 		player.CharacterAdded:Connect(function(char)
