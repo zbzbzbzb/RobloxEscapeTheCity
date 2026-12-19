@@ -6,10 +6,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
+local HealthService = require(script.Parent.HealthService)
 local LootRules = require(ReplicatedStorage.Shared.LootRules)
+local LootTables = require(ReplicatedStorage.Shared.LootTables)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local WeaponTiers = require(ReplicatedStorage.Shared.WeaponTiers)
-local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 
 local started = false
@@ -162,6 +163,110 @@ function spawnPickup(region: BasePart, zone: string)
 	pickup.Parent = folder
 end
 
+-- ===== Containers (Crate / Locker / Car / Body) =====
+-- Server-only. A container is rolled when a player opens it (LootTables.rollContainer), every roll is applied once,
+-- then it closes and refills after its kind's respawn time.
+local CONTAINER_LOOK = {
+	Crate = { size = Vector3.new(3, 2.5, 3), color = Color3.fromRGB(139, 105, 60), label = "Crate" },
+	Locker = { size = Vector3.new(2, 5, 2), color = Color3.fromRGB(96, 125, 139), label = "Locker" },
+	Car = { size = Vector3.new(6, 3, 12), color = Color3.fromRGB(120, 60, 60), label = "Wrecked car" },
+	Body = { size = Vector3.new(2, 0.8, 5), color = Color3.fromRGB(80, 90, 70), label = "Body" },
+}
+
+-- Applies one rolled item to a player. Returns false if it could not be applied (nothing is granted then).
+local function applyItem(player: Player, item: LootTables.Item): boolean
+	local category = item.category
+	if category == "weapon" then
+		local config = WeaponConfigs.get(item.item)
+		local backpack = player:FindFirstChildOfClass("Backpack")
+		if not config or not backpack then
+			return false
+		end
+		makeTool(config).Parent = backpack
+	elseif category == "ammo" then
+		local key = "Ammo_" .. item.item
+		local current = player:GetAttribute(key)
+		player:SetAttribute(key, (if type(current) == "number" then current else 0) + item.qty)
+	elseif category == "medkit" or category == "bandage" then
+		return HealthService.addHealingItem(player, item.item, item.qty)
+	elseif category == "armour" then
+		HealthService.addArmour(player, item.qty)
+	elseif category == "key" then
+		player:SetAttribute("Key_" .. item.item, true)
+	elseif category == "part" then
+		local key = "Part_" .. item.item -- SuperWeaponService.partsOf reads this
+		local current = player:GetAttribute(key)
+		player:SetAttribute(key, (if type(current) == "number" then current else 0) + item.qty)
+	else
+		return false
+	end
+	return true
+end
+
+local function setContainerOpen(box: Part, open: boolean)
+	box:SetAttribute("Claimed", if open then true else nil)
+	box.Transparency = if open then 0.6 else 0
+	local prompt = box:FindFirstChildOfClass("ProximityPrompt")
+	if prompt then
+		prompt.Enabled = not open
+	end
+end
+
+local function onContainerTriggered(box: Part, kind: string, zone: string, player: Player)
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local distance = if root and root:IsA("BasePart") then (root.Position - box.Position).Magnitude else math.huge
+	local ok = LootRules.canPickUp(
+		distance,
+		isAlive(character) and player:GetAttribute("Downed") ~= true,
+		box:GetAttribute("Claimed"),
+		true
+	)
+	if not ok then
+		return
+	end
+	setContainerOpen(box, true) -- first valid trigger wins
+	for _, item in LootTables.rollContainer(zone, kind) do
+		applyItem(player, item)
+	end
+	local openedAt = os.clock()
+	box:SetAttribute("OpenedAt", openedAt)
+	local seconds = LootTables.respawnSeconds(kind) or 300
+	task.delay(seconds, function()
+		if started and box.Parent and LootTables.isRespawnReady(openedAt, os.clock(), kind) then
+			box:SetAttribute("OpenedAt", nil)
+			setContainerOpen(box, false)
+		end
+	end)
+end
+
+local function spawnContainer(region: BasePart, zone: string, kind: string)
+	local look = CONTAINER_LOOK[kind]
+	local spot = if region.Parent then randomSpot(region) else nil
+	if not look or not spot or not folder then
+		return
+	end
+	local box = Instance.new("Part")
+	box.Name = ("Container_%s_%s"):format(zone, kind)
+	box.Size = look.size
+	box.Position = spot + Vector3.new(0, look.size.Y / 2 - 1.5, 0)
+	box.Anchored = true
+	box.Color = look.color
+	box.Material = Enum.Material.Metal
+	box:SetAttribute("Kind", kind)
+	box:SetAttribute("Zone", zone)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Search"
+	prompt.ObjectText = look.label
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = box
+	prompt.Triggered:Connect(function(player: Player)
+		onContainerTriggered(box, kind, zone, player)
+	end)
+	box.Parent = folder
+end
+
 -- Safe to call more than once. Call after MapBuilder.build() so the ground exists for the raycasts.
 function LootService.start()
 	if started then
@@ -184,19 +289,26 @@ function LootService.start()
 			for _ = 1, LootRules.PICKUPS_PER_REGION do
 				spawnPickup(region, zone)
 			end
+			for kind, count in LootTables.containersPerRegion(zone) do
+				for _ = 1, count do
+					spawnContainer(region, zone, kind)
+				end
+			end
 		end
 	end
 end
 
--- Monster death drops: rolls the roster loot table and spawns one pickup per entry near `position`.
+-- Monster death drops: LootTables.rollMonsterDrop(monsterId, level) (roster loot + extras that grow with level),
+-- one pickup per entry near `position`. level defaults to the monster's hp-based level.
 -- Weapons become a Tool (WeaponId attr); ammo adds to the player attribute "Ammo_<AmmoId>" (no ammo inventory exists yet).
-function LootService.dropMonsterLoot(monsterId: string, position: Vector3)
+function LootService.dropMonsterLoot(monsterId: string, position: Vector3, level: number?)
 	if not folder then
 		return
 	end
-	for i, drop in MonsterRoster.rollLoot(monsterId) do
-		local config = if drop.kind == "weapon" then WeaponConfigs.get(drop.item) else nil
-		if drop.kind == "weapon" and not config then
+	local drops = LootTables.rollMonsterDrop(monsterId, level or LootTables.levelOfMonster(monsterId))
+	for i, drop in drops do
+		local config = if drop.category == "weapon" then WeaponConfigs.get(drop.item) else nil
+		if drop.category == "weapon" and not config then
 			continue
 		end
 		local color = if config then tierColor(config.tier) else Color3.fromRGB(230, 200, 80)
@@ -230,16 +342,9 @@ function LootService.dropMonsterLoot(monsterId: string, position: Vector3)
 				return
 			end
 			pickup:SetAttribute("Claimed", true)
-			if config then
-				local backpack = player:FindFirstChildOfClass("Backpack")
-				if not backpack then
-					pickup:SetAttribute("Claimed", nil)
-					return
-				end
-				makeTool(config).Parent = backpack
-			else
-				local key = "Ammo_" .. drop.item
-				player:SetAttribute(key, (player:GetAttribute(key) or 0) + drop.qty)
+			if not applyItem(player, drop) then
+				pickup:SetAttribute("Claimed", nil)
+				return
 			end
 			pickup:Destroy()
 		end)

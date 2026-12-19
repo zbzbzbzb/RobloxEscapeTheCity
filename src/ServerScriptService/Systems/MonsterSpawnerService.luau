@@ -368,7 +368,7 @@ function spawnMonster(player: Player, zone: string, id: string, level: number, p
 			playSound(model, id, "death")
 			local root = model.PrimaryPart
 			if root then
-				LootService.dropMonsterLoot(id, root.Position)
+				LootService.dropMonsterLoot(id, root.Position, stats.level)
 			end
 			release(model)
 			task.delay(5, function()

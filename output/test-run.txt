@@ -87,6 +87,24 @@ PASS addArmour clamps to max
 PASS shouldGoDowned
 PASS pickRespawnPoint uses checkpoint, falls back to DowntownSpawn
 10 passed, 0 failed
+=== LootTables (real Luau) ===
+PASS validate: shipped config has no errors
+PASS Downtown never rolls Rare/Epic/Legendary/Super weapons
+PASS DeadZone weapons are only Epic or Legendary (both appear)
+PASS Super weapons never roll in any zone, container or monster drop
+PASS Gate and unknown zones roll nothing
+PASS every rolled item id exists (ammo, healing, armour, key, part, weapon)
+PASS zones: items match their zone (keys and parts come from that zone's list)
+PASS all 4 container kinds exist with positive respawn times and item counts in range
+PASS rollContainer is deterministic for a seed
+PASS isRespawnReady: boundary at exactly the respawn time
+PASS higher monster level gives at least as many items per kill
+PASS higher monster level gives a non-lower average weapon tier (expected and sampled)
+PASS level scaling keeps zone rules: Downtown monsters at level 10 still drop only Common/Uncommon extras
+PASS monster drop at level 1 equals the roster loot; level and bad input are clamped
+PASS levelForHp rises with hp and stays in 1..MAX_LEVEL
+PASS validate catches a broken config
+16 passed, 0 failed
 === MonsterAi (real Luau) ===
 PASS canSee: inside range and cone
 PASS canSee: out of range, behind, blocked

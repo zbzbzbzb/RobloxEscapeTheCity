@@ -407,6 +407,34 @@ selene src
 4. Edit files in `src/`. Changes sync live.
 5. To build a place file: `rojo build default.project.json -o EscapeTheCity.rbxl`
 
+## Loot containers
+
+Task 19. Data: `Configs/Loot/LootTablesConfig.luau`. Pure rules (no Roblox globals): `Shared/LootTables.luau` (`rollContainer`, `rollMonsterDrop`, `isRespawnReady`, `validate`). Server wiring: `Systems/LootService.luau`.
+
+- `LootService.start()` spawns, inside every `workspace.Map.Regions.<Zone>Region_<n>` part, the containers listed below (Crate, Locker, Car, Body) as Parts with a `ProximityPrompt`. The old weapon pickups still spawn.
+- Opening is server-side: the Triggered handler re-checks `LootRules.canPickUp` (range, alive, not downed, not already opened), rolls once, applies each item once, then hides the container. It refills after its kind's timer (`isRespawnReady` is re-checked).
+- Respawn: Crate 300 s, Locker 420 s, Car 600 s, Body 240 s.
+- Items: weapon -> Tool via `makeTool`; ammo -> player attribute `Ammo_<id>`; medkit/bandage -> `HealthService.addHealingItem` (count attribute `Item_<Name>`, not consumed yet); armour -> `HealthService.addArmour`; key -> `Key_<id>`; crafting part -> `Part_<name>` (read by `SuperWeaponService`).
+- Monster drops: `dropMonsterLoot(monsterId, position, level)`. `MonsterSpawnerService` passes the spawned level. The roster drop always applies; higher levels raise ammo quantities, add `floor((level-1)/2)` zone-table items and shift weapon tiers up. Zero tier weights stay zero.
+- Rules: Downtown weapons only Common/Uncommon; DeadZone weapons only Epic/Legendary; Super never rolls; Gate and unknown zones roll nothing.
+
+| Zone | Containers per region | Weapon tier weights | Category weights |
+|---|---|---|---|
+| Downtown | Crate = 3, Locker = 2, Car = 2, Body = 1 | Common = 75, Uncommon = 25 | weapon = 18, ammo = 30, medkit = 4, bandage = 24, armour = 4, key = 4, part = 0 |
+| Suburbs | Crate = 3, Locker = 2, Car = 2, Body = 2 | Common = 40, Uncommon = 35, Rare = 20, Epic = 5 | weapon = 20, ammo = 28, medkit = 8, bandage = 18, armour = 8, key = 5, part = 3 |
+| Industrial | Crate = 3, Locker = 2, Car = 2, Body = 2 | Common = 20, Uncommon = 30, Rare = 30, Epic = 17, Legendary = 3 | weapon = 20, ammo = 24, medkit = 12, bandage = 12, armour = 12, key = 6, part = 6 |
+| Wastes | Crate = 2, Locker = 1, Car = 3, Body = 3 | Common = 8, Uncommon = 20, Rare = 32, Epic = 28, Legendary = 12 | weapon = 22, ammo = 22, medkit = 16, bandage = 6, armour = 14, key = 6, part = 8 |
+| DeadZone | Crate = 2, Locker = 1, Car = 2, Body = 3 | Epic = 60, Legendary = 40 | weapon = 26, ammo = 20, medkit = 20, bandage = 2, armour = 18, key = 6, part = 8 |
+
+### [HUMAN] Studio checklist for loot
+- [ ] Run the place with Rojo; confirm `workspace.Loot` holds `Container_<Zone>_<Kind>` parts in every region.
+- [ ] Open a Downtown crate: only Common/Uncommon weapons ever show. Open a Dead Zone body: Epic/Legendary only.
+- [ ] Check `Ammo_*`, `Key_*`, `Part_*`, `Item_*` attributes on the Player and that armour rises in the HUD.
+- [ ] Open a container, wait its respawn time, confirm it refills; check two players cannot both take one roll.
+- [ ] Kill a high-level monster vs a low-level one: more/better drops.
+- [ ] Check containers are not buried in or floating over map blockouts, and replace the plain Parts with art if wanted.
+- [ ] Decide whether healing items should be consumed from `Item_<Name>`.
+
 ## Manual steps (HUMAN)
 These need the Roblox Studio GUI and a Roblox account. They cannot be done on the Linux dev machine or by automation.
 1. Install Roblox Studio (Windows/macOS) and sign in.

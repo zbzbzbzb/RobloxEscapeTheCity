@@ -154,6 +154,18 @@ function HealthService.addArmour(player: Player, amount: number)
 	setArmour(player, HealthMath.addArmour(getArmour(player), Config.MAX_ARMOUR, amount))
 end
 
+-- Loot hands out healing items as a count attribute "Item_<Name>" (whitelisted by HealthConfig.HEALING_ITEMS).
+-- useHealingItem does not consume it yet; this is the single place that writes it.
+function HealthService.addHealingItem(player: Player, itemName: string, qty: number): boolean
+	if Config.HEALING_ITEMS[itemName] == nil or qty <= 0 then
+		return false
+	end
+	local key = "Item_" .. itemName
+	local current = player:GetAttribute(key)
+	player:SetAttribute(key, (if type(current) == "number" then current else 0) + qty)
+	return true
+end
+
 local function onHealthChanged(player: Player, state: State, newHealth: number)
 	if state.adjusting then
 		return
