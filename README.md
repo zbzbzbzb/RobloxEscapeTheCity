@@ -249,7 +249,7 @@ Penetration is the config's optional numeric `penetration`, else `TIER_PENETRATI
 | Id | Zone | HP | Resistance | Armour |
 |---|---|---|---|---|
 | Downtown_Shambler | Downtown | 60 | 0 | None |
-| Suburbs_Runner | Suburbs | 100 | 0.05 | Light |
+| Suburbs_Runner | Suburbs | 65 | 0.05 | Light |
 | Industrial_Brute | Industrial | 220 | 0.15 | Medium |
 | Wastes_Stalker | Wastes | 350 | 0.25 | Heavy |
 | DeadZone_Elite | DeadZone | 1200 | 0.5 | Elite |
@@ -376,7 +376,7 @@ Zone-based spawner: `SpawnConfig` (data), `SpawnRules` (pure logic, no Roblox AP
 - `MonsterSpawnerService.start()` (idempotent).
 
 ### Adding templates
-Put a model named exactly like the monster id in `ServerStorage/MonsterTemplates/` (needs a Humanoid and PrimaryPart/HumanoidRootPart). Without one, a block placeholder rig is built. Add new ids to SpawnConfig, `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
+Put a model in `ServerStorage/MonsterTemplates/` named after the roster entry's `model.template` (e.g. `Brute`, not `Industrial_Brute`) (needs a Humanoid and PrimaryPart/HumanoidRootPart). Without one, a block placeholder rig is built. Add new ids to SpawnConfig, `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
 
 ### Tests
 `tests/MonsterSpawner.spec.luau` (24 tests) covers the rules above. `output/test-run.txt` lists every test by name. It was run on the real Luau VM (luau-web WASM) through `output/luau_run.mjs`, which also compiles every file under `src/` (so the services are syntax-checked). It is not Lune, and `--!strict` is not type-checked. `MonsterSpawnerService` and the `Main.server.luau` call were compiled but **not executed** (they need Roblox).
@@ -415,3 +415,27 @@ These need the Roblox Studio GUI and a Roblox account. They cannot be done on th
 4. Run `rojo serve`, then click Connect in the plugin.
 5. Save the place, then **File > Publish to Roblox** to create or update the experience.
 6. Set up place settings (Studio API access for DataStores, max players) as needed.
+
+## Night monsters zones 1-3
+
+Data: `Configs/Monsters/MonsterRosterConfig.luau` (model, animations, sounds, special, loot) plus stats in `CombatBalanceConfig`, `MonsterAiConfig` and `SpawnConfig`. Logic: `Shared/MonsterRoster.luau` (`validate`, `rollLoot`, `timeToKill`, `attackKind`, `knockbackVelocity`, `projectilePlan`, `pickCover`). Spec: `tests/MonsterRoster.spec.luau`, `tests/MonsterRosterWiring.spec.luau`.
+
+**All model, animation and sound asset ids are placeholders (`rbxassetid://0`).** Until real assets exist, the spawner builds a coloured block rig and plays no sounds or animations.
+
+| Monster (zone, spawns) | HP / armour | Chase speed | Attack | Special | Loot (chance) | Pistol / Rifle / Shotgun / Sniper shots to kill |
+|---|---|---|---|---|---|---|
+| Shambler (Downtown, night) | 60 / None | 10 | 8 dmg, range 5 | Slow and weak | PistolAmmo 50%, Bat 5% | 4 / 3 / 1 / 1 |
+| Runner (Suburbs, night) | 65 / Light | 20 | 12 dmg, range 5 | Fastest | PistolAmmo 50%, Knife 6% | 4 / 3 / 1 / 1 |
+| Crawler (Suburbs, night) | 75 / Light | 14 | 14 dmg, range 4.5 | Hides under `CarCover` parts, ambush radius 12 | PistolAmmo 45%, Shells 30%, Revolver 4% | 5 / 4 / 2 / 1 |
+| Brute (Industrial, dusk and night) | 220 / Light | 15 | 25 dmg, range 6.5 | Knock-back 40 | RifleAmmo 60%, Shells 40%, Shotgun 8% | 15 / 11 / 4 / 3 |
+| Spitter (Industrial, dusk and night) | 110 / Light | 12 | 10 dmg, range 28 | Acid glob (range 40, 10 dmg), puddle 4 dps for 5 s, radius 5 | RifleAmmo 50%, SniperAmmo 20%, SMG 5% | 7 / 5 / 2 / 2 |
+
+Shots to kill come from `MonsterRoster.timeToKill` (damage scaling and armour penetration, no misses or headshots). Pistol is Common, Rifle and Sniper are Rare. Ammo drops add to a player attribute `Ammo_<id>`, and `WeaponService` does not read it yet. **Ammo drops are not usable yet:** no system consumes `Ammo_<id>`, so the player attribute is only a record until `WeaponService` reads it (follow-up task).
+
+### [HUMAN] checklist (suggest a separate art task)
+- [ ] Make or upload real meshes for the 5 monsters. Save them as `ServerStorage/MonsterTemplates/<Shambler|Runner|Crawler|Brute|Spitter>`, each with a Humanoid and HumanoidRootPart.
+- [ ] Make or upload animations (idle, walk, run, attack, death, plus Crawler hide/emerge and Spitter spit) and sounds (idle, aggro, attack, hurt, death), then replace every `rbxassetid://0` in `MonsterRosterConfig`.
+- [ ] Studio play-test: Brute knock-back strength and direction, with no flinging out of the map.
+- [ ] Studio play-test: Spitter acid (line of sight, glob hit, puddle damage over time, puddle cleanup).
+- [ ] Studio play-test: Crawler hiding under tagged `CarCover` cars, and whether the ambush reads fairly.
+- [ ] Play-test the loot drops and the feel of the time to kill.

@@ -31,9 +31,17 @@ return {
 			walkSpeed = 8, chaseSpeed = 20, sightRange = 70, sightAngle = 110, hearingRange = 55,
 			attackRange = 5, attackDamage = 12, attackCooldown = 1.1, giveUpDistance = 130, loseSightTime = 5, wanderRadius = 35,
 		},
+		Suburbs_Crawler = {
+			walkSpeed = 5, chaseSpeed = 14, sightRange = 25, sightAngle = 140, hearingRange = 45,
+			attackRange = 4.5, attackDamage = 14, attackCooldown = 1.2, giveUpDistance = 70, loseSightTime = 4, wanderRadius = 10,
+		},
+		Industrial_Spitter = {
+			walkSpeed = 7, chaseSpeed = 12, sightRange = 80, sightAngle = 110, hearingRange = 55,
+			attackRange = 28, attackDamage = 10, attackCooldown = 2.2, giveUpDistance = 140, loseSightTime = 6, wanderRadius = 30,
+		},
 		Industrial_Brute = {
 			walkSpeed = 7, chaseSpeed = 15, sightRange = 65, sightAngle = 100, hearingRange = 60,
-			attackRange = 6.5, attackDamage = 25, attackCooldown = 1.8, giveUpDistance = 140, loseSightTime = 7, wanderRadius = 30,
+			attackRange = 6.5, attackDamage = 25, attackCooldown = 1.8, knockback = 40, giveUpDistance = 140, loseSightTime = 7, wanderRadius = 30,
 		},
 		Wastes_Ghoul = {
 			walkSpeed = 8, chaseSpeed = 16, sightRange = 80, sightAngle = 120, hearingRange = 65,

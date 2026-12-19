@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 local LootRules = require(ReplicatedStorage.Shared.LootRules)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local WeaponTiers = require(ReplicatedStorage.Shared.WeaponTiers)
+local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 
 local started = false
@@ -184,6 +185,69 @@ function LootService.start()
 				spawnPickup(region, zone)
 			end
 		end
+	end
+end
+
+-- Monster death drops: rolls the roster loot table and spawns one pickup per entry near `position`.
+-- Weapons become a Tool (WeaponId attr); ammo adds to the player attribute "Ammo_<AmmoId>" (no ammo inventory exists yet).
+function LootService.dropMonsterLoot(monsterId: string, position: Vector3)
+	if not folder then
+		return
+	end
+	for i, drop in MonsterRoster.rollLoot(monsterId) do
+		local config = if drop.kind == "weapon" then WeaponConfigs.get(drop.item) else nil
+		if drop.kind == "weapon" and not config then
+			continue
+		end
+		local color = if config then tierColor(config.tier) else Color3.fromRGB(230, 200, 80)
+		local pickup = Instance.new("Part")
+		pickup.Name = ("Drop_%s"):format(drop.item)
+		pickup.Size = Vector3.new(1.5, 1.5, 1.5)
+		local angle = i * 2.4
+		pickup.Position = position + Vector3.new(math.cos(angle) * 2.5, 1.5, math.sin(angle) * 2.5)
+		pickup.Anchored = true
+		pickup.CanCollide = false
+		pickup.Color = color
+		pickup.Material = Enum.Material.Neon
+		pickup.Parent = folder
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.ActionText = "Take"
+		prompt.ObjectText = if config then config.name else ("%s x%d"):format(drop.item, drop.qty)
+		prompt.MaxActivationDistance = 10
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = pickup
+		prompt.Triggered:Connect(function(player: Player)
+			local character = player.Character
+			local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+			local distance = if root and root:IsA("BasePart") then (root.Position - pickup.Position).Magnitude else math.huge
+			local ok = LootRules.canPickUp(
+				distance,
+				isAlive(character) and player:GetAttribute("Downed") ~= true,
+				pickup:GetAttribute("Claimed"),
+				true
+			)
+			if not ok then
+				return
+			end
+			pickup:SetAttribute("Claimed", true)
+			if config then
+				local backpack = player:FindFirstChildOfClass("Backpack")
+				if not backpack then
+					pickup:SetAttribute("Claimed", nil)
+					return
+				end
+				makeTool(config).Parent = backpack
+			else
+				local key = "Ammo_" .. drop.item
+				player:SetAttribute(key, (player:GetAttribute(key) or 0) + drop.qty)
+			end
+			pickup:Destroy()
+		end)
+		task.delay(120, function()
+			if pickup.Parent then
+				pickup:Destroy()
+			end
+		end)
 	end
 end
 

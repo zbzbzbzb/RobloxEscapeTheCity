@@ -28,14 +28,16 @@ return {
 		},
 		Suburbs = {
 			monsters = {
-				{ id = "Suburbs_Runner", phases = { night = true }, weight = 1 },
+				{ id = "Suburbs_Runner", phases = { night = true }, weight = 2 },
+				{ id = "Suburbs_Crawler", phases = { night = true }, weight = 1 },
 			},
 			interval = 16, batch = 2, levelMin = 3, levelMax = 6,
 			nightCountMult = 1.5, nightLevelMult = 1,
 		},
 		Industrial = {
 			monsters = {
-				{ id = "Industrial_Brute", phases = { dusk = true, night = true }, weight = 1 },
+				{ id = "Industrial_Brute", phases = { dusk = true, night = true }, weight = 2 },
+				{ id = "Industrial_Spitter", phases = { dusk = true, night = true }, weight = 1 },
 			},
 			interval = 13, batch = 2, levelMin = 5, levelMax = 9,
 			nightCountMult = 2, nightLevelMult = 1.1,

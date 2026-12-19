@@ -7,11 +7,14 @@ local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local AiConfig = require(ReplicatedStorage.Configs.Monsters.MonsterAiConfig)
 local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local MonsterBrain = require(ReplicatedStorage.Shared.MonsterBrain)
+local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
+local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterConfig)
 local HealthService = require(script.Parent.HealthService)
 
 type Monster = {
@@ -290,10 +293,78 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 			-- Re-check range server-side right at the hit.
 			local flat = Vector3.new(tracked.entry.vec.X - pos.X, 0, tracked.entry.vec.Z - pos.Z).Magnitude
 			if flat <= m.stats.attackRange * AiConfig.ATTACK_HYSTERESIS then
-				HealthService.damage(p, action.damage, m.model.Name)
+				if MonsterRoster.attackKind(m.id) == "ranged" then
+					-- Needs a clear line; the spit uses roster projectile data (range/speed/acid).
+					local plan = MonsterRoster.projectilePlan(m.id, v3(pos), tracked.entry.pos)
+					if plan and hasLineOfSight(m, tracked.entry) then
+						spitAt(m, tracked.entry, plan)
+					end
+				else
+					HealthService.damage(p, action.damage, m.model.Name)
+					local kb = MonsterRoster.knockbackVelocity(m.id, v3(pos), tracked.entry.pos)
+					local hrp = tracked.entry.character:FindFirstChild("HumanoidRootPart")
+					if kb and hrp and hrp:IsA("BasePart") then
+						-- Impulse scaled by mass so the push is the same for every rig.
+						hrp:ApplyImpulse(fromTable(kb) * hrp.AssemblyMass)
+					end
+				end
 			end
 		end
 	end
+end
+
+-- Spitter: acid glob flies to where the target stood, damages on arrival if still near, leaves a DoT puddle.
+local function spitAt(m: Monster, entry: any, plan: any)
+	local origin = m.root.Position + Vector3.new(0, 2, 0)
+	local landing: Vector3 = entry.vec
+	local ball = Instance.new("Part")
+	ball.Name = "AcidGlob"
+	ball.Shape = Enum.PartType.Ball
+	ball.Size = Vector3.new(1, 1, 1)
+	ball.Color = Color3.fromRGB(110, 220, 60)
+	ball.Material = Enum.Material.Neon
+	ball.Anchored = true
+	ball.CanCollide = false
+	ball.Position = origin
+	ball.Parent = Workspace
+	local sp = (RosterConfig :: any)[m.id].special
+	local flight = math.max(plan.flightTime, 0.05)
+	TweenService:Create(ball, TweenInfo.new(flight, Enum.EasingStyle.Linear), { Position = landing }):Play()
+	task.delay(flight, function()
+		ball:Destroy()
+		local p: Player = entry.player
+		local ch = p.Character
+		local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") and (hrp.Position - landing).Magnitude <= sp.puddleRadius then
+			HealthService.damage(p, plan.damage, m.model.Name)
+		end
+		local puddle = Instance.new("Part")
+		puddle.Name = "AcidPuddle"
+		puddle.Shape = Enum.PartType.Cylinder
+		puddle.Size = Vector3.new(0.2, sp.puddleRadius * 2, sp.puddleRadius * 2)
+		puddle.CFrame = CFrame.new(landing) * CFrame.Angles(0, 0, math.pi / 2)
+		puddle.Color = Color3.fromRGB(110, 220, 60)
+		puddle.Transparency = 0.4
+		puddle.Anchored = true
+		puddle.CanCollide = false
+		puddle.Parent = Workspace
+		task.spawn(function()
+			local t = 0
+			while t < sp.puddleDuration and puddle.Parent do
+				task.wait(1)
+				t += 1
+				for _, pl in Players:GetPlayers() do
+					local c = pl.Character
+					local r = c and c:FindFirstChild("HumanoidRootPart")
+					local h = c and c:FindFirstChildOfClass("Humanoid")
+					if r and r:IsA("BasePart") and h and h.Health > 0 and (r.Position - landing).Magnitude <= sp.puddleRadius then
+						HealthService.damage(pl, sp.puddleDps, m.model.Name)
+					end
+				end
+			end
+			puddle:Destroy()
+		end)
+	end)
 end
 
 local function frameUpdate()

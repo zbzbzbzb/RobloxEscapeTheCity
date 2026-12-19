@@ -32,8 +32,10 @@ return {
 	-- armourClass is a key of ARMOUR_CLASSES.
 	MONSTERS = {
 		Downtown_Shambler = { zone = "Downtown", hp = 60, resistance = 0, armourClass = "None" },
-		Suburbs_Runner = { zone = "Suburbs", hp = 100, resistance = 0.05, armourClass = "Light" },
-		Industrial_Brute = { zone = "Industrial", hp = 220, resistance = 0.15, armourClass = "Medium" },
+		Suburbs_Runner = { zone = "Suburbs", hp = 65, resistance = 0.05, armourClass = "Light" },
+		Suburbs_Crawler = { zone = "Suburbs", hp = 75, resistance = 0, armourClass = "Light" }, -- ambush, hides under cars
+		Industrial_Spitter = { zone = "Industrial", hp = 110, resistance = 0.05, armourClass = "Light" }, -- ranged acid
+		Industrial_Brute = { zone = "Industrial", hp = 220, resistance = 0.15, armourClass = "Light" }, -- tanky via HP; Light so Common guns still hurt
 		Wastes_Ghoul = { zone = "Wastes", hp = 200, resistance = 0.15, armourClass = "Medium" }, -- weaker day type
 		Wastes_Stalker = { zone = "Wastes", hp = 350, resistance = 0.25, armourClass = "Heavy" },
 		Wastes_Broodmother = { zone = "Wastes", hp = 2500, resistance = 0.3, armourClass = "Heavy" }, -- boss, drops the Daybreaker

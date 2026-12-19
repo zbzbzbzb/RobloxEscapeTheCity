@@ -3,12 +3,17 @@
 -- candidate points, sight raycasts, template cloning, attributes, counts and despawning.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local SpawnConfig = require(ReplicatedStorage.Configs.Monsters.SpawnConfig)
 local SpawnRules = require(ReplicatedStorage.Shared.SpawnRules)
+local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
+local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterConfig)
+local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
+local LootService = require(script.Parent.LootService)
 local ZoneService = require(script.Parent.ZoneService)
 local DayNightService = require(script.Parent.DayNightService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
@@ -70,20 +75,23 @@ local function despawn(model: Model)
 	end
 end
 
--- Simple block rig used when ServerStorage/MonsterTemplates/<Id> is missing.
+-- Block rig from MonsterRosterConfig model data, used when ServerStorage/MonsterTemplates/<template> is missing.
 local function buildPlaceholder(id: string): Model
+	local data: any = (RosterConfig :: any)[id]
+	local size = if data then data.model.size else { 2, 2, 1 }
+	local c = if data then data.model.color else { 90, 40, 40 }
 	local model = Instance.new("Model")
 	model.Name = id
 	local root = Instance.new("Part")
 	root.Name = "HumanoidRootPart"
-	root.Size = Vector3.new(2, 2, 1)
-	root.Color = Color3.fromRGB(90, 40, 40)
+	root.Size = Vector3.new(size[1], size[2], size[3])
+	root.Color = Color3.fromRGB(c[1], c[2], c[3])
 	root.Parent = model
 	local head = Instance.new("Part")
 	head.Name = "Head"
-	head.Size = Vector3.new(1.2, 1.2, 1.2)
-	head.Color = Color3.fromRGB(120, 60, 60)
-	head.CFrame = root.CFrame * CFrame.new(0, 1.7, 0)
+	head.Size = Vector3.new(size[1] * 0.6, size[1] * 0.6, size[1] * 0.6)
+	head.Color = Color3.fromRGB(math.min(255, c[1] + 25), math.min(255, c[2] + 25), math.min(255, c[3] + 25))
+	head.CFrame = root.CFrame * CFrame.new(0, size[2] / 2 + size[1] * 0.3, 0)
 	head.Parent = model
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = root
@@ -91,15 +99,16 @@ local function buildPlaceholder(id: string): Model
 	weld.Parent = root
 	local hum = Instance.new("Humanoid")
 	hum.RigType = Enum.HumanoidRigType.R15
-	hum.HipHeight = 2
+	hum.HipHeight = size[2] / 2
 	hum.Parent = model
 	model.PrimaryPart = root
 	return model
 end
 
 local function makeModel(id: string): Model
+	local data: any = (RosterConfig :: any)[id]
 	local templates = ServerStorage:FindFirstChild("MonsterTemplates")
-	local template = templates and templates:FindFirstChild(id)
+	local template = templates and templates:FindFirstChild(if data then data.model.template else id)
 	if template and template:IsA("Model") then
 		return template:Clone()
 	end
@@ -139,12 +148,79 @@ local function isVisibleTo(point: Vector3, player: Player): boolean
 	return hit == nil
 end
 
+local function isPlaceholderId(v: any): boolean
+	return type(v) ~= "string" or v == "" or v == "rbxassetid://0"
+end
+
+-- Plays an animation track / sound only when the roster id is real (not rbxassetid://0).
+local function playAnimation(hum: Humanoid, id: string, name: string, looped: boolean): AnimationTrack?
+	local data: any = (RosterConfig :: any)[id]
+	local aid = data and data.animations[name]
+	if isPlaceholderId(aid) then
+		return nil
+	end
+	local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+	local anim = Instance.new("Animation")
+	anim.AnimationId = aid
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(anim)
+	end)
+	if not ok then
+		return nil
+	end
+	track.Looped = looped
+	track:Play()
+	return track
+end
+
+local function playSound(model: Model, id: string, name: string)
+	local data: any = (RosterConfig :: any)[id]
+	local sid = data and data.sounds[name]
+	local root = model.PrimaryPart
+	if isPlaceholderId(sid) or not root then
+		return
+	end
+	local sound = Instance.new("Sound")
+	sound.SoundId = sid
+	sound.RollOffMaxDistance = 80
+	sound.Parent = root
+	sound:Play()
+	sound.Ended:Once(function()
+		sound:Destroy()
+	end)
+end
+
+-- Crawler: prefer a spawn spot next to a CarCover part within range of the candidate.
+local function snapToCover(id: string, pos: Vector3): Vector3
+	local data: any = (RosterConfig :: any)[id]
+	local tag = data and data.special.hideTag
+	if not tag then
+		return pos
+	end
+	local covers: { any } = {}
+	local parts: { [any]: BasePart } = {}
+	for _, inst in CollectionService:GetTagged(tag) do
+		if inst:IsA("BasePart") then
+			local c = { x = inst.Position.X, y = inst.Position.Y, z = inst.Position.Z }
+			table.insert(covers, c)
+			parts[c] = inst
+		end
+	end
+	local best = MonsterRoster.pickCover({ x = pos.X, y = pos.Y, z = pos.Z }, covers, data.special.ambushRadius * 3)
+	if best then
+		local part = parts[best]
+		return part.Position + Vector3.new(0, 3, 0) + part.CFrame.RightVector * (part.Size.X / 2 + 2)
+	end
+	return pos
+end
+
 local function spawnMonster(player: Player, zone: string, id: string, level: number, pos: Vector3): boolean
 	local stats = SpawnRules.levelStats(id, level)
 	if not stats then
 		return false
 	end
 	local model = makeModel(id)
+	pos = snapToCover(id, pos)
 	model:PivotTo(CFrame.new(pos))
 	model.Parent = folder
 	if not MonsterAiService.register(model, id) then
@@ -153,8 +229,13 @@ local function spawnMonster(player: Player, zone: string, id: string, level: num
 	end
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
-		hum.MaxHealth = stats.hp
-		hum.Health = stats.hp
+		-- Base hp from CombatBalanceConfig; levelStats scales it for the spawn level.
+		local base = (CombatBalanceConfig.MONSTERS :: any)[id].hp
+		local hp = math.max(base, stats.hp)
+		hum.MaxHealth = hp
+		hum.Health = hp
+		playAnimation(hum, id, "idle", true)
+		playSound(model, id, "idle")
 	end
 	local nightOnly = SpawnRules.isNightOnly(zone, id)
 	model:SetAttribute("NightMonster", nightOnly)
@@ -166,6 +247,11 @@ local function spawnMonster(player: Player, zone: string, id: string, level: num
 	perPlayer[player] = (perPlayer[player] or 0) + 1
 	if hum then
 		hum.Died:Connect(function()
+			playSound(model, id, "death")
+			local root = model.PrimaryPart
+			if root then
+				LootService.dropMonsterLoot(id, root.Position)
+			end
 			release(model)
 			task.delay(5, function()
 				if model.Parent then
