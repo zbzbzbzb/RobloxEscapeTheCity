@@ -735,3 +735,65 @@ One safehouse per zone (Downtown, Suburbs, Industrial, Wastes, DeadZone). A safe
 - [ ] Stash: open, store a stack, take it back; fill the stash and the backpack, nothing is lost or duplicated. Trade each offer; refused when short of items or the backpack is full.
 - [ ] Exploits: fire `StashDeposit/StashWithdraw/TraderTrade` from far away, from a locked house, while downed, with bad/huge/non-number args and spammed: nothing happens.
 - [ ] Phone UI: panel fits, rows >= 44 px. Art: real safehouse buildings, lights and a visible boundary.
+
+## Saving progress
+
+Design for the DataStore save (task 23). This section is the contract: what lives in the save record and what is rebuilt on every join. The code (`SaveConfig`, `SaveRules`, `SaveService`) follows it. **Nothing here has run in Roblox Studio and no live DataStore was used.**
+
+A run is one life in the world from join to leave. Progress is what lets a returning player continue where the story left off; loadout is what makes each run a fresh scramble.
+
+| State | Where it lives now | Saved? | Notes |
+|---|---|---|---|
+| Unlocked safehouses | Player attribute `SafehouseUnlocked` (comma list, `SafehouseService`) | **Persists** | Saved as a list of zone names. Restored before the first respawn, so `SafehouseRules.respawnName` works on join. |
+| Last checkpoint | Player attribute `LastCheckpoint` | **Persists** | Only kept if that house is also in the unlocked list; otherwise falls back to the most recently unlocked house, then `DowntownSpawn`. |
+| Zone gates opened (player-scope: Police Checkpoint, Suburb Lockdown Gate) | Player attribute `Gate_<id>` | **Persists** | List of gate ids. |
+| Zone gates opened (world-scope: Industrial Blast Door, Collapsed Bridge) | Workspace attribute `GateOpen_<id>` and server memory | **Persists per player** | A player who opened or passed it gets `Gate_<id>` on join, which `ZoneGateService.isGateOpen` already honours. The world flag itself is not saved, so a new server starts closed until someone who opened it joins. |
+| Zones reached / best zone | Derived from the gates and `ZoneService` | **Persists** | `bestZone` = highest zone index entered (stat, never lowers). Unlocked zones are the gates above; there is no separate zone list. |
+| Stash (safehouse chests) | Server memory in `SafehouseService` (16 slots, backpack items only, no weapons) | **Persists** | List of `{id, count}`; validated against `InventoryConfig` stack limits on load. |
+| Owned super weapons | Player attributes `Super_<WeaponId>` | **Persists** | List of weapon ids. On join the Tool is re-granted through `InventoryService`/`LootService.makeTool` (a super weapon is never lost: if the hotbar has no free slot it stays owned and saved, but is not held until a slot is free; it is not moved to the stash). |
+| Keycards (`Key_<Name>`) and crafting parts (`Part_<Name>`) | Player attributes | **Resets** | One-time pickups for a run. Gates and weapons they unlocked stay unlocked, so the key has no further use. |
+| Super weapon puzzle progress (breaker order, boss damage share) | Server memory | **Resets** | |
+| Lifetime stats: kills, deaths, escapes, best zone, play time | Not tracked yet (`Escaped` attribute is set by `WardenService`) | **Persists** | Counters only increase; `SaveService` increments them from server events, never from client values. |
+| Carried hotbar weapons and backpack (ammo, healing items) | `InventoryService` | **Resets** | Fresh start each join; an escape-room survival run is about what you find. Only the stash and super weapons carry over. |
+| Ammo in hand (magazine, reserve, reloading) | `WeaponState`, `Ammo_<id>` attributes | **Resets** | |
+| Health, armour, downed state | `HealthService` attributes | **Resets** | Join with full health and no armour. |
+| Vehicles, fuel, vehicle keys | `CarService`, `VehicleSpawnerService` | **Resets** | Vehicles are world objects respawned by the spawner. |
+| Day/night clock | `DayNightService` | **Resets** | Server-wide, not a player property. |
+| Monsters, loot containers, boss state | Server | **Resets** | The Warden respawns each server start. |
+| Session lock, save version, last save time | Save record only | Persists (internal) | Not game state; used by `SaveService` (see below). |
+
+### Save record (data shape)
+One key per player, `Player_<UserId>`, in the store `EscapeTheCityProgress`. One plain table, no Instances:
+
+```lua
+{
+  version = 1,                       -- SaveConfig.SCHEMA_VERSION
+  lock = { jobId = "...", time = 0 },-- nil when released
+  safehouses = { "Suburbs", ... },   -- unlocked safehouse zone names
+  lastCheckpoint = "DowntownSpawn",
+  gates = { "PoliceCheckpoint", ... },
+  stash = { { id = "Bandage", count = 3 }, ... }, -- max 16 slots
+  superWeapons = { "<WeaponId>", ... },
+  stats = { kills, deaths, escapes, bestZone, playTime },
+}
+```
+
+Every field is validated and clamped on load by `SaveRules.sanitize`: unknown safehouse, gate, super weapon and item ids are dropped, stash counts are clamped to the stack limit, the stash to 16 slots, and stats to `0..MAX_STAT`. A missing, older, or corrupt record becomes defaults (`migrate` returns `new`, `ok`, `migrated`, `future` or `corrupt`). A record written by a **newer** version loads as a read-only default profile and is never overwritten. Per-run state (hotbar, backpack, ammo, health, armour, keys, vehicles) is not in the record at all.
+
+### Lock and retry behaviour
+- All reads and writes use `UpdateAsync` only (never `SetAsync`), so the transform sees the stored record and can refuse to write. The transforms live in `SaveRules` and return `(record or nil, reason)`; `nil` cancels the write.
+- **Join:** `acquireLock` takes the lock if it is empty, ours, or stale (older than 30 min); a fresh lock from another `JobId` returns `locked`. If it is still locked after all retries, the player is kicked with a message. Any other load failure means that session never saves, so a failed load cannot overwrite stored progress.
+- **Save:** `saveTransform` refuses with `lost lock` unless the stored lock is ours, and with `future version` for newer records. A `lost lock` stops saving for that session and is not retried. Each save refreshes the lock time.
+- **Release:** the final save on `PlayerRemoving` clears the lock in the same write; `releaseLock` clears it only if it is ours.
+- **Retries:** `withRetry(fn, 5, wait)` waits 1, 2, 4, 8 s (cap 16 s) between tries, then gives up and returns the last error. The in-memory profile is kept and the next autosave (every 120 s) tries again.
+- **Shutdown:** `BindToClose` saves every player and waits at most 25 s.
+- Kills, deaths, escapes and best zone are counted on the server only (`SaveService.addStat`, `noteZone`); `playTime` is accumulated by `SaveService`.
+- `SaveConfig` and `SaveRules` use no Roblox services, so they run in the Luau test harness (`tests/SaveData.spec.luau`) against a fake `UpdateAsync` store.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Use a **test place only** (not the live experience). In Game Settings > Security turn on *Enable Studio Access to API Services*. Turn it off again afterwards.
+- [ ] Studio with API access on: unlock a safehouse, open a gate, store a stash item, earn a super weapon, leave and rejoin: all return; hotbar, backpack, health and ammo do not.
+- [ ] Join the same account from two servers: the second refuses while the first holds the lock; after the first leaves it works.
+- [ ] Shut the server down (`BindToClose`) and confirm the save landed. 
+- [ ] Throttling: simulate DataStore errors (API access off, or many rapid saves) and confirm retries with growing waits, then a clear warning, with no data loss and no overwrite of the stored record.
+- [ ] Check that a super weapon with a full hotbar stays owned and appears after a slot frees; check kills from splash, pierce and chain hits count.

@@ -31,6 +31,7 @@ function ZoneChanged:Connect(fn: Listener)
 end
 
 local playerZones: { [Player]: string } = {}
+local SaveService = require(script.Parent.SaveService)
 local started = false
 
 local ZoneService = {
@@ -84,6 +85,7 @@ local function updatePlayer(player: Player)
 	end
 	playerZones[player] = zone
 	player:SetAttribute("Zone", zone)
+	SaveService.noteZone(player, zone)
 	for _, fn in table.clone(listeners) do
 		task.spawn(fn, player, zone, old)
 	end

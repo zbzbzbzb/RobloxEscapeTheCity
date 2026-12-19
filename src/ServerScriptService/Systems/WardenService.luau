@@ -13,6 +13,7 @@ local Balance = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local Warden = require(ReplicatedStorage.Shared.Warden)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local MonsterAiService = require(script.Parent.MonsterAiService)
+local SaveService = require(script.Parent.SaveService)
 local MonsterSpawnerService = require(script.Parent.MonsterSpawnerService)
 
 local BROADCAST_INTERVAL = 0.25
@@ -359,6 +360,7 @@ local function hookGate()
 		if p and Workspace:GetAttribute("WardenDefeated") == true and not escaped[p] then
 			escaped[p] = true
 			p:SetAttribute("Escaped", true)
+			SaveService.addStat(p, "escapes", 1)
 			Remotes.GameWon:FireClient(p, "Escaped")
 		end
 	end)

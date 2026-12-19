@@ -15,6 +15,8 @@ local Config = require(ReplicatedStorage.Configs.Zones.ZoneGatesConfig)
 local GateRules = require(ReplicatedStorage.Shared.GateRules)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local ZoneService = require(script.Parent.ZoneService)
+local SaveService = require(script.Parent.SaveService)
+local SaveRules = require(ReplicatedStorage.Shared.SaveRules)
 
 local started = false
 local worldOpen: { [string]: boolean } = {}
@@ -156,12 +158,14 @@ local function openWorldGate(gate: any)
 	Workspace:SetAttribute("GateOpen_" .. gate.id, true)
 	setBarrierOpen(gate, true)
 	for _, p in Players:GetPlayers() do
+		SaveService.markDirty(p)
 		notice(p, ("%s is open."):format(gate.name))
 	end
 end
 
 local function openPlayerGate(player: Player, gate: any)
 	player:SetAttribute("Gate_" .. gate.id, true)
+	SaveService.markDirty(player)
 	notice(player, ("%s unlocked."):format(gate.name))
 end
 
@@ -462,10 +466,30 @@ local function onSubmitCode(player: Player, gateId: any, code: any)
 end
 
 -- Safe to call more than once. Call after MapBuilder.build() and ZoneService.start().
+-- Save hooks. Gates a player has open (their own Gate_<id> or a world gate that is open) are saved per player; on join they
+-- come back as Gate_<id>, which isGateOpen already accepts.
+local function applySave(player: Player, profile: any)
+	for _, id in profile.gates do
+		player:SetAttribute("Gate_" .. id, true)
+	end
+end
+
+local function exportSave(player: Player, profile: any)
+	local open: { string } = {}
+	for id in SaveRules.validGates() do
+		if ZoneGateService.isGateOpen(player, id) then
+			table.insert(open, id)
+		end
+	end
+	table.sort(open)
+	profile.gates = open
+end
+
 function ZoneGateService.start()
 	if started then
 		return
 	end
+	SaveService.registerHook("gates", applySave, exportSave)
 	started = true
 	local errors = GateRules.validate(Config)
 	if #errors > 0 then

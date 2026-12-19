@@ -16,6 +16,7 @@ local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBal
 local WeaponSplash = require(ReplicatedStorage.Shared.WeaponSplash)
 local SuperWeaponMath = require(ReplicatedStorage.Shared.SuperWeaponMath)
 local SuperWeaponService = require(script.Parent.SuperWeaponService)
+local SaveService = require(script.Parent.SaveService)
 local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
 local HealthService = require(script.Parent.HealthService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
@@ -183,8 +184,12 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 		end
 	end
 	if dealt > 0 then
+		local wasAlive = hum.Health > 0
 		hum:TakeDamage(dealt)
 		SuperWeaponService.recordDamage(targetModel, shooter, dealt)
+		if wasAlive and hum.Health <= 0 then
+			SaveService.addStat(shooter, "kills", 1)
+		end
 	end
 	return dealt
 end

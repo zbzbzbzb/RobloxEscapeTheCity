@@ -3,7 +3,7 @@
 -- This service: unlocks a safehouse when a living player gets within UNLOCK_RADIUS (sets the player attributes
 -- SafehouseUnlocked and LastCheckpoint), builds a stash chest and (where configured) a trader next to each marker, and
 -- validates every stash/trader request. Monster rules (no spawn, no entry, no attack) live in SafehouseRules and are applied by
--- MonsterSpawnerService and MonsterAiService. All state is in server memory (not saved yet).
+-- MonsterSpawnerService and MonsterAiService. Unlocks, last checkpoint and stash are saved through SaveService hooks (README "Saving progress").
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -13,6 +13,7 @@ local Config = require(ReplicatedStorage.Configs.Zones.SafehouseConfig)
 local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 local InventoryRules = require(ReplicatedStorage.Shared.InventoryRules)
 local InventoryService = require(script.Parent.InventoryService)
+local SaveService = require(script.Parent.SaveService)
 
 local SafehouseService = {}
 
@@ -99,6 +100,7 @@ local function onDeposit(player: Player, slot: any, qty: any)
 	local removed = InventoryService.consume(player, entry.id, fits)
 	if removed > 0 then
 		SafehouseRules.stashAdd(stash, entry.id, removed)
+		SaveService.markDirty(player)
 	end
 	Remotes.StashChanged:FireClient(player, snapshot(player, house))
 end
@@ -117,6 +119,7 @@ local function onWithdraw(player: Player, slot: any, qty: any)
 	local added = InventoryService.addItem(player, entry.id, want)
 	if added > 0 then
 		SafehouseRules.stashTake(stash, slot, added)
+		SaveService.markDirty(player)
 	else
 		notice(player, "Your backpack is full.")
 	end
@@ -160,10 +163,12 @@ local function unlockCheck(player: Player)
 	local list, isNew = SafehouseRules.unlock(unlockedOf(player), house.name)
 	if isNew then
 		player:SetAttribute("SafehouseUnlocked", SafehouseRules.serialize(list))
+		SaveService.markDirty(player)
 		notice(player, house.name .. " safehouse unlocked. You will respawn here.")
 	end
 	if player:GetAttribute("LastCheckpoint") ~= house.checkpoint then
 		player:SetAttribute("LastCheckpoint", house.checkpoint)
+		SaveService.markDirty(player)
 	end
 end
 
@@ -214,6 +219,49 @@ local function build()
 	end
 end
 
+-- Save hooks. The stash is saved as a compact list and refilled into slots 1..n; unlocks merge with anything unlocked
+-- before the load finished, so nothing earned in that gap is lost.
+local function applySave(player: Player, profile: any)
+	local merged = unlockedOf(player)
+	for _, name in profile.safehouses do
+		merged = SafehouseRules.unlock(merged, name)
+	end
+	if #merged > 0 then
+		player:SetAttribute("SafehouseUnlocked", SafehouseRules.serialize(merged))
+	end
+	local house = SafehouseRules.houseByName(profile.lastCheckpoint)
+	if house and player:GetAttribute("LastCheckpoint") == nil and SafehouseRules.isUnlocked(merged, house.name) then
+		player:SetAttribute("LastCheckpoint", house.checkpoint)
+	end
+	local before = stashes[player] or SafehouseRules.newStash()
+	local stash = SafehouseRules.newStash()
+	for _, e in profile.stash do
+		SafehouseRules.stashAdd(stash, e.id, e.qty)
+	end
+	for i = 1, Config.STASH_SLOTS do
+		local e = before[i]
+		if e then
+			SafehouseRules.stashAdd(stash, e.id, e.qty)
+		end
+	end
+	stashes[player] = stash
+end
+
+local function exportSave(player: Player, profile: any)
+	profile.safehouses = unlockedOf(player)
+	local house = SafehouseRules.houseByName(player:GetAttribute("LastCheckpoint"))
+	profile.lastCheckpoint = if house then house.name else profile.lastCheckpoint
+	local list: { any } = {}
+	local stash = stashes[player] or {}
+	for i = 1, Config.STASH_SLOTS do
+		local e = stash[i]
+		if e then
+			table.insert(list, { id = e.id, qty = e.qty })
+		end
+	end
+	profile.stash = list
+end
+
 -- Safe to call more than once.
 function SafehouseService.start()
 	if started then
@@ -222,8 +270,10 @@ function SafehouseService.start()
 	started = true
 	build()
 
+	SaveService.registerHook("safehouse", applySave, exportSave)
+
 	local function onPlayer(player: Player)
-		stashes[player] = SafehouseRules.newStash()
+		stashes[player] = stashes[player] or SafehouseRules.newStash()
 	end
 	for _, p in Players:GetPlayers() do
 		onPlayer(p)

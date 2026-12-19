@@ -1,4 +1,4 @@
-Compiling 93 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 96 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Bikes (real Luau) ===
 PASS Bicycle has 1 seat, Motorbike has 2
 PASS Motorbike is faster and more fragile than the default car
@@ -234,6 +234,28 @@ PASS areaDamageAllowed: spit/puddle never hurt a player inside a safehouse, even
 PASS areaDamageAllowed: outside a safehouse and within radius is hurt; beyond radius is not
 PASS areaDamageAllowed: bad input is refused
 28 passed, 0 failed
+=== SaveData (real Luau) ===
+PASS key uses the prefix and user id
+PASS default profile is empty with the fallback checkpoint
+PASS MAX_STASH_SIZE matches SafehouseConfig.STASH_SLOTS
+PASS round trip through the store keeps the profile
+PASS serialized record is plain data with the schema version
+PASS unknown ids are dropped
+PASS stash is clamped in size and quantity
+PASS stats are clamped and non-numbers become 0
+PASS per-run fields are not saved
+PASS lock acquired when the record is empty
+PASS lock acquired when it is already ours (refreshes time)
+PASS stale lock of another job is taken over and data is kept
+PASS lock refused while another job holds a fresh lock
+PASS release clears only our own lock
+PASS save is refused once the lock is lost
+PASS a record from a newer version is read-only
+PASS withRetry succeeds after N-1 failures
+PASS withRetry gives up after N and does not wait after the last try
+PASS backoff doubles and is capped
+PASS migration from no version / version 0 / junk
+20 passed, 0 failed
 === SuperWeapons (real Luau) ===
 PASS 5 super configs: valid, ids match, tier Super, red-tier ammo/class known
 PASS config check rejects bad pierce, chain and nightMultiplier
@@ -360,4 +382,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 93 src files compiled on the real Luau VM
+All 96 src files compiled on the real Luau VM

@@ -15,6 +15,8 @@ local Balance = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local SuperWeaponUnlock = require(ReplicatedStorage.Shared.SuperWeaponUnlock)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local InventoryService = require(script.Parent.InventoryService)
+local SaveService = require(script.Parent.SaveService)
+local SaveRules = require(ReplicatedStorage.Shared.SaveRules)
 
 local started = false
 local root: Folder? = nil
@@ -127,6 +129,7 @@ function SuperWeaponService.grant(player: Player, weaponId: string): boolean
 		return false
 	end
 	player:SetAttribute("Super_" .. weaponId, true)
+	SaveService.markDirty(player)
 	notice(player, ("You found the %s!"):format(config.name))
 	return true
 end
@@ -325,11 +328,47 @@ function SuperWeaponService.recordDamage(model: Model, player: Player, amount: n
 end
 
 -- Safe to call more than once. Call after MapBuilder.build().
+-- Save hooks: ownership is the Super_<id> attribute. On load the owned weapons are handed back out once the inventory is
+-- ready; a weapon that finds no free hotbar slot stays owned (attribute kept, saved again) and is not lost.
+local function applySave(player: Player, profile: any)
+	for _, id in profile.superWeapons do
+		player:SetAttribute("Super_" .. id, true)
+	end
+	task.spawn(function()
+		for _ = 1, 60 do
+			if player.Parent ~= Players then
+				return
+			end
+			if player.Character and InventoryService.getState(player) and player:FindFirstChildOfClass("Backpack") then
+				break
+			end
+			task.wait(0.5)
+		end
+		for _, id in profile.superWeapons do
+			if player.Parent == Players then
+				SuperWeaponService.grant(player, id)
+			end
+		end
+	end)
+end
+
+local function exportSave(player: Player, profile: any)
+	local owned: { string } = {}
+	for id in SaveRules.validSuperWeapons() do
+		if player:GetAttribute("Super_" .. id) == true then
+			table.insert(owned, id)
+		end
+	end
+	table.sort(owned)
+	profile.superWeapons = owned
+end
+
 function SuperWeaponService.start()
 	if started then
 		return
 	end
 	started = true
+	SaveService.registerHook("superWeapons", applySave, exportSave)
 	local map = Workspace:FindFirstChild("Map") or Workspace
 	local folder = Instance.new("Folder")
 	folder.Name = "SuperWeapons"

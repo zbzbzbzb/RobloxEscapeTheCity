@@ -8,6 +8,10 @@ print(("[%s] server started with %d zones"):format(Constants.GAME_NAME, #Constan
 local MapBuilder = require(script.Parent.Systems.MapBuilder)
 MapBuilder.build()
 
+-- Save data first: the services below register their apply/export hooks with it.
+local SaveService = require(script.Parent.Systems.SaveService)
+SaveService.start()
+
 local ZoneService = require(script.Parent.Systems.ZoneService)
 ZoneService.start()
 
