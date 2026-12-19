@@ -187,6 +187,21 @@ PASS boss drop: only players with >= minShare of the damage, sorted; none when n
 PASS crafting: needs every part, consumes the recipe, does not change the input, extras kept
 PASS canClaim: range, alive, downed, already owned and bad input
 18 passed, 0 failed
+=== VehicleSpawn (real Luau) ===
+PASS validateAll: shipped config has no problems
+PASS validate rejects bad cap, unknown kind, spot outside zone, non-table
+PASS outer zones have a higher average vehicle tier (better or tougher)
+PASS Downtown has Bicycle and Car; Wastes/DeadZone reach ArmouredTruck and Motorbike
+PASS locked fraction and fuel amount never drop going outwards
+PASS rollKind: deterministic weighted pick, ends of range, Gate and bad input
+PASS rollKind: frequencies match weights over a sweep
+PASS canSpawn enforces the cap exactly
+PASS isAbandoned: needs empty time AND no player nearby
+PASS needsKey / hasKey follow the Key_<id> attribute pattern
+PASS refuel adds and clamps to tankSize; bad input is safe
+PASS every locked-capable zone's keys exist with spots in House/Garage
+PASS every kind and zone referenced exists in the Bike/Car/Zones configs
+13 passed, 0 failed
 === Warden (real Luau) ===
 PASS config: Gate_Warden id is still in balance and AI configs
 PASS scaledHp rises with players and stops at the cap

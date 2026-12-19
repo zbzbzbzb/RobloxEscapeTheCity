@@ -40,3 +40,6 @@ VehicleService.start()
 
 local CarService = require(script.Parent.Systems.CarService)
 CarService.start()
+
+local VehicleSpawnerService = require(script.Parent.Systems.VehicleSpawnerService)
+VehicleSpawnerService.start()

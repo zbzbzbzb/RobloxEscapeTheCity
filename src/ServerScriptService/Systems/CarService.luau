@@ -16,10 +16,11 @@ local Workspace = game:GetService("Workspace")
 local Remotes = require(ReplicatedStorage.Remotes)
 local CarConfig = require(ReplicatedStorage.Configs.Vehicles.CarConfig)
 local CarMath = require(ReplicatedStorage.Shared.CarMath)
-local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local HealthService = require(script.Parent.HealthService)
 local WeaponService = require(script.Parent.WeaponService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
+local VehicleAccess = require(script.Parent.VehicleAccess)
+local Rules = require(ReplicatedStorage.Shared.VehicleSpawnRules)
 
 local CarService = {}
 
@@ -45,6 +46,7 @@ type Car = {
 local cars: { [Model]: Car } = {}
 local started = false
 local VEHICLE_TAG = "Car"
+local destroyedHandler: ((Model) -> ())? = nil
 
 local function part(name: string, size: Vector3, color: Color3, parent: Instance): Part
 	local p = Instance.new("Part")
@@ -350,9 +352,92 @@ local function destroyCar(car: Car)
 	for _, cn in car.conns do
 		cn:Disconnect()
 	end
-	task.delay(CarConfig.RESPAWN_SECONDS, function()
-		CarService.spawnCar(car.config.id, car.spawnCFrame)
-	end)
+	if destroyedHandler then
+		-- VehicleSpawnerService owns respawning: the slot is freed and refilled under the server cap.
+		destroyedHandler(car.model)
+	else
+		task.delay(CarConfig.RESPAWN_SECONDS, function()
+			CarService.spawnCar(car.config.id, car.spawnCFrame)
+		end)
+	end
+end
+
+function CarService.setDestroyedHandler(fn: ((Model) -> ())?)
+	destroyedHandler = fn
+end
+
+-- Live (not destroyed) cars and trucks.
+function CarService.count(): number
+	local n = 0
+	for _, car in cars do
+		if not car.destroyed then
+			n += 1
+		end
+	end
+	return n
+end
+
+function CarService.isTracked(model: Model): boolean
+	return cars[model] ~= nil
+end
+
+-- os.clock() time the car was last left empty, or nil when someone is in it (or it was never used).
+function CarService.emptySince(model: Model): number?
+	local car = cars[model]
+	return if car then car.emptySince else nil
+end
+
+-- Removes a car quietly (no explosion, no respawn). Used for abandoned cars.
+function CarService.despawn(model: Model)
+	local car = cars[model]
+	if not car or car.destroyed then
+		return
+	end
+	car.destroyed = true
+	ejectAll(car, false)
+	cars[model] = nil
+	for _, cn in car.conns do
+		cn:Disconnect()
+	end
+	model:Destroy()
+end
+
+-- Sets the tank to `fraction` of full (spawn roll). No-op for fuel-less kinds.
+function CarService.setFuelFraction(model: Model, fraction: number)
+	local car = cars[model]
+	if car and CarMath.fuelEnabled(car.config) then
+		car.fuel = Rules.refuel(0, CarMath.fullTank(car.config) * fraction, CarMath.fullTank(car.config))
+		model:SetAttribute("Fuel", car.fuel)
+	end
+end
+
+-- The car the player sits in, else the nearest car within `range` studs of `position`.
+function CarService.findFor(position: Vector3, seatPart: BasePart?, range: number): Model?
+	if seatPart then
+		local m = seatPart:FindFirstAncestorOfClass("Model")
+		if m and cars[m] and not cars[m].destroyed then
+			return m
+		end
+	end
+	local best, bestD = nil, range
+	for m, car in cars do
+		local d = (car.body.Position - position).Magnitude
+		if not car.destroyed and d <= bestD then
+			best, bestD = m, d
+		end
+	end
+	return best
+end
+
+-- Adds `amount` fuel clamped to tankSize. Returns the new fuel, or nil when the car takes no fuel.
+function CarService.addFuel(model: Model, amount: number): number?
+	local car = cars[model]
+	if not car or car.destroyed or not CarMath.fuelEnabled(car.config) then
+		return nil
+	end
+	car.fuel = Rules.refuel(car.fuel, amount, CarMath.fullTank(car.config))
+	model:SetAttribute("Fuel", car.fuel)
+	return car.fuel
 end
 
 function CarService.damageCar(car: Car, amount: number)
@@ -402,6 +487,10 @@ local function humanoidOf(player: Player): Humanoid?
 end
 
 local function onSeatChanged(car: Car, seatName: string)
+	local seat = car.seats[seatName]
+	if seat and seat.Occupant ~= nil and not VehicleAccess.checkOccupant(car.model, seat.Occupant) then
+		return -- locked and the occupant has no key: they are stood up, this fires again with an empty seat
+	end
 	updatePrompts(car)
 	if seatName == "Driver" then
 		setNetworkOwner(car) -- SetNetworkOwner(driver) on sit, SetNetworkOwner(nil) when the seat empties
@@ -418,6 +507,9 @@ end
 local function tryEnter(car: Car, player: Player, driverOnly: boolean)
 	local hum = humanoidOf(player)
 	if not hum or car.destroyed or hum.SeatPart ~= nil then
+		return
+	end
+	if not VehicleAccess.allowed(player, car.model) then
 		return
 	end
 	local root = hum.RootPart
@@ -531,13 +623,6 @@ local function step(car: Car, dt: number)
 		car.flippedFor = 0
 	end
 
-	if car.emptySince and os.clock() - car.emptySince >= CarConfig.ABANDON_SECONDS then
-		if (car.body.Position - car.spawnCFrame.Position).Magnitude > 20 then
-			car.model:PivotTo(car.spawnCFrame)
-			car.body.AssemblyLinearVelocity = Vector3.zero
-		end
-		car.emptySince = os.clock()
-	end
 end
 
 local function addPrompt(car: Car, name: string, action: string, driverOnly: boolean)
@@ -587,17 +672,6 @@ function CarService.spawnCar(kind: string, cf: CFrame): Model
 	return car.model
 end
 
-local function spawnAll()
-	for _, s in CarConfig.SPAWNS do
-		local cfg = ZoneMap.getConfig(s.zone)
-		if cfg then
-			local mid = (cfg.innerHalfSize + cfg.outerHalfSize) / 2
-			local y = (CarConfig :: any)[s.kind].wheelRadius + 1
-			CarService.spawnCar(s.kind, CFrame.new(Vector3.new(s.x + 40, y, mid + s.z)))
-		end
-	end
-end
-
 -- Safe to call more than once.
 function CarService.start()
 	if started then
@@ -635,7 +709,6 @@ function CarService.start()
 			end
 		end
 	end)
-	spawnAll()
 end
 
 return CarService

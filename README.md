@@ -613,3 +613,18 @@ When the driver seat gets an occupant, `CarService` calls `body:SetNetworkOwner(
 - [ ] Window shooting: a passenger can fire at monsters, bullets don't hit the own vehicle, the driver can't fire.
 - [ ] Hound/monster chase at vehicle speed, flip recovery, abandoned vehicle goes home.
 - [ ] Art, sounds, tune hp/speed/fuel numbers. Vehicles are block placeholders.
+
+## Vehicle spawns, keys and fuel
+All world vehicles come from `Configs/Vehicles/VehicleSpawnConfig.luau` via `Systems/VehicleSpawnerService.luau` (started last in `Main.server.luau`, `start()` is idempotent). `VehicleService`/`CarService` no longer spawn anything themselves. Pure rules: `Shared/VehicleSpawnRules.luau`; spec `tests/VehicleSpawn.spec.luau`.
+
+- **Spawns:** each zone has slots and a weighted table (outer zones: better/tougher kinds; the Gate has none). `MAX_VEHICLES_PER_SERVER` (24) is checked against live bikes + cars before every spawn.
+- **Abandoned / destroyed:** every `RESPAWN_CHECK_INTERVAL` s a vehicle empty for `ABANDON_SECONDS` with no player within `ABANDON_MIN_PLAYER_DIST` is despawned (no explosion). A destroyed vehicle also frees its slot (the old per-service respawn and teleport-home are gone). Free slots refill with a fresh roll after `RESPAWN_DELAY`.
+- **Keys:** a locked vehicle has the model attribute `RequiredKey = <id>`. `Systems/VehicleAccess.luau` refuses the Ride/Drive/Passenger prompts without the player attribute `Key_<id>` (notice via `SuperWeaponNotice`) and stands up anyone who sits some other way (walking into a seat). Keys are yellow pickups at random House/Garage spots; the prompt checks alive, not downed, in range (as `SuperWeaponService`).
+- **Fuel:** red jerry cans refuel the car the player sits in or stands next to (14 studs), clamped to `tankSize`, then vanish and return after `FUEL_PICKUP.respawnSeconds`. Bikes use no fuel.
+
+### [HUMAN] Studio checklist
+- [ ] Play: vehicles appear in every zone ring except the Gate, never more than 24 (`#CollectionService:GetTagged("Car")` + `"Bike"`).
+- [ ] A locked vehicle (attribute `RequiredKey`): prompt and walking into the seat both refuse without the key, with a notice; after taking the key pickup it works.
+- [ ] Key and jerry-can spots sit inside real houses/garages (not in walls/underground); move the x/z in the config if not.
+- [ ] Leave a vehicle > 2 min away from all players: it disappears and another spawns in a free slot after ~30 s. Blow one up: same.
+- [ ] Jerry can: fills a half-empty car, a full tank is refused, fuel never exceeds `MaxFuel`; the can respawns.

@@ -15,9 +15,9 @@ local Workspace = game:GetService("Workspace")
 local Remotes = require(ReplicatedStorage.Remotes)
 local BikeConfig = require(ReplicatedStorage.Configs.Vehicles.BikeConfig)
 local BikeMath = require(ReplicatedStorage.Shared.BikeMath)
-local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local HealthService = require(script.Parent.HealthService)
 local WeaponService = require(script.Parent.WeaponService)
+local VehicleAccess = require(script.Parent.VehicleAccess)
 
 local VehicleService = {}
 
@@ -43,6 +43,7 @@ type Bike = {
 local bikes: { [Model]: Bike } = {}
 local started = false
 local VEHICLE_TAG = "Bike"
+local destroyedHandler: ((Model) -> ())? = nil
 
 local function part(name: string, size: Vector3, color: Color3, parent: Instance): Part
 	local p = Instance.new("Part")
@@ -272,10 +273,55 @@ local function destroyBike(bike: Bike)
 	for _, c in bike.conns do
 		c:Disconnect()
 	end
-	-- Rebuild from the same spawn after RESPAWN_SECONDS.
-	task.delay(BikeConfig.RESPAWN_SECONDS, function()
-		VehicleService.spawnBike(bike.config.id, bike.spawnCFrame)
-	end)
+	if destroyedHandler then
+		-- VehicleSpawnerService owns respawning: the slot is freed and refilled under the server cap.
+		destroyedHandler(bike.model)
+	else
+		task.delay(BikeConfig.RESPAWN_SECONDS, function()
+			VehicleService.spawnBike(bike.config.id, bike.spawnCFrame)
+		end)
+	end
+end
+
+-- The spawner registers one callback that runs after a bike is destroyed (the model is already gone).
+function VehicleService.setDestroyedHandler(fn: ((Model) -> ())?)
+	destroyedHandler = fn
+end
+
+-- Live (not destroyed) bikes.
+function VehicleService.count(): number
+	local n = 0
+	for _, bike in bikes do
+		if not bike.destroyed then
+			n += 1
+		end
+	end
+	return n
+end
+
+function VehicleService.isTracked(model: Model): boolean
+	return bikes[model] ~= nil
+end
+
+-- os.clock() time the bike was last left empty, or nil when someone is on it (or it was never ridden).
+function VehicleService.emptySince(model: Model): number?
+	local bike = bikes[model]
+	return if bike then bike.emptySince else nil
+end
+
+-- Removes a bike quietly (no explosion, no respawn). Used for abandoned bikes.
+function VehicleService.despawn(model: Model)
+	local bike = bikes[model]
+	if not bike or bike.destroyed then
+		return
+	end
+	bike.destroyed = true
+	ejectAll(bike, false)
+	bikes[model] = nil
+	for _, c in bike.conns do
+		c:Disconnect()
+	end
+	model:Destroy()
 end
 
 function VehicleService.damageBike(bike: Bike, amount: number)
@@ -293,6 +339,9 @@ local function exitPosition(bike: Bike, seatName: string): CFrame
 end
 
 local function onSeatChanged(bike: Bike, seat: Seat, seatName: string)
+	if seat.Occupant ~= nil and not VehicleAccess.checkOccupant(bike.model, seat.Occupant) then
+		return -- locked and the rider has no key: they are stood up, this fires again with an empty seat
+	end
 	updatePrompts(bike)
 	setNetworkOwner(bike)
 	if seat.Occupant == nil then
@@ -309,6 +358,9 @@ end
 local function tryEnter(bike: Bike, player: Player, wantSeat: string)
 	local hum = humanoidOf(player)
 	if not hum or bike.destroyed or hum.SeatPart ~= nil then
+		return
+	end
+	if not VehicleAccess.allowed(player, bike.model) then
 		return
 	end
 	local root = hum.RootPart
@@ -416,15 +468,6 @@ local function step(bike: Bike, dt: number)
 	else
 		bike.flippedFor = 0
 	end
-
-	-- Abandoned and away from its spawn: back to the spawn.
-	if bike.emptySince and os.clock() - bike.emptySince >= BikeConfig.ABANDON_SECONDS then
-		if (bike.frame.Position - bike.spawnCFrame.Position).Magnitude > 20 then
-			bike.model:PivotTo(bike.spawnCFrame)
-			bike.frame.AssemblyLinearVelocity = Vector3.zero
-		end
-		bike.emptySince = os.clock()
-	end
 end
 
 local function addPrompt(bike: Bike, name: string, action: string, seatName: string)
@@ -473,19 +516,6 @@ function VehicleService.spawnBike(kind: string, cf: CFrame): Model
 	end)
 	updatePrompts(bike)
 	return bike.model
-end
-
-local function spawnAll()
-	for _, s in BikeConfig.SPAWNS do
-		local cfg = ZoneMap.getConfig(s.zone)
-		if cfg then
-			local mid = (cfg.innerHalfSize + cfg.outerHalfSize) / 2
-			-- Downtown: explicit x/z. Rings: middle of the ring on the +Z side, shifted +40 in x (clear of the +X road).
-			local y = BikeConfig[s.kind].wheelRadius + 1
-			local pos = if cfg.innerHalfSize == 0 then Vector3.new(s.x, y, s.z) else Vector3.new(s.x + 40, y, mid)
-			VehicleService.spawnBike(s.kind, CFrame.new(pos))
-		end
-	end
 end
 
 -- Safe to call more than once.
@@ -538,7 +568,6 @@ function VehicleService.start()
 	for _, player in Players:GetPlayers() do
 		hookPlayer(player)
 	end
-	spawnAll()
 end
 
 return VehicleService
