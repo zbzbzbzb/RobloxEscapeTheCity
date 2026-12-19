@@ -242,4 +242,17 @@ function SpawnRules.levelStats(id: any, level: any): { hp: number, damage: numbe
 	}
 end
 
+-- Night buff for a zone. base = { hp, damage, speed }. Only phase "night" in a zone with
+-- nightStatMult (all > 1) is buffed; otherwise base is returned unchanged. multOverride replaces the zone mult.
+-- Returns { hp, damage, speed, buffed } (a new table; base is not modified).
+function SpawnRules.phaseStats(zone: any, phase: any, base: any, multOverride: any?): { hp: number, damage: number, speed: number, buffed: boolean }
+	local hp, dmg, spd = base.hp, base.damage, base.speed
+	local z = zoneCfg(zone)
+	local m: any = multOverride or (z and z.nightStatMult)
+	if phase == "night" and type(m) == "table" and isNumber(m.hp) and isNumber(m.damage) and isNumber(m.speed) and m.hp > 1 and m.damage > 1 and m.speed > 1 then
+		return { hp = hp * m.hp, damage = dmg * m.damage, speed = spd * m.speed, buffed = true }
+	end
+	return { hp = hp, damage = dmg, speed = spd, buffed = false }
+end
+
 return SpawnRules

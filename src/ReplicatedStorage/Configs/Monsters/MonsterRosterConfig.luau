@@ -91,4 +91,82 @@ return {
 			{ kind = "weapon", item = "SMG", chance = 0.05, qtyMin = 1, qtyMax = 1 },
 		},
 	},
+
+	-- ===== The Wastes (always-on). nightBuff multiplies hp / attack damage / speed in the "night" phase only. =====
+	Wastes_Ghoul = {
+		displayName = "Ghoul",
+		model = { template = "Ghoul", size = { 2.2, 5.5, 1.6 }, color = { 110, 120, 80 } },
+		animations = anims(),
+		sounds = sounds(),
+		special = {},
+		nightBuff = { hp = 1.3, damage = 1.25, speed = 1.1 },
+		loot = {
+			{ kind = "ammo", item = "RifleAmmo", chance = 0.5, qtyMin = 6, qtyMax = 14 },
+			{ kind = "weapon", item = "Rifle", chance = 0.05, qtyMin = 1, qtyMax = 1 },
+		},
+	},
+	Wastes_Stalker = {
+		displayName = "Stalker",
+		model = { template = "Stalker", size = { 1.8, 6, 1.3 }, color = { 60, 70, 75 } },
+		animations = anims({ cloak = P, reveal = P }),
+		sounds = sounds(),
+		special = {
+			hiddenTransparency = 0.95, -- while hidden
+			revealRadius = 14, -- becomes visible when a player is this close
+			revealDuration = 3, -- seconds visible after it attacks or is hurt
+			ambushMultiplier = 2, -- damage multiplier for an attack made while hidden
+		},
+		nightBuff = { hp = 1.35, damage = 1.3, speed = 1.15 },
+		loot = {
+			{ kind = "ammo", item = "SniperAmmo", chance = 0.4, qtyMin = 2, qtyMax = 6 },
+			{ kind = "weapon", item = "Sniper", chance = 0.06, qtyMin = 1, qtyMax = 1 },
+			{ kind = "weapon", item = "LMG", chance = 0.03, qtyMin = 1, qtyMax = 1 },
+		},
+	},
+	Wastes_Howler = {
+		displayName = "Howler",
+		model = { template = "Howler", size = { 2, 5.2, 1.5 }, color = { 150, 110, 70 } },
+		animations = anims({ howl = P }),
+		sounds = sounds(),
+		special = {
+			callRadius = 45, -- reinforcements appear within this distance of the Howler
+			callCount = 2, -- monsters per howl
+			callCooldown = 20, -- seconds between howls
+			maxCalled = 4, -- live called monsters per Howler
+			callIds = { "Wastes_Ghoul", "Wastes_MutantHound" },
+		},
+		nightBuff = { hp = 1.3, damage = 1.25, speed = 1.1 },
+		loot = {
+			{ kind = "ammo", item = "RifleAmmo", chance = 0.5, qtyMin = 8, qtyMax = 18 },
+			{ kind = "weapon", item = "LMG", chance = 0.04, qtyMin = 1, qtyMax = 1 },
+		},
+	},
+	Wastes_MutantHound = {
+		displayName = "Mutant Hound",
+		model = { template = "MutantHound", size = { 1.8, 2.6, 4 }, color = { 90, 60, 50 } },
+		animations = anims(),
+		sounds = sounds(),
+		special = {
+			vehicleChaseSpeed = 34, -- studs/s while the target sits in a vehicle seat
+			seatedPriority = 60, -- a seated target within this distance beats a nearer one on foot
+		},
+		nightBuff = { hp = 1.3, damage = 1.25, speed = 1.12 },
+		loot = {
+			{ kind = "ammo", item = "PistolAmmo", chance = 0.4, qtyMin = 6, qtyMax = 14 },
+			{ kind = "weapon", item = "Rifle", chance = 0.05, qtyMin = 1, qtyMax = 1 },
+		},
+	},
+	Wastes_Wraith = {
+		displayName = "Night Wraith",
+		model = { template = "Wraith", size = { 2, 6.5, 1.4 }, color = { 40, 30, 60 } },
+		animations = anims(),
+		sounds = sounds(),
+		special = {},
+		nightBuff = { hp = 1.25, damage = 1.2, speed = 1.1 },
+		loot = {
+			{ kind = "ammo", item = "RifleAmmo", chance = 0.6, qtyMin = 10, qtyMax = 24 },
+			{ kind = "weapon", item = "LMG", chance = 0.08, qtyMin = 1, qtyMax = 1 },
+			{ kind = "weapon", item = "Sniper", chance = 0.05, qtyMin = 1, qtyMax = 1 },
+		},
+	},
 }

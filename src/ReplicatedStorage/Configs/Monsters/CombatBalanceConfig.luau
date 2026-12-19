@@ -37,7 +37,10 @@ return {
 		Industrial_Spitter = { zone = "Industrial", hp = 110, resistance = 0.05, armourClass = "Light" }, -- ranged acid
 		Industrial_Brute = { zone = "Industrial", hp = 220, resistance = 0.15, armourClass = "Light" }, -- tanky via HP; Light so Common guns still hurt
 		Wastes_Ghoul = { zone = "Wastes", hp = 200, resistance = 0.15, armourClass = "Medium" }, -- weaker day type
-		Wastes_Stalker = { zone = "Wastes", hp = 350, resistance = 0.25, armourClass = "Heavy" },
+		Wastes_Stalker = { zone = "Wastes", hp = 350, resistance = 0.25, armourClass = "Heavy" }, -- goes invisible, ambushes
+		Wastes_Howler = { zone = "Wastes", hp = 180, resistance = 0.1, armourClass = "Medium" }, -- calls more monsters
+		Wastes_MutantHound = { zone = "Wastes", hp = 150, resistance = 0.1, armourClass = "Medium" }, -- chases vehicles
+		Wastes_Wraith = { zone = "Wastes", hp = 450, resistance = 0.3, armourClass = "Heavy" }, -- dusk/night-only variant
 		Wastes_Broodmother = { zone = "Wastes", hp = 2500, resistance = 0.3, armourClass = "Heavy" }, -- boss, drops the Daybreaker
 		DeadZone_Elite = { zone = "DeadZone", hp = 1200, resistance = 0.5, armourClass = "Elite" },
 		Gate_Warden = { zone = "Gate", hp = 6000, resistance = 0.6, armourClass = "Elite" },

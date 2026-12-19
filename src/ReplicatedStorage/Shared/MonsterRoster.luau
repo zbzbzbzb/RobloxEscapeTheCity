@@ -6,6 +6,7 @@ local AiCfg = require(script.Parent.Parent.Configs.Monsters.MonsterAiConfig)
 local SpawnCfg = require(script.Parent.Parent.Configs.Monsters.SpawnConfig)
 local AmmoTypes = require(script.Parent.AmmoTypes)
 local MonsterDamage = require(script.Parent.MonsterDamage)
+local SpawnRules = require(script.Parent.SpawnRules)
 
 -- Static requires so this stays pure and bundle-able. Keep in sync with Configs/Weapons by hand (no spec checks the list; MonsterRoster.spec only checks loot ids against it).
 local WEAPONS: { [string]: any } = {
@@ -30,6 +31,7 @@ local WEAPONS: { [string]: any } = {
 local MonsterRoster = {}
 
 MonsterRoster.IDS = { "Downtown_Shambler", "Suburbs_Runner", "Suburbs_Crawler", "Industrial_Brute", "Industrial_Spitter" }
+MonsterRoster.WASTES_IDS = { "Wastes_Ghoul", "Wastes_Stalker", "Wastes_Howler", "Wastes_MutantHound", "Wastes_Wraith" }
 MonsterRoster.REQUIRED_ANIMS = { "idle", "walk", "run", "attack", "death" }
 MonsterRoster.REQUIRED_SOUNDS = { "idle", "aggro", "attack", "hurt", "death" }
 
@@ -66,7 +68,11 @@ function MonsterRoster.validate(): { string }
 		errs[#errs + 1] = msg
 	end
 	local ammo = ammoIdSet()
-	for _, id in MonsterRoster.IDS do
+	local all: { string } = table.clone(MonsterRoster.IDS)
+	for _, id in MonsterRoster.WASTES_IDS do
+		table.insert(all, id)
+	end
+	for _, id in all do
 		local e: any = (Roster :: any)[id]
 		if e == nil then
 			bad(id .. ": missing from MonsterRosterConfig")
@@ -116,6 +122,43 @@ function MonsterRoster.validate(): { string }
 			end
 			local ai: any = (AiCfg.MONSTERS :: any)[id]
 			if ai and type(sp.projectileRange) == "number" and sp.projectileRange < ai.attackRange then bad(id .. ": projectileRange < attackRange") end
+		end
+
+		local isWastes = string.sub(id, 1, 7) == "Wastes_"
+		if isWastes then
+			local nb = e.nightBuff
+			if nb ~= nil and (type(nb) ~= "table" or type(nb.hp) ~= "number" or type(nb.damage) ~= "number" or type(nb.speed) ~= "number" or nb.hp <= 1 or nb.damage <= 1 or nb.speed <= 1) then
+				bad(id .. ": nightBuff needs hp>1, damage>1, speed>1")
+			end
+			local prof: any = (Balance.MONSTERS :: any)[id]
+			if prof and (Balance.ARMOUR_CLASSES :: any)[prof.armourClass] > (Balance.ARMOUR_CLASSES :: any).Heavy then bad(id .. ": armour above Heavy") end
+			local hasGoodGun = false
+			for _, l in (e.loot or {}) do
+				local w = if l.kind == "weapon" then MonsterRoster.weaponConfig(l.item) else nil
+				if w and (w.tier == "Rare" or w.tier == "Epic") then hasGoodGun = true end
+			end
+			if not hasGoodGun then bad(id .. ": loot needs a Rare or Epic weapon") end
+		end
+		if id == "Wastes_Stalker" then
+			for _, k in { "hiddenTransparency", "revealRadius", "revealDuration", "ambushMultiplier" } do
+				if type(sp[k]) ~= "number" or sp[k] <= 0 then bad(id .. ": special " .. k) end
+			end
+			if type(sp.ambushMultiplier) == "number" and sp.ambushMultiplier <= 1 then bad(id .. ": ambushMultiplier must be > 1") end
+		elseif id == "Wastes_Howler" then
+			for _, k in { "callRadius", "callCount", "callCooldown", "maxCalled" } do
+				if type(sp[k]) ~= "number" or sp[k] <= 0 then bad(id .. ": special " .. k) end
+			end
+			if type(sp.callIds) ~= "table" or #sp.callIds == 0 then
+				bad(id .. ": special callIds")
+			else
+				for _, cid in sp.callIds do
+					if (Balance.MONSTERS :: any)[cid] == nil or (Roster :: any)[cid] == nil then bad(id .. ": unknown callId " .. tostring(cid)) end
+				end
+			end
+		elseif id == "Wastes_MutantHound" then
+			local ai: any = (AiCfg.MONSTERS :: any)[id]
+			if type(sp.vehicleChaseSpeed) ~= "number" or (ai and sp.vehicleChaseSpeed <= ai.chaseSpeed) then bad(id .. ": vehicleChaseSpeed must exceed chaseSpeed") end
+			if type(sp.seatedPriority) ~= "number" or sp.seatedPriority <= 0 then bad(id .. ": special seatedPriority") end
 		end
 
 		if type(e.loot) ~= "table" or #e.loot == 0 then
@@ -170,6 +213,125 @@ function MonsterRoster.timeToKill(monsterId: string, weaponId: string): { shots:
 	local shots = math.ceil(profile.hp / dmg)
 	local rate = if type(w.fireRate) == "number" and w.fireRate > 0 then w.fireRate else 1
 	return { shots = shots, seconds = (shots - 1) / rate, damagePerShot = dmg }
+end
+
+-- ===== Wastes =====
+
+-- Stats of a monster in a phase ("day" | "dusk" | "night" | "dawn"). The nightBuff applies in "night" only.
+-- Returns { hp, damage, chaseSpeed, walkSpeed, buffed } or nil for unknown ids.
+function MonsterRoster.phaseStats(id: string, phase: string): { hp: number, damage: number, chaseSpeed: number, walkSpeed: number, buffed: boolean }?
+	local b: any = (Balance.MONSTERS :: any)[id]
+	local a: any = (AiCfg.MONSTERS :: any)[id]
+	if b == nil or a == nil then
+		return nil
+	end
+	local e: any = (Roster :: any)[id]
+	-- Only roster (Wastes) monsters get the Wastes night buff; every other zone and the boss stay unbuffed.
+	local zone = if e ~= nil and b.zone == "Wastes" then "Wastes" else "NoNightBuff"
+	local r = SpawnRules.phaseStats(zone, phase, { hp = b.hp, damage = a.attackDamage, speed = 1 }, e and e.nightBuff)
+	return {
+		hp = r.hp,
+		damage = r.damage,
+		chaseSpeed = a.chaseSpeed * r.speed,
+		walkSpeed = a.walkSpeed * r.speed,
+		buffed = r.buffed,
+	}
+end
+
+-- Fraction of raw weapon damage that reaches the monster (0-1), via MonsterDamage.
+function MonsterRoster.damageFraction(monsterId: string, weaponId: string): number?
+	local profile: any = (Balance.MONSTERS :: any)[monsterId]
+	local w = MonsterRoster.weaponConfig(weaponId)
+	if profile == nil or w == nil then
+		return nil
+	end
+	local raw = w.damage * (w.pellets or 1)
+	return MonsterDamage.apply(raw, w, profile) / raw
+end
+
+-- Stalker: hidden unless a player is within revealRadius or it is still inside a reveal window.
+-- distance = nearest living player (nil/huge = none). revealedUntil = time the last reveal ends (or nil).
+function MonsterRoster.stalkerHidden(id: string, distance: number?, now: number, revealedUntil: number?): boolean
+	local e: any = (Roster :: any)[id]
+	local sp = e and e.special
+	if not sp or not sp.revealRadius then
+		return false
+	end
+	if revealedUntil ~= nil and now < revealedUntil then
+		return false
+	end
+	if distance ~= nil and distance <= sp.revealRadius then
+		return false
+	end
+	return true
+end
+
+-- Time until which the Stalker stays visible after attacking or being hurt at `now`.
+function MonsterRoster.revealUntil(id: string, now: number): number
+	local e: any = (Roster :: any)[id]
+	local d = e and e.special and e.special.revealDuration or 0
+	return now + d
+end
+
+-- Damage multiplier for an attack: ambushMultiplier when the Stalker was still hidden at the moment it struck.
+function MonsterRoster.ambushMultiplier(id: string, wasHidden: boolean): number
+	local e: any = (Roster :: any)[id]
+	local m = e and e.special and e.special.ambushMultiplier
+	if wasHidden == true and type(m) == "number" then
+		return m
+	end
+	return 1
+end
+
+-- Howler: how many monsters it may call now. state = { lastCallAt: number?, called: live called count }.
+-- counts = { perPlayer, server } live monsters. Clamped by callCount, maxCalled, the cooldown and the spawner caps.
+function MonsterRoster.howlerCall(id: string, state: any, counts: any, now: number): number
+	local e: any = (Roster :: any)[id]
+	local sp = e and e.special
+	if not sp or not sp.callCount or type(state) ~= "table" or type(counts) ~= "table" then
+		return 0
+	end
+	if state.lastCallAt ~= nil and now - state.lastCallAt < sp.callCooldown then
+		return 0
+	end
+	local room = math.min(SpawnCfg.MAX_PER_PLAYER - counts.perPlayer, SpawnCfg.MAX_PER_SERVER - counts.server)
+	local n = math.min(sp.callCount, sp.maxCalled - (state.called or 0), room)
+	return math.max(0, math.floor(n))
+end
+
+-- Mutant Hound target choice. targets = list of { id, distance, seated }. Within sightRange a seated target
+-- within seatedPriority wins (nearest seated); otherwise the nearest target. Returns the chosen entry or nil.
+function MonsterRoster.houndPickTarget(id: string, targets: { any }): any?
+	local e: any = (Roster :: any)[id]
+	local ai: any = (AiCfg.MONSTERS :: any)[id]
+	local sp = e and e.special
+	local bestSeated, bestAny
+	for _, t in targets do
+		if bestAny == nil or t.distance < bestAny.distance then
+			bestAny = t
+		end
+		if sp and ai and t.seated == true and t.distance <= math.min(sp.seatedPriority, ai.sightRange) then
+			if bestSeated == nil or t.distance < bestSeated.distance then
+				bestSeated = t
+			end
+		end
+	end
+	return bestSeated or bestAny
+end
+
+-- Hound chase speed: vehicleChaseSpeed when the target is seated, else chaseSpeed; both get the phase buff.
+function MonsterRoster.houndChaseSpeed(id: string, targetSeated: boolean, phase: string): number?
+	local st = MonsterRoster.phaseStats(id, phase)
+	local e: any = (Roster :: any)[id]
+	if st == nil or e == nil then
+		return nil
+	end
+	local sp = e.special
+	if targetSeated == true and sp.vehicleChaseSpeed then
+		local ai: any = (AiCfg.MONSTERS :: any)[id]
+		return sp.vehicleChaseSpeed * (st.chaseSpeed / ai.chaseSpeed)
+	end
+	return st.chaseSpeed
 end
 
 -- "melee" | "ranged": ranged when the roster has a projectile (Spitter).

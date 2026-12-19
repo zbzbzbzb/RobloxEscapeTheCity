@@ -29,6 +29,8 @@ type Monster = {
 	waypointIndex: number,
 	lastPathAt: number,
 	lastPathTarget: Vector3?,
+	hidden: boolean?, -- Stalker cloak state
+	revealedUntil: number?,
 	conns: { RBXScriptConnection },
 }
 
@@ -116,8 +118,20 @@ function MonsterAiService.register(model: Model, monsterId: string): boolean
 		waypointIndex = 1,
 		lastPathAt = -1e9,
 		lastPathTarget = nil,
+		hidden = nil,
+		revealedUntil = nil,
 		conns = {},
 	}
+	if monsterId == "Wastes_Stalker" then
+		-- Being hurt reveals the Stalker for a moment.
+		local lastHp = humanoid.Health
+		table.insert(m.conns, humanoid.HealthChanged:Connect(function(hp: number)
+			if hp < lastHp then
+				m.revealedUntil = MonsterRoster.revealUntil(monsterId, os.clock())
+			end
+			lastHp = hp
+		end))
+	end
 	table.insert(m.conns, humanoid.Died:Connect(function()
 		MonsterAiService.unregister(model)
 	end))
@@ -224,6 +238,33 @@ local function randomWanderPoint(m: Monster): Vector3
 	return home + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 end
 
+local howlHandler: ((Model, string) -> ())? = nil
+
+-- MonsterSpawnerService sets this; the AI calls it when a Howler starts chasing (the spawner applies the caps).
+function MonsterAiService.setHowlHandler(fn: (Model, string) -> ())
+	howlHandler = fn
+end
+
+local function setCloak(m: Monster, hidden: boolean)
+	if m.hidden == hidden then
+		return
+	end
+	m.hidden = hidden
+	local sp = (RosterConfig :: any)[m.id].special
+	local t = if hidden then sp.hiddenTransparency else 0
+	for _, d in m.model:GetDescendants() do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			d.Transparency = t
+		end
+	end
+	m.model:SetAttribute("Hidden", hidden)
+end
+
+local function isSeated(entry: any): boolean
+	local hum = entry.character and entry.character:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.SeatPart ~= nil
+end
+
 local function updateMonster(m: Monster, players: { any }, now: number)
 	local pos = m.root.Position
 	local look = m.root.CFrame.LookVector
@@ -244,6 +285,34 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 		})
 	end
 	local picked = MonsterBrain.pickTarget(monsterInfo, facts)
+
+	-- Mutant Hound: a player in a vehicle seat is preferred over a nearer one on foot.
+	if m.id == "Wastes_MutantHound" then
+		local cands, byId = {}, {}
+		for _, f in facts do
+			if f.alive and f.hasLineOfSight then
+				table.insert(cands, { id = f.id, distance = (f.entry.vec - pos).Magnitude, seated = isSeated(f.entry) })
+				byId[f.id] = f
+			end
+		end
+		local choice = MonsterRoster.houndPickTarget(m.id, cands)
+		if choice then
+			picked = byId[choice.id]
+		end
+	end
+
+	-- Stalker: hidden unless a player is close or it was just revealed.
+	local wasHidden = false
+	if m.id == "Wastes_Stalker" then
+		local nearest = math.huge
+		for _, e in players do
+			if e.alive then
+				nearest = math.min(nearest, (e.vec - pos).Magnitude)
+			end
+		end
+		wasHidden = m.hidden == true
+		setCloak(m, MonsterRoster.stalkerHidden(m.id, nearest, now, m.revealedUntil))
+	end
 
 	-- Keep tracking the current target even if not detected this tick.
 	local tracked: any = picked
@@ -272,10 +341,20 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 	local prevMode = m.state.mode
 	m.state = newState
 
+	-- Night buff (set by the spawner as attribute NightBuffed) scales speed and damage in Wastes.
+	local phase = if m.model:GetAttribute("NightBuffed") == true then "night" else "day"
+	local ps: any = MonsterRoster.phaseStats(m.id, phase)
 	if newState.mode == "Chase" or newState.mode == "Attack" then
-		m.humanoid.WalkSpeed = m.stats.chaseSpeed
+		local speed = ps.chaseSpeed
+		if m.id == "Wastes_MutantHound" and tracked and tracked.entry and isSeated(tracked.entry) then
+			speed = MonsterRoster.houndChaseSpeed(m.id, true, phase) :: number
+		end
+		m.humanoid.WalkSpeed = speed
 	else
-		m.humanoid.WalkSpeed = m.stats.walkSpeed
+		m.humanoid.WalkSpeed = ps.walkSpeed
+	end
+	if m.id == "Wastes_Howler" and prevMode ~= "Chase" and newState.mode == "Chase" and howlHandler then
+		howlHandler(m.model, m.id)
 	end
 	if prevMode ~= newState.mode then
 		m.model:SetAttribute("AiState", newState.mode)
@@ -300,7 +379,11 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 						spitAt(m, tracked.entry, plan)
 					end
 				else
-					HealthService.damage(p, action.damage, m.model.Name)
+					local dmg = action.damage * (ps.damage / m.stats.attackDamage) * MonsterRoster.ambushMultiplier(m.id, wasHidden)
+					HealthService.damage(p, dmg, m.model.Name)
+					if m.id == "Wastes_Stalker" then
+						m.revealedUntil = MonsterRoster.revealUntil(m.id, now)
+					end
 					local kb = MonsterRoster.knockbackVelocity(m.id, v3(pos), tracked.entry.pos)
 					local hrp = tracked.entry.character:FindFirstChild("HumanoidRootPart")
 					if kb and hrp and hrp:IsA("BasePart") then

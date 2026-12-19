@@ -78,7 +78,7 @@ test("Wastes spawns by day; more and higher-level at night", function()
 	assert(#d > 0)
 	assert(#n > #d, "night count")
 	assert(maxLevel(n) > maxLevel(d), "night level")
-	for _, e in ipairs(d) do eq(e.id, "Wastes_Ghoul") end
+	for _, e in ipairs(d) do assert(e.id ~= "Wastes_Wraith", "night variant by day") end
 end)
 
 test("DeadZone spawns elites in every phase", function()
@@ -199,14 +199,14 @@ test("shouldDespawn: night-only types go at dawn and day, not at night/dusk", fu
 end)
 test("shouldDespawn: Wastes and DeadZone types stay at dawn and day", function()
 	local pp = { P(0) }
-	for _, id in ipairs({ "Wastes_Ghoul", "DeadZone_Elite" }) do
-		local m = { id = id, nightOnly = R.isNightOnly(id == "Wastes_Ghoul" and "Wastes" or "DeadZone", id), pos = P(10) }
+	for _, id in ipairs({ "Wastes_Ghoul", "Wastes_Stalker", "Wastes_Howler", "Wastes_MutantHound", "DeadZone_Elite" }) do
+		local m = { id = id, nightOnly = R.isNightOnly(id == "DeadZone_Elite" and "DeadZone" or "Wastes", id), pos = P(10) }
 		eq(m.nightOnly, false)
 		eq(R.shouldDespawn(m, "dawn", pp), false)
 		eq(R.shouldDespawn(m, "day", pp), false)
 	end
 	eq(R.isNightOnly("Downtown", "Downtown_Shambler"), true)
-	eq(R.isNightOnly("Wastes", "Wastes_Stalker"), true)
+	eq(R.isNightOnly("Wastes", "Wastes_Wraith"), true)
 end)
 test("shouldDespawn: far from every player despawns, near one does not", function()
 	local m = { id = "Wastes_Ghoul", nightOnly = false, pos = P(0) }

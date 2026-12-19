@@ -365,7 +365,7 @@ Zone-based spawner: `SpawnConfig` (data), `SpawnRules` (pure logic, no Roblox AP
 - Every id must exist in `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
 
 ### Rules
-- Downtown, Suburbs: night only. Industrial: dusk and night. Wastes: all phases (Ghoul), Stalker at dusk/night; more and higher-level at night. DeadZone: `DeadZone_Elite` always. Gate: none.
+- Downtown, Suburbs: night only. Industrial: dusk and night. Wastes: Ghoul, Stalker, Howler and Mutant Hound in all phases, Night Wraith at dusk/night only; more and higher-level at night. DeadZone: `DeadZone_Elite` always. Gate: none.
 - Caps per player and per server are never exceeded. Candidate points are generated on the 45-110 stud ring around the target player (`SpawnRules.ringCandidates`, then raycast to the ground and kept only if `ZoneService.getZoneAt` says they are in the player's zone), so the hit rate does not depend on zone size. A point must be no closer than the minimum to any player and not visible to any player; in co-op it is credited to the target player (`pickSpawnPoint(..., targetIndex)`) even when other players' rings overlap.
 - Night-only types despawn on dawn/day; any monster despawns beyond `DESPAWN_DISTANCE` of every player.
 - Spawned models get attributes `NightMonster` (true for night-only types), `MonsterLevel`, `SpawnZone`, `OwnerUserId`.
@@ -439,3 +439,30 @@ Shots to kill come from `MonsterRoster.timeToKill` (damage scaling and armour pe
 - [ ] Studio play-test: Spitter acid (line of sight, glob hit, puddle damage over time, puddle cleanup).
 - [ ] Studio play-test: Crawler hiding under tagged `CarCover` cars, and whether the ambush reads fairly.
 - [ ] Play-test the loot drops and the feel of the time to kill.
+
+## Wastes monsters (zone 4)
+
+> `Wastes_Broodmother` (task 12 boss) is deliberately separate: it is in the balance and AI configs only, not in SpawnConfig or the roster, and never gets the night buff. The night buff applies only to roster Wastes monsters.
+
+Same pattern as zones 1-3: stats in `CombatBalanceConfig`, `MonsterAiConfig`, `SpawnConfig`; assets, specials, `nightBuff` and loot in `MonsterRosterConfig`; logic in `Shared/MonsterRoster.luau`. Spec: `tests/WastesRoster.spec.luau`. Asset ids are placeholders (`rbxassetid://0`).
+
+| Monster | Spawns | HP / armour | Chase | Attack | Special | Night buff (hp / dmg / speed) | Pistol / Rifle / LMG shots to kill |
+|---|---|---|---|---|---|---|---|
+| Ghoul | all phases | 200 / Medium | 16 | 20 | basic | 1.3 / 1.25 / 1.1 | 131 / 10 / 11 |
+| Stalker | all phases | 350 / Heavy | 24 | 30 | Invisible until a player is within 14 studs or for 3 s after it attacks or is hurt; first hit from hidden does x2 | 1.35 / 1.3 / 1.15 | 260 / 20 / 22 |
+| Howler | all phases | 180 / Medium | 14 | 14 | On starting a chase it calls 2 Ghouls or Hounds within 45 studs; cooldown 20 s, max 4 alive per Howler, never past `MAX_PER_PLAYER` / `MAX_PER_SERVER` | 1.3 / 1.25 / 1.1 | 112 / 9 / 10 |
+| Mutant Hound | all phases | 150 / Medium | 26 (34 vs a seated target) | 18 | Prefers a player in a vehicle seat (within 60 studs) over a nearer one on foot | 1.3 / 1.25 / 1.12 | 93 / 7 / 8 |
+| Night Wraith | dusk and night only | 450 / Heavy | 22 | 38 | Night-only variant (despawns at dawn) | 1.25 / 1.2 / 1.1 | 358 / 27 / 30 |
+
+- **Night:** `MonsterRoster.phaseStats(id, phase)` gives base stats in every phase except `"night"`, where `nightBuff` multiplies hp, damage and speed. The spawner sets attribute `NightBuffed` on phase change (hp keeps its ratio); `MonsterAiService` reads it for speed and damage.
+- **Weapons:** all Wastes monsters have Medium or Heavy armour. A Common Pistol (penetration 1) does about 8% of raw damage (at most 10%, checked by spec). A Rare Rifle (3) and Epic LMG (4) get through. Pistol shots in the table are theoretical. Every loot table has a Rare or Epic weapon (Rifle, Sniper or LMG); `validate()` enforces it.
+- **API:** `phaseStats`, `damageFraction`, `stalkerHidden`, `revealUntil`, `ambushMultiplier`, `howlerCall`, `houndPickTarget`, `houndChaseSpeed`.
+- **Tests:** 9 new tests; two older MonsterSpawner tests were updated because the Stalker now spawns by day and `Wastes_Wraith` is the night-only variant. Run on the Luau VM only. The service code (cloak, howl spawns, hound targeting, night buff) was compiled, **not executed**.
+
+### [HUMAN] checklist
+- [ ] Make or upload meshes, animations (incl. Stalker cloak/reveal, Howler howl) and sounds, then replace the `rbxassetid://0` values. Templates go in `ServerStorage/MonsterTemplates/<Ghoul|Stalker|Howler|MutantHound|Wraith>`.
+- [ ] Studio: Stalker turns invisible far away, shows within 14 studs and after attacking, and the ambush hit feels fair.
+- [ ] Studio: Howler calls reinforcements near it, respects the 20 s cooldown, and the 8 and 80 caps hold with several players.
+- [ ] Studio: Hounds go for a player in a car or bike and keep pace with it; check that 34 studs/s is right against your vehicle speeds.
+- [ ] Studio: at night all Wastes monsters get tougher, the Wraith appears only at dusk/night, and day play is survivable with Rare weapons.
+- [ ] Tune hp, damage and drop chances by feel. Pistol-only play is intended to be hopeless here (about 100+ shots).

@@ -22,7 +22,14 @@ local TICK = 1 -- seconds between spawner steps
 local DESPAWN_CHECK = 5 -- seconds between distance checks
 local EYE_OFFSET = Vector3.new(0, 3, 0)
 
-type Tracked = { model: Model, owner: Player, id: string, nightOnly: boolean }
+type Tracked = {
+	model: Model,
+	owner: Player,
+	id: string,
+	nightOnly: boolean,
+	lastHowlAt: number?,
+	called: { Model }?, -- monsters this Howler called that are still alive
+}
 
 local tracked: { [Model]: Tracked } = {}
 local perPlayer: { [Player]: number } = {}
@@ -214,10 +221,76 @@ local function snapToCover(id: string, pos: Vector3): Vector3
 	return pos
 end
 
-local function spawnMonster(player: Player, zone: string, id: string, level: number, pos: Vector3): boolean
+-- Applies the Wastes night buff (hp keeps its ratio; speed/damage are read by MonsterAiService via NightBuffed).
+local function applyPhase(model: Model, id: string, phase: string)
+	local night = phase == "night"
+	local st = MonsterRoster.phaseStats(id, phase)
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local wasNight = model:GetAttribute("NightBuffed") == true
+	model:SetAttribute("NightBuffed", night and st ~= nil and st.buffed)
+	if st and hum and wasNight ~= model:GetAttribute("NightBuffed") then
+		local dayHp = (MonsterRoster.phaseStats(id, "day") :: any).hp
+		local nightHp = (MonsterRoster.phaseStats(id, "night") :: any).hp
+		local factor = if night then nightHp / dayHp else dayHp / nightHp
+		local ratio = hum.Health / math.max(1, hum.MaxHealth)
+		hum.MaxHealth *= factor
+		hum.Health = hum.MaxHealth * ratio
+	end
+end
+
+local spawnMonster
+
+-- Howler: call reinforcements around it, clamped by cooldown, its own cap and the spawner caps.
+local function onHowl(howlerModel: Model, id: string)
+	local t = tracked[howlerModel]
+	if not t then
+		return
+	end
+	local now = os.clock()
+	local alive: { Model } = {}
+	for _, m in t.called or {} do
+		if tracked[m] then
+			table.insert(alive, m)
+		end
+	end
+	t.called = alive
+	local n = MonsterRoster.howlerCall(
+		id,
+		{ lastCallAt = t.lastHowlAt, called = #alive },
+		{ perPlayer = perPlayer[t.owner] or 0, server = serverCount },
+		now
+	)
+	if n <= 0 then
+		return
+	end
+	t.lastHowlAt = now
+	local sp = (RosterConfig :: any)[id].special
+	local root = howlerModel.PrimaryPart
+	if not root then
+		return
+	end
+	local zone = howlerModel:GetAttribute("SpawnZone") :: string
+	local level = howlerModel:GetAttribute("MonsterLevel") :: number
+	for _ = 1, n do
+		local angle = math.random() * math.pi * 2
+		local r = 15 + math.random() * (sp.callRadius - 15)
+		local spot = root.Position + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
+		local hit = Workspace:Raycast(spot + Vector3.new(0, 60, 0), Vector3.new(0, -200, 0))
+		if hit then
+			local callId = sp.callIds[math.random(#sp.callIds)]
+			local newModel = spawnMonster(t.owner, zone, callId, level, hit.Position + Vector3.new(0, 3, 0))
+			if newModel then
+				newModel:SetAttribute("CalledBy", howlerModel.Name)
+				table.insert(t.called :: { Model }, newModel)
+			end
+		end
+	end
+end
+
+function spawnMonster(player: Player, zone: string, id: string, level: number, pos: Vector3): Model?
 	local stats = SpawnRules.levelStats(id, level)
 	if not stats then
-		return false
+		return nil
 	end
 	local model = makeModel(id)
 	pos = snapToCover(id, pos)
@@ -225,7 +298,7 @@ local function spawnMonster(player: Player, zone: string, id: string, level: num
 	model.Parent = folder
 	if not MonsterAiService.register(model, id) then
 		model:Destroy()
-		return false
+		return nil
 	end
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -242,9 +315,10 @@ local function spawnMonster(player: Player, zone: string, id: string, level: num
 	model:SetAttribute("MonsterLevel", stats.level)
 	model:SetAttribute("SpawnZone", zone)
 	model:SetAttribute("OwnerUserId", player.UserId)
-	tracked[model] = { model = model, owner = player, id = id, nightOnly = nightOnly }
+	tracked[model] = { model = model, owner = player, id = id, nightOnly = nightOnly, lastHowlAt = nil, called = nil }
 	serverCount += 1
 	perPlayer[player] = (perPlayer[player] or 0) + 1
+	applyPhase(model, id, DayNightService.getPhase())
 	if hum then
 		hum.Died:Connect(function()
 			playSound(model, id, "death")
@@ -263,7 +337,7 @@ local function spawnMonster(player: Player, zone: string, id: string, level: num
 	model.Destroying:Connect(function()
 		release(model)
 	end)
-	return true
+	return model
 end
 
 local function trySpawnFor(player: Player, now: number)
@@ -390,8 +464,12 @@ function MonsterSpawnerService.start()
 		if newPhase == "dawn" or newPhase == "day" then
 			despawnNightOnly()
 		end
+		for model, t in tracked do
+			applyPhase(model, t.id, newPhase)
+		end
 	end)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	MonsterAiService.setHowlHandler(onHowl)
 
 	RunService.Heartbeat:Connect(function(dt: number)
 		acc += dt

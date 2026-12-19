@@ -51,6 +51,18 @@ return {
 			walkSpeed = 10, chaseSpeed = 24, sightRange = 100, sightAngle = 130, hearingRange = 80,
 			attackRange = 6, attackDamage = 30, attackCooldown = 1.0, giveUpDistance = 180, loseSightTime = 9, wanderRadius = 50,
 		},
+		Wastes_Howler = {
+			walkSpeed = 8, chaseSpeed = 14, sightRange = 90, sightAngle = 130, hearingRange = 90,
+			attackRange = 5, attackDamage = 14, attackCooldown = 1.4, giveUpDistance = 170, loseSightTime = 7, wanderRadius = 45,
+		},
+		Wastes_MutantHound = {
+			walkSpeed = 12, chaseSpeed = 26, sightRange = 110, sightAngle = 120, hearingRange = 100,
+			attackRange = 5, attackDamage = 18, attackCooldown = 0.9, giveUpDistance = 200, loseSightTime = 8, wanderRadius = 60,
+		},
+		Wastes_Wraith = {
+			walkSpeed = 10, chaseSpeed = 22, sightRange = 110, sightAngle = 140, hearingRange = 90,
+			attackRange = 6, attackDamage = 38, attackCooldown = 1.0, giveUpDistance = 190, loseSightTime = 9, wanderRadius = 50,
+		},
 		Wastes_Broodmother = {
 			walkSpeed = 8, chaseSpeed = 18, sightRange = 110, sightAngle = 150, hearingRange = 90,
 			attackRange = 9, attackDamage = 45, attackCooldown = 2.0, giveUpDistance = 220, loseSightTime = 12, wanderRadius = 40,

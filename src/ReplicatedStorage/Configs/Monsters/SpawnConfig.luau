@@ -43,9 +43,14 @@ return {
 			nightCountMult = 2, nightLevelMult = 1.1,
 		},
 		Wastes = {
+			-- Night-only stat multiplier for every Wastes monster (all > 1). A roster entry's nightBuff overrides it.
+			nightStatMult = { hp = 1.3, damage = 1.25, speed = 1.1 },
 			monsters = {
 				{ id = "Wastes_Ghoul", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 3 },
-				{ id = "Wastes_Stalker", phases = { dusk = true, night = true }, weight = 2 },
+				{ id = "Wastes_Stalker", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 1.5 },
+				{ id = "Wastes_Howler", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 1 },
+				{ id = "Wastes_MutantHound", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 2 },
+				{ id = "Wastes_Wraith", phases = { dusk = true, night = true }, weight = 2 }, -- night variant, never by day
 			},
 			interval = 10, batch = 3, levelMin = 8, levelMax = 13,
 			nightCountMult = 2, nightLevelMult = 1.3,
