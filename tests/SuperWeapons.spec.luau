@@ -137,9 +137,13 @@ end)
 test("every super weapon does FULL penetration damage to every DeadZone elite (and the Gate warden)", function()
 	local checked = 0
 	for mid, p in pairs(Cfg.MONSTERS) do
-		if p.zone == "DeadZone" or p.zone == "Gate" then
+		if (p.zone == "DeadZone" and p.armourClass == "Elite") or p.zone == "Gate" then
 			checked += 1
 			for id, w in pairs(supers) do
+				if p.energyOnly and w.ammoType ~= "EnergyCells" then
+					near(MD.apply(100, w, p), 0) -- Wraith: energy weapons only (see DeadZoneRoster.spec)
+					continue
+				end
 				near(MD.apply(100, w, p), 100 * (1 - p.resistance))
 			end
 		end
@@ -150,7 +154,7 @@ test("every super weapon does FULL penetration damage to every DeadZone elite (a
 end)
 
 test("Legendary weapons do <=10% of raw to DeadZone elites; no rollable weapon beats that", function()
-	local elite = Cfg.MONSTERS.DeadZone_Elite
+	local elite = Cfg.MONSTERS.DeadZone_Juggernaut
 	for id, w in pairs(rollable) do
 		local d = MD.apply(100, w, elite)
 		if d > 10 or d <= 0 then
@@ -166,7 +170,7 @@ test("Legendary weapons do <=10% of raw to DeadZone elites; no rollable weapon b
 end)
 
 test("super weapons are a real upgrade: effective DPS on an elite is >=10x the best Legendary", function()
-	local elite = Cfg.MONSTERS.DeadZone_Elite
+	local elite = Cfg.MONSTERS.DeadZone_Juggernaut
 	local function dps(w)
 		local per = MD.apply(Damage.compute(w, { distance = 5, headshot = false, pellets = 1 }), w, elite)
 		if w.splashRadius then

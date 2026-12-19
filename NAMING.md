@@ -25,7 +25,7 @@ A folder containing `init.luau` (or `init.server.luau`) becomes that script. Use
 - A config returns a plain table of data with no behaviour.
 
 ## Templates (ServerStorage)
-- Monsters in `MonsterTemplates`: `<Zone>_<Monster>`, e.g. `Downtown_Shambler`, `DeadZone_Elite`. Zone names match `Constants.ZONES`.
+- Monsters in `MonsterTemplates`: `<Zone>_<Monster>`, e.g. `Downtown_Shambler`, `DeadZone_Juggernaut`. Zone names match `Constants.ZONES`.
 - Loot in `LootTemplates`: `<Tier>_<Item>`, e.g. `Common_Pistol`, `Legendary_Rifle`, `Super_PlasmaCannon`.
 - Tiers: Common, Uncommon, Rare, Epic, Legendary, Super.
 

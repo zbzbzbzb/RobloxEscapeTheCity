@@ -32,6 +32,7 @@ local MonsterRoster = {}
 
 MonsterRoster.IDS = { "Downtown_Shambler", "Suburbs_Runner", "Suburbs_Crawler", "Industrial_Brute", "Industrial_Spitter" }
 MonsterRoster.WASTES_IDS = { "Wastes_Ghoul", "Wastes_Stalker", "Wastes_Howler", "Wastes_MutantHound", "Wastes_Wraith" }
+MonsterRoster.DEADZONE_IDS = { "DeadZone_Juggernaut", "DeadZone_Wraith", "DeadZone_HiveMother", "DeadZone_Hiveling" }
 MonsterRoster.REQUIRED_ANIMS = { "idle", "walk", "run", "attack", "death" }
 MonsterRoster.REQUIRED_SOUNDS = { "idle", "aggro", "attack", "hurt", "death" }
 
@@ -70,6 +71,9 @@ function MonsterRoster.validate(): { string }
 	local ammo = ammoIdSet()
 	local all: { string } = table.clone(MonsterRoster.IDS)
 	for _, id in MonsterRoster.WASTES_IDS do
+		table.insert(all, id)
+	end
+	for _, id in MonsterRoster.DEADZONE_IDS do
 		table.insert(all, id)
 	end
 	for _, id in all do
@@ -138,6 +142,45 @@ function MonsterRoster.validate(): { string }
 				if w and (w.tier == "Rare" or w.tier == "Epic") then hasGoodGun = true end
 			end
 			if not hasGoodGun then bad(id .. ": loot needs a Rare or Epic weapon") end
+		end
+		if string.sub(id, 1, 9) == "DeadZone_" then
+			local prof: any = (Balance.MONSTERS :: any)[id]
+			local ai: any = (AiCfg.MONSTERS :: any)[id]
+			if prof and prof.zone ~= "DeadZone" then bad(id .. ": balance zone must be DeadZone") end
+			if id ~= "DeadZone_Hiveling" then
+				if prof and prof.armourClass ~= "Elite" then bad(id .. ": must be armourClass Elite") end
+				if prof and prof.hp < 1000 then bad(id .. ": elite hp too low") end
+				local hasLegendary, hasEnergy = false, false
+				for _, l in (e.loot or {}) do
+					local w = if l.kind == "weapon" then MonsterRoster.weaponConfig(l.item) else nil
+					if w and w.tier == "Legendary" then hasLegendary = true end
+					if l.kind == "ammo" and l.item == Balance.ENERGY_AMMO then hasEnergy = true end
+				end
+				if not hasLegendary then bad(id .. ": loot needs a Legendary weapon") end
+				if not hasEnergy then bad(id .. ": loot needs EnergyCells") end
+			else
+				local hm: any = (Balance.MONSTERS :: any).DeadZone_HiveMother
+				if prof and hm and (prof.hp >= hm.hp or prof.armourClass == "Elite") then bad(id .. ": must be weaker than the Hive Mother") end
+				for _, z in (SpawnCfg.ZONES :: any).DeadZone.monsters do
+					if z.id == id and z.weight ~= 0 then bad(id .. ": spawn weight must be 0 (Hive Mother only)") end
+				end
+			end
+			if id == "DeadZone_Juggernaut" then
+				if not prof or type(prof.backMultiplier) ~= "number" or prof.backMultiplier <= 1 then bad(id .. ": backMultiplier > 1") end
+				if not prof or type(prof.ramMultiplier) ~= "number" or prof.ramMultiplier <= 1 then bad(id .. ": ramMultiplier > 1") end
+				if ai and ai.knockback ~= sp.knockbackForce then bad(id .. ": knockbackForce differs from MonsterAiConfig.knockback") end
+			elseif id == "DeadZone_Wraith" then
+				if not prof or prof.energyOnly ~= true then bad(id .. ": energyOnly") end
+				for _, k in { "teleportCooldown", "teleportMinDistance", "teleportMaxDistance", "teleportBehind" } do
+					if type(sp[k]) ~= "number" or sp[k] <= 0 then bad(id .. ": special " .. k) end
+				end
+				if type(sp.teleportMinDistance) == "number" and type(sp.teleportMaxDistance) == "number" and sp.teleportMinDistance >= sp.teleportMaxDistance then bad(id .. ": teleport min >= max") end
+			elseif id == "DeadZone_HiveMother" then
+				for _, k in { "spawnCount", "spawnCooldown", "maxLive", "spawnRadius" } do
+					if type(sp[k]) ~= "number" or sp[k] <= 0 then bad(id .. ": special " .. k) end
+				end
+				if sp.minionId ~= "DeadZone_Hiveling" or (Roster :: any)[sp.minionId] == nil then bad(id .. ": minionId") end
+			end
 		end
 		if id == "Wastes_Stalker" then
 			for _, k in { "hiddenTransparency", "revealRadius", "revealDuration", "ambushMultiplier" } do
@@ -236,6 +279,44 @@ function MonsterRoster.phaseStats(id: string, phase: string): { hp: number, dama
 		walkSpeed = a.walkSpeed * r.speed,
 		buffed = r.buffed,
 	}
+end
+
+-- ===== Dead Zone =====
+
+-- Hive Mother: how many hivelings it may spawn now. state = { lastSpawnAt: number?, live: live minions of THIS mother }.
+-- counts = { perPlayer, server }. Clamped by spawnCount, maxLive, the cooldown and the spawner caps. Never negative.
+function MonsterRoster.hiveSpawn(id: string, state: any, counts: any, now: number): number
+	local e: any = (Roster :: any)[id]
+	local sp = e and e.special
+	if not sp or not sp.spawnCount or type(state) ~= "table" or type(counts) ~= "table" then
+		return 0
+	end
+	if state.lastSpawnAt ~= nil and now - state.lastSpawnAt < sp.spawnCooldown then
+		return 0
+	end
+	local room = math.min(SpawnCfg.MAX_PER_PLAYER - counts.perPlayer, SpawnCfg.MAX_PER_SERVER - counts.server)
+	local n = math.min(sp.spawnCount, sp.maxLive - (state.live or 0), room)
+	return math.max(0, math.floor(n))
+end
+
+-- Wraith blink. state = { lastTeleportAt: number? }. target / self = {x,y,z}. Returns the landing point {x,y,z} or nil.
+-- Blinks only when off cooldown and the target is between teleportMinDistance and teleportMaxDistance away.
+-- Lands teleportBehind studs behind the target (on the far side from the Wraith).
+function MonsterRoster.teleportPlan(id: string, state: any, selfPos: any, targetPos: any, now: number): any?
+	local e: any = (Roster :: any)[id]
+	local sp = e and e.special
+	if not sp or not sp.teleportCooldown or type(state) ~= "table" then
+		return nil
+	end
+	if state.lastTeleportAt ~= nil and now - state.lastTeleportAt < sp.teleportCooldown then
+		return nil
+	end
+	local dx, dz = targetPos.x - selfPos.x, targetPos.z - selfPos.z
+	local d = math.sqrt(dx * dx + dz * dz)
+	if d <= sp.teleportMinDistance or d > sp.teleportMaxDistance then
+		return nil
+	end
+	return { x = targetPos.x + dx / d * sp.teleportBehind, y = targetPos.y, z = targetPos.z + dz / d * sp.teleportBehind }
 end
 
 -- Fraction of raw weapon damage that reaches the monster (0-1), via MonsterDamage.

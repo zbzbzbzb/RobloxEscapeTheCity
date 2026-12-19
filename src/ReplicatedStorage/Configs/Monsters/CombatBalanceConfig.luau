@@ -25,6 +25,19 @@ return {
 	-- Damage multiplier when penetration < armour class (0.1 = 90% reduction).
 	UNDER_PENETRATION_MULTIPLIER = 0.1,
 
+	-- Weapon ammoType that counts as "energy" for energyOnly monsters.
+	ENERGY_AMMO = "EnergyCells",
+
+	-- Vehicle ram: raw damage = speed (studs/s) * RAM_DAMAGE_PER_SPEED, 0 below RAM_MIN_SPEED.
+	RAM_MIN_SPEED = 25,
+	RAM_DAMAGE_PER_SPEED = 4,
+
+	-- A hit is a "back hit" when the attacker is more than this many degrees off the monster's facing (total cone behind it = 2 * (180 - this)).
+	BACK_HIT_MIN_ANGLE = 120,
+
+	-- Extra weapon ids that hurt energyOnly monsters even without EnergyCells ammo (UV light).
+	UV_WEAPON_IDS = { Daybreaker = true },
+
 	-- Resistance is clamped to this value (0-1).
 	MAX_RESISTANCE = 0.95,
 
@@ -42,7 +55,14 @@ return {
 		Wastes_MutantHound = { zone = "Wastes", hp = 150, resistance = 0.1, armourClass = "Medium" }, -- chases vehicles
 		Wastes_Wraith = { zone = "Wastes", hp = 450, resistance = 0.3, armourClass = "Heavy" }, -- dusk/night-only variant
 		Wastes_Broodmother = { zone = "Wastes", hp = 2500, resistance = 0.3, armourClass = "Heavy" }, -- boss, drops the Daybreaker
-		DeadZone_Elite = { zone = "DeadZone", hp = 1200, resistance = 0.5, armourClass = "Elite" },
+		-- Dead Zone elites. Optional profile fields (read by MonsterDamage):
+		--   backMultiplier: x damage when hit from behind. ramMultiplier: x damage from a vehicle ram (a ram ignores the armour penalty).
+		--   plateHp: armour-plate pool. Front hits and rams drain it first; back hits bypass it (weak spot). See Shared/EliteRules.
+		--   energyOnly: takes 0 damage unless the weapon's ammoType is "EnergyCells".
+		DeadZone_Juggernaut = { zone = "DeadZone", hp = 9000, resistance = 0, armourClass = "Elite", backMultiplier = 2.5, ramMultiplier = 3, plateHp = 3000 },
+		DeadZone_Wraith = { zone = "DeadZone", hp = 2400, resistance = 0.2, armourClass = "Elite", energyOnly = true },
+		DeadZone_HiveMother = { zone = "DeadZone", hp = 5000, resistance = 0.3, armourClass = "Elite", backMultiplier = 1.5 },
+		DeadZone_Hiveling = { zone = "DeadZone", hp = 45, resistance = 0, armourClass = "Light" }, -- minion; only the Hive Mother spawns it
 		Gate_Warden = { zone = "Gate", hp = 6000, resistance = 0.6, armourClass = "Elite" },
 	},
 }

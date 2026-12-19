@@ -67,9 +67,21 @@ return {
 			walkSpeed = 8, chaseSpeed = 18, sightRange = 110, sightAngle = 150, hearingRange = 90,
 			attackRange = 9, attackDamage = 45, attackCooldown = 2.0, giveUpDistance = 220, loseSightTime = 12, wanderRadius = 40,
 		},
-		DeadZone_Elite = {
-			walkSpeed = 12, chaseSpeed = 26, sightRange = 130, sightAngle = 140, hearingRange = 100,
-			attackRange = 7, attackDamage = 40, attackCooldown = 0.9, giveUpDistance = 220, loseSightTime = 10, wanderRadius = 45,
+		DeadZone_Juggernaut = {
+			walkSpeed = 7, chaseSpeed = 14, sightRange = 120, sightAngle = 110, hearingRange = 90,
+			attackRange = 9, attackDamage = 70, attackCooldown = 2.2, knockback = 55, giveUpDistance = 220, loseSightTime = 10, wanderRadius = 35,
+		},
+		DeadZone_Wraith = {
+			walkSpeed = 12, chaseSpeed = 24, sightRange = 140, sightAngle = 150, hearingRange = 110,
+			attackRange = 6, attackDamage = 45, attackCooldown = 1.0, giveUpDistance = 240, loseSightTime = 10, wanderRadius = 50,
+		},
+		DeadZone_HiveMother = {
+			walkSpeed = 6, chaseSpeed = 11, sightRange = 130, sightAngle = 160, hearingRange = 110,
+			attackRange = 8, attackDamage = 40, attackCooldown = 1.8, giveUpDistance = 230, loseSightTime = 12, wanderRadius = 25,
+		},
+		DeadZone_Hiveling = {
+			walkSpeed = 12, chaseSpeed = 24, sightRange = 90, sightAngle = 140, hearingRange = 80,
+			attackRange = 4.5, attackDamage = 10, attackCooldown = 0.8, giveUpDistance = 160, loseSightTime = 6, wanderRadius = 30,
 		},
 		Gate_Warden = {
 			walkSpeed = 9, chaseSpeed = 20, sightRange = 160, sightAngle = 180, hearingRange = 120,

@@ -52,7 +52,7 @@ PASS result is rounded to 2 decimals
 10 passed, 0 failed
 === MonsterRoster (real Luau) ===
 PASS every id exists in all four configs
-PASS roster has the 5 zone 1-3 ids plus the 5 Wastes ids
+PASS roster has the 5 zone 1-3 ids plus the 5 Wastes ids plus the 4 Dead Zone ids
 PASS validate() reports no problems
 PASS model, animations, sounds present
 PASS loot tables non-empty with real weapon or ammo ids
@@ -74,6 +74,42 @@ PASS projectilePlan respects range and speed
 PASS pickCover picks the nearest within radius
 PASS roster still validates
 5 passed, 0 failed
+=== WastesRoster (real Luau) ===
+PASS Wastes ids exist in all four configs and validate passes
+PASS SpawnConfig Wastes has a day monster; the night variant is dusk/night only
+PASS phaseStats: base by day, buffed (>1x hp and damage) at night
+PASS phaseStats: non-Wastes monsters and the Broodmother boss are never buffed
+PASS Common Pistol does <= 10% damage to every Wastes monster; Rare Rifle and Epic LMG do more
+PASS every Wastes loot table has a Rare/Epic weapon and only real ids
+PASS Stalker: hidden far away, revealed when close or just attacked/hurt, ambush x2 only from hidden
+PASS Howler: call clamped by callCount, maxCalled, cooldown and the spawner caps
+PASS Mutant Hound prefers a seated target and chases vehicles faster
+PASS Wastes armour never above Heavy, night variant is the toughest-per-hit
+PASS SpawnRules.phaseStats: zone nightStatMult (all > 1) applies at night only
+11 passed, 0 failed
+=== DeadZoneRoster (real Luau) ===
+PASS 4 ids exist in all four configs, validate passes, the placeholder id is gone
+PASS elites are armourClass Elite with high hp; Hiveling is much weaker and never spawns naturally
+PASS loot has EnergyCells ammo and a Legendary weapon on every elite
+PASS Juggernaut: Legendary Rifle does <=10% of raw, every real Legendary too, Super does full damage
+PASS Juggernaut: back hits and vehicle rams deal more than front hits
+PASS Hive Mother takes extra back damage too
+PASS Wraith: 0 damage from every non-energy weapon; >0 from Tesla, Plasma, Daybreaker
+PASS Hive Mother spawns: never above the live cap, never faster than the cooldown, never over spawner caps
+PASS Wraith blink: cooldown, distance window, lands behind the target
+PASS validate catches a broken elite (no energy loot)
+10 passed, 0 failed
+=== DeadZoneElites (real Luau) ===
+PASS plates: config pool exists and front hits drain it before hp
+PASS plates: back hits bypass plates and take the weak-spot multiplier; rams use their own multiplier
+PASS plates: splitPlates never creates or loses damage and is safe on bad input
+PASS solo player: a Legendary weapon takes very long, a Super is far faster, back hits help
+PASS wraith: 0 damage unless EnergyCells ammo or Daybreaker (UV)
+PASS wraith blink: lands behind the target, respects cooldown and range, result is clamped
+PASS hive mother: 10-minute simulation never exceeds live cap, caps, or cooldown
+PASS hive mother: time-to-kill estimate is finite, grows with the brood, and Supers beat Legendary
+PASS EliteRules config: plateHp only on the Juggernaut, validate still passes
+DeadZoneElites: 9 passed, 0 failed
 === MonsterSpawner (real Luau) ===
 PASS config ids exist in CombatBalanceConfig and MonsterAiConfig
 PASS Downtown, Suburbs and Industrial: no spawns by day or dawn
@@ -157,16 +193,3 @@ PASS melee: same pipeline, no ammo use, no falloff, no reload
 PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
 PASS splash: damage is full at the centre, half at the edge, zero outside
 19 passed, 0 failed
-=== WastesRoster (real Luau) ===
-PASS Wastes ids exist in all four configs and validate passes
-PASS SpawnConfig Wastes has a day monster; the night variant is dusk/night only
-PASS phaseStats: base by day, buffed (>1x hp and damage) at night
-PASS phaseStats: non-Wastes monsters and the Broodmother boss are never buffed
-PASS Common Pistol does <= 10% damage to every Wastes monster; Rare Rifle and Epic LMG do more
-PASS every Wastes loot table has a Rare/Epic weapon and only real ids
-PASS Stalker: hidden far away, revealed when close or just attacked/hurt, ambush x2 only from hidden
-PASS Howler: call clamped by callCount, maxCalled, cooldown and the spawner caps
-PASS Mutant Hound prefers a seated target and chases vehicles faster
-PASS Wastes armour never above Heavy, night variant is the toughest-per-hit
-PASS SpawnRules.phaseStats: zone nightStatMult (all > 1) applies at night only
-11 passed, 0 failed

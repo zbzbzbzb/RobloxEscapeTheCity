@@ -252,10 +252,10 @@ Penetration is the config's optional numeric `penetration`, else `TIER_PENETRATI
 | Suburbs_Runner | Suburbs | 65 | 0.05 | Light |
 | Industrial_Brute | Industrial | 220 | 0.15 | Medium |
 | Wastes_Stalker | Wastes | 350 | 0.25 | Heavy |
-| DeadZone_Elite | DeadZone | 1200 | 0.5 | Elite |
+| DeadZone_Juggernaut | DeadZone | 9000 | 0 | Elite |
 | Gate_Warden | Gate | 6000 | 0.6 | Elite |
 
-Elite is 6, so Legendary (5) does at most 5% of raw damage to DeadZone elites; only Super weapons do full damage.
+Elite is 6, so Legendary (5) does at most 10% of raw damage to DeadZone elites (under-penetration x0.1 times resistance); only Super weapons do full damage.
 
 ### Rebalancing
 Edit only `CombatBalanceConfig.luau` (values, new armour classes, new monster ids). Do not copy numbers into `MonsterDamage` or `WeaponService`. Re-run the specs afterwards (`tests/MonsterDamage.spec.luau`; runtime in `output/test-run.txt`).
@@ -268,9 +268,9 @@ Applies to NPC hits only (single-hit and splash). Players still go through `Heal
 `MONSTERS.hp` is not applied by `WeaponService`; set the Humanoid's health from it when spawning monsters.
 
 ### [HUMAN] Studio checklist
-- [ ] Make two dummies (Model + Humanoid, MaxHealth/Health 2000). Set `MonsterId` = `DeadZone_Elite` on one and `Downtown_Shambler` on the other.
-- [ ] Shoot each with a Common weapon (e.g. 20 raw): Downtown takes 20; the elite takes 1 (20 x 0.5 x 0.1).
-- [ ] Repeat with a Legendary weapon: the elite still takes at most 10% of raw (5% here).
+- [ ] Make two dummies (Model + Humanoid, MaxHealth/Health 2000). Set `MonsterId` = `DeadZone_Juggernaut` on one and `Downtown_Shambler` on the other.
+- [ ] Shoot each with a Common weapon (e.g. 20 raw): Downtown takes 20; the Juggernaut takes 2 (20 x 0.1).
+- [ ] Repeat with a Legendary weapon: the elite still takes at most 10% of raw.
 - [ ] Give a config `penetration = 6` (or a Super tier): the elite takes raw x 0.5 (10 for 20 raw).
 - [ ] Splash weapon (grenade launcher): the same reductions apply per target, and `DamageDealt` shows the reduced numbers.
 - [ ] Set `ArmourClass`/`DamageResistance` attributes with no `MonsterId`: they take effect; a dummy with no attributes takes full damage.
@@ -299,7 +299,7 @@ Four source types are used (Bunker x2, Puzzle, BossDrop, Crafting).
 - **Damage rule**: Super penetration 6 >= Elite 6, so an elite takes raw x 0.5 from every super weapon; Legendary takes at most 5% x 0.5.
 
 ### Tests
-`tests/SuperWeapons.spec.luau` (18 tests) plus the existing `MonsterDamage`, `Weapons`, `WeaponTiers`. It asserts Super is never rolled, super weapons do full penetration damage to `DeadZone_Elite` while Legendary does <= 10%, every weapon has a source (>= 3 types, positions in the right zone), and the pierce/chain/puzzle/crafting/boss-share rules. `output/test-run.txt` has the exact command (Lua 5.4 on stripped copies, **not real Luau**).
+`tests/SuperWeapons.spec.luau` (18 tests) plus the existing `MonsterDamage`, `Weapons`, `WeaponTiers`. It asserts Super is never rolled, super weapons do full penetration damage to `DeadZone_Juggernaut` while Legendary does <= 10%, every weapon has a source (>= 3 types, positions in the right zone), and the pierce/chain/puzzle/crafting/boss-share rules. `output/test-run.txt` has the exact command (Lua 5.4 on stripped copies, **not real Luau**).
 
 ### [HUMAN] Studio checklist
 - [ ] Rojo sync: the 5 configs, `SuperWeaponSources`, `SuperWeaponService`, `SuperWeaponHud` appear; `WeaponConfigs` prints no "rejected" warning and does not try to load `SuperWeaponSources` as a weapon.
@@ -308,7 +308,7 @@ Four source types are used (Bunker x2, Puzzle, BossDrop, Crafting).
 - [ ] Tesla: pull levers 3, 1, 4, 2 to get the weapon; a wrong lever shows "The breakers trip" and restarts.
 - [ ] Boss: with two players, hit the Broodmother (2500 HP); both who did >= 15% get the Daybreaker, a bystander does not. It returns after 10 minutes.
 - [ ] Crafting: collect PlasmaCore, 2 CoolantCell, FocusLens; the workbench says what is missing until all are held, then gives the Plasma Cannon and consumes the parts.
-- [ ] Dead Zone dummy (`MonsterId = DeadZone_Elite`, 2000 HP): each super weapon removes ~half its raw damage; Legendary weapons barely scratch it.
+- [ ] Dead Zone dummy (`MonsterId = DeadZone_Juggernaut`, 2000 HP): each super weapon does 100% of its raw damage; Legendary weapons barely scratch it.
 - [ ] Railgun shot lined up through 3 dummies hurts all (75%, 56%); a wall in between stops it. Tesla arcs to nearby dummies. Daybreaker does 2.5x to a dummy with `NightMonster = true`. Plasma cannon blast hits all in 14 studs once.
 - [ ] Build real bunker interiors, a real substation room and the real boss model; replace placeholder sounds (`rbxassetid://0`), tool models (`LootTemplates/Super_<Id>`), ammo supply (no ammo pickups exist yet).
 - [ ] Exploit tries: fire the prompts from far away or while downed (nothing happens); no errors in Output.
@@ -365,7 +365,7 @@ Zone-based spawner: `SpawnConfig` (data), `SpawnRules` (pure logic, no Roblox AP
 - Every id must exist in `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
 
 ### Rules
-- Downtown, Suburbs: night only. Industrial: dusk and night. Wastes: Ghoul, Stalker, Howler and Mutant Hound in all phases, Night Wraith at dusk/night only; more and higher-level at night. DeadZone: `DeadZone_Elite` always. Gate: none.
+- Downtown, Suburbs: night only. Industrial: dusk and night. Wastes: Ghoul, Stalker, Howler and Mutant Hound in all phases, Night Wraith at dusk/night only; more and higher-level at night. DeadZone: Juggernaut, Wraith and Hive Mother always (Hiveling only from the Hive Mother). Gate: none.
 - Caps per player and per server are never exceeded. Candidate points are generated on the 45-110 stud ring around the target player (`SpawnRules.ringCandidates`, then raycast to the ground and kept only if `ZoneService.getZoneAt` says they are in the player's zone), so the hit rate does not depend on zone size. A point must be no closer than the minimum to any player and not visible to any player; in co-op it is credited to the target player (`pickSpawnPoint(..., targetIndex)`) even when other players' rings overlap.
 - Night-only types despawn on dawn/day; any monster despawns beyond `DESPAWN_DISTANCE` of every player.
 - Spawned models get attributes `NightMonster` (true for night-only types), `MonsterLevel`, `SpawnZone`, `OwnerUserId`.
@@ -466,3 +466,31 @@ Same pattern as zones 1-3: stats in `CombatBalanceConfig`, `MonsterAiConfig`, `S
 - [ ] Studio: Hounds go for a player in a car or bike and keep pace with it; check that 34 studs/s is right against your vehicle speeds.
 - [ ] Studio: at night all Wastes monsters get tougher, the Wraith appears only at dusk/night, and day play is survivable with Rare weapons.
 - [ ] Tune hp, damage and drop chances by feel. Pistol-only play is intended to be hopeless here (about 100+ shots).
+
+## Dead Zone elites (zone 5)
+
+Same pattern as the Wastes. Stats in `CombatBalanceConfig`, `MonsterAiConfig`, `SpawnConfig`; assets, specials and loot in `MonsterRosterConfig` (placeholder `rbxassetid://0`); logic in `Shared/MonsterRoster.luau` and `Shared/MonsterDamage.luau`. Spec: `tests/DeadZoneRoster.spec.luau`. No night buff. All three elites spawn in every phase. `Gate_Warden` is unchanged.
+
+| Monster | HP / armour | Chase | Attack | Rule |
+|---|---|---|---|---|
+| Juggernaut | 9000 / Elite, resistance 0 | 14 | 70 + knockback 55 | Legendary does at most 10% of raw, Super 100%. **Back hit x2.5**, **vehicle ram x3** (a ram ignores the armour penalty). |
+| Wraith | 2400 / Elite, resistance 0.2 | 24 | 45 | `energyOnly`: **0 damage unless ammoType is EnergyCells** (Tesla, Plasma, Daybreaker). Railgun, Minigun and vehicles do 0. Blinks behind its target (6 s cooldown, 15-60 studs). |
+| Hive Mother | 5000 / Elite, resistance 0.3 | 11 | 40 | While hunting it spawns 3 Hivelings every 12 s, max 8 alive per mother, never past `MAX_PER_PLAYER` / `MAX_PER_SERVER`. Back hit x1.5. |
+| Hiveling | 45 / Light | 24 | 10 | Minion. SpawnConfig weight 0 (never natural). |
+
+- **Loot:** every elite drops EnergyCells and a Legendary weapon (Flamethrower or Grenade Launcher); `validate()` enforces it.
+- **API:** `MonsterDamage.apply(raw, weapon, profile, hit?)` with `hit = { back?, ram? }`, `isBackHit`, `ramRaw`, `ram`; `MonsterRoster.hiveSpawn`, `teleportPlan`. Vehicles: `WeaponService.ramMonster(driver, model, speed)` exists but no vehicle code in this repo calls it yet.
+- **Pure rules (`Shared/EliteRules.luau`):** Juggernaut `plateHp` 3000 (config): front hits and rams drain the plate pool first, back hits bypass it and take x2.5, rams x3. `EliteRules.damage` is the NPC damage path used by `WeaponService` (pool kept in the `PlateHp` model attribute). Wraith: `hurtsWraith` = EnergyCells ammo or a `UV_WEAPON_IDS` weapon (Daybreaker); `blink` clamps the landing to `teleportMaxDistance`. Hive Mother: `hiveSpawn` (cooldown, `maxLive`, spawner caps) and `timeToKill` (solo estimate incl. broods; a Legendary rifle needs about 6 min on a Juggernaut, a Plasma Cannon about 50 s). Spec: `tests/DeadZoneElites.spec.luau` (9 tests).
+- **Tests:** 10 new tests in `DeadZoneRoster.spec.luau`; older specs now filter DeadZone checks to Elites and skip the Wraith for non-energy supers. Run on the Luau VM only. The service code (back-hit detection, Hive Mother spawning, Wraith blink, ram) was compiled, **not executed**.
+
+### [HUMAN] checklist
+- [ ] Studio: Juggernaut front hits chip the `PlateHp` attribute to 0 before hp drops; back hits leave it untouched; plates do not refill (decide if they should).
+- [ ] Studio: Wraith blink never exceeds 60 studs and never lands inside walls or the void; Daybreaker hurts it.
+- [ ] Studio: Hive Mother brood respects 12 s cooldown / 8 live with 1 and with 4 players.
+- [ ] Art, animations (slam, blink, spawn) and sounds; templates in `ServerStorage/MonsterTemplates/<Juggernaut|DeadZoneWraith|HiveMother|Hiveling>`. Replace `rbxassetid://0`.
+- [ ] Studio: dummy with `MonsterId = DeadZone_Wraith`: a Rifle and a Railgun do nothing, Tesla/Plasma/Daybreaker hurt it.
+- [ ] Studio: shooting the Juggernaut from behind hurts clearly more; check the `PrimaryPart` faces forward so `LookVector` is the front.
+- [ ] Studio: Hive Mother broods stop at 8 alive and resume as you kill them; Hivelings follow the owner's despawn rules.
+- [ ] Studio: Wraith blink lands on solid ground and is not unfair at close range.
+- [ ] Wire your vehicles to `WeaponService.ramMonster` (with a per-vehicle hit cooldown) and tune `RAM_*` in `CombatBalanceConfig`.
+- [ ] Tune hp, damage and drop chances by feel; a squad with one Plasma Cannon should need minutes, not seconds.

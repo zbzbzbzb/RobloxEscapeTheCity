@@ -11,6 +11,7 @@ local HitValidator = require(ReplicatedStorage.Shared.HitValidator)
 local WeaponDamage = require(ReplicatedStorage.Shared.WeaponDamage)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local MonsterDamage = require(ReplicatedStorage.Shared.MonsterDamage)
+local EliteRules = require(ReplicatedStorage.Shared.EliteRules)
 local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local WeaponSplash = require(ReplicatedStorage.Shared.WeaponSplash)
 local SuperWeaponMath = require(ReplicatedStorage.Shared.SuperWeaponMath)
@@ -113,12 +114,19 @@ end
 
 -- Monster profile from model attributes: MonsterId -> MONSTERS entry, else explicit ArmourClass /
 -- DamageResistance attributes. nil means no reduction.
-local function monsterProfile(model: Model): { armourClass: any, resistance: number }?
+local function monsterProfile(model: Model): any?
 	local id = model:GetAttribute("MonsterId")
 	if type(id) == "string" then
 		local entry = (CombatBalanceConfig.MONSTERS :: { [string]: any })[id]
 		if entry then
-			return { armourClass = entry.armourClass, resistance = entry.resistance }
+			return {
+				armourClass = entry.armourClass,
+				resistance = entry.resistance,
+				energyOnly = entry.energyOnly,
+				backMultiplier = entry.backMultiplier,
+				ramMultiplier = entry.ramMultiplier,
+				plateHp = entry.plateHp,
+			}
 		end
 	end
 	local armour = model:GetAttribute("ArmourClass")
@@ -144,7 +152,26 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 	-- Daybreaker-style bonus first, then armour/resistance scaling.
 	amount = SuperWeaponMath.scaleForNight(config, amount, targetModel:GetAttribute("NightMonster") == true)
 	local profile = monsterProfile(targetModel)
-	local dealt = if profile then MonsterDamage.apply(amount, config, profile) else amount
+	-- Back hit: the shooter stands behind the monster (Juggernaut / Hive Mother take extra damage).
+	local hit: any = nil
+	local shooterRoot = shooter.Character and shooter.Character:FindFirstChild("HumanoidRootPart")
+	local targetRoot = targetModel.PrimaryPart
+	if profile and shooterRoot and shooterRoot:IsA("BasePart") and targetRoot then
+		local look, mp, sp = targetRoot.CFrame.LookVector, targetRoot.Position, shooterRoot.Position
+		hit = { back = MonsterDamage.isBackHit({ x = look.X, z = look.Z }, { x = mp.X, z = mp.Z }, { x = sp.X, z = sp.Z }) }
+	end
+	-- Plates (Juggernaut): the pool lives in the PlateHp attribute; back hits bypass it.
+	local dealt = amount
+	if profile then
+		local state = { plates = targetModel:GetAttribute("PlateHp") }
+		if state.plates == nil then
+			state.plates = EliteRules.plateHpOf(profile)
+		end
+		dealt = EliteRules.damage(amount, config, profile, state, hit)
+		if EliteRules.plateHpOf(profile) > 0 then
+			targetModel:SetAttribute("PlateHp", state.plates)
+		end
+	end
 	if dealt > 0 then
 		hum:TakeDamage(dealt)
 		SuperWeaponService.recordDamage(targetModel, shooter, dealt)
@@ -385,6 +412,31 @@ local function onReload(player: Player, weaponId: any)
 end
 
 -- Safe to call more than once.
+-- Vehicle ram (Dead Zone): a vehicle at `speed` studs/s hits a monster. Call from the vehicle's server Touched handler
+-- with the driver. Extra damage, ignores the armour penalty; energy-only monsters (Wraith) ignore it. Returns damage dealt.
+-- TODO[HUMAN]: no vehicle system exists in this repo yet; wire this to it and add a per-vehicle hit cooldown.
+function WeaponService.ramMonster(driver: Player, targetModel: Model, speed: number): number
+	local hum = getHumanoid(targetModel)
+	local id = targetModel:GetAttribute("MonsterId")
+	local profile = if type(id) == "string" then (CombatBalanceConfig.MONSTERS :: { [string]: any })[id] else nil
+	if not hum or hum.Health <= 0 or not profile then
+		return 0
+	end
+	local state = { plates = targetModel:GetAttribute("PlateHp") }
+	if state.plates == nil then
+		state.plates = EliteRules.plateHpOf(profile)
+	end
+	local dealt = EliteRules.damage(MonsterDamage.ramRaw(speed), { tier = "Super" }, profile, state, { ram = true })
+	if EliteRules.plateHpOf(profile) > 0 then
+		targetModel:SetAttribute("PlateHp", state.plates)
+	end
+	if dealt > 0 then
+		hum:TakeDamage(dealt)
+		SuperWeaponService.recordDamage(targetModel, driver, dealt)
+	end
+	return dealt
+end
+
 function WeaponService.start()
 	if started then
 		return

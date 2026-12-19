@@ -14,6 +14,7 @@ local AiConfig = require(ReplicatedStorage.Configs.Monsters.MonsterAiConfig)
 local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local MonsterBrain = require(ReplicatedStorage.Shared.MonsterBrain)
 local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
+local EliteRules = require(ReplicatedStorage.Shared.EliteRules)
 local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterConfig)
 local HealthService = require(script.Parent.HealthService)
 
@@ -31,6 +32,7 @@ type Monster = {
 	lastPathTarget: Vector3?,
 	hidden: boolean?, -- Stalker cloak state
 	revealedUntil: number?,
+	lastTeleportAt: number?, -- Dead Zone Wraith blink
 	conns: { RBXScriptConnection },
 }
 
@@ -355,6 +357,15 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 	end
 	if m.id == "Wastes_Howler" and prevMode ~= "Chase" and newState.mode == "Chase" and howlHandler then
 		howlHandler(m.model, m.id)
+	end
+	-- Dead Zone Wraith: blink behind the target when it is far enough and the cooldown is over.
+	if m.id == "DeadZone_Wraith" and newState.mode == "Chase" and tracked and tracked.entry then
+		local spot = EliteRules.blink(m.id, { lastTeleportAt = m.lastTeleportAt }, v3(pos), v3(tracked.entry.vec), now)
+		if spot then
+			m.lastTeleportAt = now
+			m.model:PivotTo(CFrame.new(fromTable(spot) + Vector3.new(0, 3, 0)))
+			m.waypoints = nil
+		end
 	end
 	if prevMode ~= newState.mode then
 		m.model:SetAttribute("AiState", newState.mode)

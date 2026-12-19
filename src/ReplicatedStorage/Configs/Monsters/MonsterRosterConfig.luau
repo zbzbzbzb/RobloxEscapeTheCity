@@ -169,4 +169,64 @@ return {
 			{ kind = "weapon", item = "Sniper", chance = 0.05, qtyMin = 1, qtyMax = 1 },
 		},
 	},
+
+	-- ===== Dead Zone elites (all phases, no night buff). Super weapons needed; see CombatBalanceConfig for armour rules. =====
+	DeadZone_Juggernaut = {
+		displayName = "Juggernaut",
+		model = { template = "Juggernaut", size = { 5, 10, 3.5 }, color = { 70, 70, 80 } },
+		animations = anims({ slam = P }),
+		sounds = sounds(),
+		special = {
+			knockbackForce = 55, -- must match MonsterAiConfig.knockback
+			-- Back hits / vehicle rams use backMultiplier / ramMultiplier from CombatBalanceConfig.
+		},
+		loot = {
+			{ kind = "ammo", item = "EnergyCells", chance = 0.7, qtyMin = 10, qtyMax = 25 },
+			{ kind = "weapon", item = "Flamethrower", chance = 0.1, qtyMin = 1, qtyMax = 1 },
+			{ kind = "weapon", item = "GrenadeLauncher", chance = 0.1, qtyMin = 1, qtyMax = 1 },
+		},
+	},
+	DeadZone_Wraith = {
+		displayName = "Dead Zone Wraith",
+		model = { template = "DeadZoneWraith", size = { 2, 7, 1.4 }, color = { 120, 200, 255 } },
+		animations = anims({ blink = P }),
+		sounds = sounds(),
+		special = {
+			teleportCooldown = 6, -- seconds between blinks
+			teleportMinDistance = 15, -- only blinks when the target is farther than this
+			teleportMaxDistance = 60, -- blink range
+			teleportBehind = 4, -- lands this many studs behind the target
+		},
+		loot = {
+			{ kind = "ammo", item = "EnergyCells", chance = 0.8, qtyMin = 12, qtyMax = 30 },
+			{ kind = "weapon", item = "Flamethrower", chance = 0.08, qtyMin = 1, qtyMax = 1 },
+		},
+	},
+	DeadZone_HiveMother = {
+		displayName = "Hive Mother",
+		model = { template = "HiveMother", size = { 6, 8, 6 }, color = { 110, 160, 60 } },
+		animations = anims({ spawn = P }),
+		sounds = sounds(),
+		special = {
+			minionId = "DeadZone_Hiveling",
+			spawnCount = 3, -- hivelings per brood
+			spawnCooldown = 12, -- seconds between broods
+			maxLive = 8, -- live hivelings per Hive Mother (hard cap)
+			spawnRadius = 14, -- studs around the mother
+		},
+		loot = {
+			{ kind = "ammo", item = "EnergyCells", chance = 0.9, qtyMin = 15, qtyMax = 35 },
+			{ kind = "weapon", item = "GrenadeLauncher", chance = 0.12, qtyMin = 1, qtyMax = 1 },
+		},
+	},
+	DeadZone_Hiveling = {
+		displayName = "Hiveling",
+		model = { template = "Hiveling", size = { 1.2, 2, 1.8 }, color = { 150, 190, 90 } },
+		animations = anims(),
+		sounds = sounds(),
+		special = { summonedOnly = true },
+		loot = {
+			{ kind = "ammo", item = "RifleAmmo", chance = 0.2, qtyMin = 2, qtyMax = 6 },
+		},
+	},
 }

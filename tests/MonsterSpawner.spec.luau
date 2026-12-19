@@ -85,7 +85,10 @@ test("DeadZone spawns elites in every phase", function()
 	for _, ph in ipairs(PHASES) do
 		local p = plan("DeadZone", ph)
 		assert(#p > 0, ph)
-		for _, e in ipairs(p) do eq(e.id, "DeadZone_Elite") end
+		local ok = { DeadZone_Juggernaut = true, DeadZone_Wraith = true, DeadZone_HiveMother = true }
+		for _, e in ipairs(p) do
+			assert(ok[e.id], "unexpected " .. e.id) -- never the Hiveling (weight 0)
+		end
 	end
 end)
 
@@ -199,8 +202,8 @@ test("shouldDespawn: night-only types go at dawn and day, not at night/dusk", fu
 end)
 test("shouldDespawn: Wastes and DeadZone types stay at dawn and day", function()
 	local pp = { P(0) }
-	for _, id in ipairs({ "Wastes_Ghoul", "Wastes_Stalker", "Wastes_Howler", "Wastes_MutantHound", "DeadZone_Elite" }) do
-		local m = { id = id, nightOnly = R.isNightOnly(id == "DeadZone_Elite" and "DeadZone" or "Wastes", id), pos = P(10) }
+	for _, id in ipairs({ "Wastes_Ghoul", "Wastes_Stalker", "Wastes_Howler", "Wastes_MutantHound", "DeadZone_Juggernaut", "DeadZone_Wraith", "DeadZone_HiveMother" }) do
+		local m = { id = id, nightOnly = R.isNightOnly(string.sub(id, 1, 9) == "DeadZone_" and "DeadZone" or "Wastes", id), pos = P(10) }
 		eq(m.nightOnly, false)
 		eq(R.shouldDespawn(m, "dawn", pp), false)
 		eq(R.shouldDespawn(m, "day", pp), false)

@@ -56,14 +56,14 @@ end)
 test("every non-Super roster weapon does <=10% of raw to every DeadZone elite", function()
 	local count = 0
 	for id, p in pairs(Cfg.MONSTERS) do
-		if p.zone == "DeadZone" then
+		if p.zone == "DeadZone" and p.armourClass == "Elite" then
 			count += 1
 			for _, w in ipairs(roster) do
 				local d = MD.apply(100, w, p)
 				if d > 10 then
 					error(w.id .. " did " .. d .. " to " .. id)
 				end
-				if d <= 0 then
+				if d <= 0 and not p.energyOnly then
 					error(w.id .. " did nothing to " .. id)
 				end
 			end
@@ -75,7 +75,7 @@ test("every non-Super roster weapon does <=10% of raw to every DeadZone elite", 
 end)
 
 test("Super tier and Super-penetration config do full damage (minus resistance) to DeadZone elites", function()
-	local elite = Cfg.MONSTERS.DeadZone_Elite
+	local elite = Cfg.MONSTERS.DeadZone_Juggernaut
 	near(MD.apply(100, SUPER, elite), 100 * (1 - elite.resistance))
 	near(MD.apply(100, { tier = "Common", penetration = Cfg.TIER_PENETRATION.Super }, elite), 100 * (1 - elite.resistance))
 end)

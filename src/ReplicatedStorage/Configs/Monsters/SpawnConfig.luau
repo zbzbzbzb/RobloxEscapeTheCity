@@ -57,7 +57,11 @@ return {
 		},
 		DeadZone = {
 			monsters = {
-				{ id = "DeadZone_Elite", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 1 },
+				{ id = "DeadZone_Juggernaut", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 2 },
+				{ id = "DeadZone_Wraith", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 2 },
+				{ id = "DeadZone_HiveMother", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 1 },
+				-- Spawned only by the Hive Mother. weight 0 keeps it out of natural spawns (SpawnRules skips weight <= 0).
+				{ id = "DeadZone_Hiveling", phases = { day = true, dusk = true, night = true, dawn = true }, weight = 0 },
 			},
 			interval = 8, batch = 3, levelMin = 12, levelMax = 18,
 			nightCountMult = 1.5, nightLevelMult = 1.2,

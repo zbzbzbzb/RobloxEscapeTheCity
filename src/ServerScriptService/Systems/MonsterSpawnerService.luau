@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local SpawnConfig = require(ReplicatedStorage.Configs.Monsters.SpawnConfig)
 local SpawnRules = require(ReplicatedStorage.Shared.SpawnRules)
 local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
+local EliteRules = require(ReplicatedStorage.Shared.EliteRules)
 local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterConfig)
 local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local LootService = require(script.Parent.LootService)
@@ -29,6 +30,8 @@ type Tracked = {
 	nightOnly: boolean,
 	lastHowlAt: number?,
 	called: { Model }?, -- monsters this Howler called that are still alive
+	lastHiveAt: number?,
+	brood: { Model }?, -- hivelings this Hive Mother spawned that are still alive
 }
 
 local tracked: { [Model]: Tracked } = {}
@@ -37,7 +40,7 @@ local serverCount = 0
 local nextSpawnAt: { [Player]: number } = {}
 local started = false
 local folder: Folder? = nil
-local acc, despawnAcc = 0, 0
+local acc, despawnAcc, hiveAcc = 0, 0, 0
 
 local MonsterSpawnerService = {}
 
@@ -287,6 +290,47 @@ local function onHowl(howlerModel: Model, id: string)
 	end
 end
 
+-- Hive Mother: spawn hivelings while it is hunting. Clamped by cooldown, its own live cap and the spawner caps.
+local function hiveStep(model: Model, t: Tracked, now: number)
+	local sp = (RosterConfig :: any)[t.id].special
+	local state = model:GetAttribute("AiState")
+	if state ~= "Chase" and state ~= "Attack" then
+		return
+	end
+	local alive: { Model } = {}
+	for _, m in t.brood or {} do
+		if tracked[m] then
+			table.insert(alive, m)
+		end
+	end
+	t.brood = alive
+	local n = EliteRules.hiveSpawn(
+		t.id,
+		{ lastSpawnAt = t.lastHiveAt, live = #alive },
+		{ perPlayer = perPlayer[t.owner] or 0, server = serverCount },
+		now
+	)
+	local root = model.PrimaryPart
+	if n <= 0 or not root then
+		return
+	end
+	t.lastHiveAt = now
+	local zone = model:GetAttribute("SpawnZone") :: string
+	local level = model:GetAttribute("MonsterLevel") :: number
+	for _ = 1, n do
+		local angle = math.random() * math.pi * 2
+		local spot = root.Position + Vector3.new(math.cos(angle) * sp.spawnRadius, 0, math.sin(angle) * sp.spawnRadius)
+		local hit = Workspace:Raycast(spot + Vector3.new(0, 60, 0), Vector3.new(0, -200, 0))
+		if hit then
+			local child = spawnMonster(t.owner, zone, sp.minionId, level, hit.Position + Vector3.new(0, 3, 0))
+			if child then
+				child:SetAttribute("SpawnedBy", model.Name)
+				table.insert(t.brood :: { Model }, child)
+			end
+		end
+	end
+end
+
 function spawnMonster(player: Player, zone: string, id: string, level: number, pos: Vector3): Model?
 	local stats = SpawnRules.levelStats(id, level)
 	if not stats then
@@ -315,7 +359,7 @@ function spawnMonster(player: Player, zone: string, id: string, level: number, p
 	model:SetAttribute("MonsterLevel", stats.level)
 	model:SetAttribute("SpawnZone", zone)
 	model:SetAttribute("OwnerUserId", player.UserId)
-	tracked[model] = { model = model, owner = player, id = id, nightOnly = nightOnly, lastHowlAt = nil, called = nil }
+	tracked[model] = { model = model, owner = player, id = id, nightOnly = nightOnly, lastHowlAt = nil, called = nil, lastHiveAt = nil, brood = nil }
 	serverCount += 1
 	perPlayer[player] = (perPlayer[player] or 0) + 1
 	applyPhase(model, id, DayNightService.getPhase())
@@ -474,6 +518,16 @@ function MonsterSpawnerService.start()
 	RunService.Heartbeat:Connect(function(dt: number)
 		acc += dt
 		despawnAcc += dt
+		hiveAcc += dt
+		if hiveAcc >= TICK then
+			hiveAcc = 0
+			local now = os.clock()
+			for model, t in tracked do
+				if t.id == "DeadZone_HiveMother" then
+					hiveStep(model, t, now)
+				end
+			end
+		end
 		if despawnAcc >= DESPAWN_CHECK then
 			despawnAcc = 0
 			distanceCheck()

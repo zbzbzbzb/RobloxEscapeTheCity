@@ -33,10 +33,10 @@ test("every id exists in all four configs", function()
 	end
 end)
 
-test("roster has the 5 zone 1-3 ids plus the 5 Wastes ids", function()
+test("roster has the 5 zone 1-3 ids plus the 5 Wastes ids plus the 4 Dead Zone ids", function()
 	local n = 0
 	for _ in Roster do n += 1 end
-	check(n == 10, "roster size " .. n)
+	check(n == 14, "roster size " .. n)
 end)
 
 test("validate() reports no problems", function()
