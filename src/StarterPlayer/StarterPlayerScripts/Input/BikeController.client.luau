@@ -21,7 +21,7 @@ gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 local frame = Instance.new("Frame")
 frame.AnchorPoint = Vector2.new(1, 1)
 frame.Position = UDim2.new(1, -24, 1, -24)
-frame.Size = UDim2.fromOffset(220, 96)
+frame.Size = UDim2.fromOffset(220, 100)
 frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 frame.BackgroundTransparency = 0.35
 frame.Visible = false
@@ -48,8 +48,24 @@ hpFill.BackgroundColor3 = Color3.fromRGB(90, 200, 90)
 hpFill.BorderSizePixel = 0
 hpFill.Parent = hpBack
 
+-- Fuel bar (cars/trucks only, hidden for bikes and when fuel is switched off).
+local fuelBack = Instance.new("Frame")
+fuelBack.Name = "FuelBar"
+fuelBack.Position = UDim2.fromOffset(10, 60)
+fuelBack.Size = UDim2.new(1, -20, 0, 8)
+fuelBack.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+fuelBack.BorderSizePixel = 0
+fuelBack.Visible = false
+fuelBack.Parent = frame
+
+local fuelFill = Instance.new("Frame")
+fuelFill.Size = UDim2.fromScale(1, 1)
+fuelFill.BackgroundColor3 = Color3.fromRGB(240, 170, 40)
+fuelFill.BorderSizePixel = 0
+fuelFill.Parent = fuelBack
+
 local hint = Instance.new("TextLabel")
-hint.Position = UDim2.fromOffset(0, 60)
+hint.Position = UDim2.fromOffset(0, 66)
 hint.Size = UDim2.new(1, 0, 0, 30)
 hint.BackgroundTransparency = 1
 hint.TextColor3 = Color3.fromRGB(220, 220, 220)
@@ -138,6 +154,13 @@ Remotes.VehicleState.OnClientEvent:Connect(function(state: any)
 	local maxHp = math.max(1, tonumber(state.maxHp) or 1)
 	local frac = math.clamp((tonumber(state.hp) or 0) / maxHp, 0, 1)
 	speedLabel.Text = ("%d  (%s)"):format(math.floor(tonumber(state.speed) or 0), tostring(state.seat))
+	local showFuel = state.fuelEnabled == true
+	fuelBack.Visible = showFuel
+	if showFuel then
+		local ff = math.clamp((tonumber(state.fuel) or 0) / math.max(1, tonumber(state.maxFuel) or 1), 0, 1)
+		fuelFill.Size = UDim2.fromScale(ff, 1)
+		fuelFill.BackgroundColor3 = if ff > 0.15 then Color3.fromRGB(240, 170, 40) else Color3.fromRGB(220, 50, 50)
+	end
 	hpFill.Size = UDim2.fromScale(frac, 1)
 	hpFill.BackgroundColor3 = if frac > 0.5 then Color3.fromRGB(90, 200, 90) elseif frac > 0.25 then Color3.fromRGB(230, 180, 40) else Color3.fromRGB(220, 50, 50)
 end)

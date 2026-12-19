@@ -568,3 +568,48 @@ Id `Gate_Warden` (unchanged; hp 6000 / resistance 0.6 / Elite in `CombatBalanceC
 - [ ] Passenger: on the Motorbike a second player boards, is carried, ejected on crash, and can exit alone.
 - [ ] Mobile and console devices: thumbstick/stick control feel, button sizes.
 - [ ] Art, sounds, tune speeds, hp, crash and ram numbers. Bikes are block placeholders.
+
+## Vehicles: cars and trucks
+`Car` and `ArmouredTruck`, both with 4 seats (seat 1 driver in a `VehicleSeat`, seats 2-4 passengers in `Seat`s). Data in `Configs/Vehicles/CarConfig.luau`, pure rules in `Shared/CarMath.luau` (no Roblox APIs), Roblox side in `ServerScriptService/Systems/CarService.luau` (started from `Main.server.luau`), HUD in `Input/BikeController.client.luau`, spec `tests/Cars.spec.luau` (24 tests, real Luau VM).
+
+### Configs
+| | maxSpeed | hp | seats | ramMultiplier | ram self-damage reduction | tank / burn per s |
+|---|---|---|---|---|---|---|
+| Car | 70 | 400 | 4 | 1 | 0 | 100 / 1.5 |
+| ArmouredTruck | 48 | 1400 | 4 | 2.5 | 80% | 160 / 3 |
+
+Shared constants (`CarConfig`): `RAM_COOLDOWN`, `RAM_SELF_DAMAGE`, `MONSTER_DAMAGE_FACTOR` (0.6), `OCCUPANT_DAMAGE_FACTOR` (0), `EXPLODE_RADIUS` (28), `EXPLODE_DAMAGE` (120), `EXPLODE_EDGE_FRACTION` (0.25), `RESPAWN_SECONDS` (30), `ABANDON_SECONDS`. `CarConfig.SPAWNS` places Cars in Suburbs/Industrial and trucks in Industrial/Wastes. `CarMath.validateAll()` must return `{}`.
+
+### API
+- `CarMath`: `validate`, `validateAll`, `fuelEnabled`, `fullTank`, `burnFuel(fuel, throttle, cfg, dt)`, `targetSpeed(current, throttle, cfg, dt, fuel)`, `steerAngle`, `motorAngularVelocity`, `seatNames`, `freeSeat`, `canShootFromSeat`, `seatNameFromPart`, `canShootFromPart`, `canEnter`, `applyDamage`, `monsterDamage`, `occupantDamage`, `ramDamage`, `ramSelfDamage`, `ramReady`, `explosionDamage(distance)`, `isFlipped`.
+- `CarService`: `start()`, `spawnCar(kind, cframe)`, `damageCar(car, amount)`.
+- `MonsterAiService.setVehicleHitHandler(fn)`: `CarService.start` registers it (hook avoids a circular require).
+- Remotes: `VehicleState` (server -> occupant: `active, kind, seat, speed, maxSpeed, hp, maxHp, fuel, maxFuel, fuelEnabled, canShoot`) and `RequestExitVehicle`. Model attributes: `CarKind`, `Hp`, `MaxHp`, `Fuel`, `MaxFuel`.
+
+### Fuel (optional)
+Each kind has `fuel = {enabled, tankSize, burnPerSecond}`. Burn is `burnPerSecond * |throttle| * dt`. With fuel enabled and an empty tank, `targetSpeed` is 0 (the vehicle coasts to a stop). Set `fuel.enabled = false` and fuel is never burnt and never stops the vehicle. Both are asserted in `Cars.spec`.
+
+### Network ownership rule
+When the driver seat gets an occupant, `CarService` calls `body:SetNetworkOwner(driver)`, so the driver simulates the physics locally. When the seat empties (exit, death, eject, explosion) it calls `body:SetNetworkOwner(nil)` (server owned). Passengers never own the vehicle.
+
+### Monster damage and explosions
+- A melee monster hitting a player seated in a car damages the vehicle by `CarMath.monsterDamage` (attack x 0.6). The player takes `CarMath.occupantDamage` (attack x 0 by default). Spitter acid still hits the player directly.
+- Ramming: the body's `Touched` calls `WeaponService.ramMonster(driver, monster, speed * ramMultiplier)`, once per `RAM_COOLDOWN` per monster, ignored below `RAM_MIN_SPEED`. The vehicle takes `ramSelfDamage` back (truck 80% less).
+- At 0 hp: everyone is ejected, a real `Explosion` goes off, and splash damage uses `CarMath.explosionDamage` (full at the centre, 25% at the edge, 0 outside) through `HealthService` for players and `TakeDamage` for monsters. The vehicle respawns after 30 s.
+- Window shooting: `WeaponService.onFire` allows a seated player to fire only from a passenger seat; the driver is refused before ammo is spent. Server raycasts ignore the shooter's own vehicle.
+
+### Tests
+`node output/luau_run.mjs /tmp/lw "$PWD" <specs...>` runs them on the real Luau VM; the output is in `output/test-run.txt`. See `output/SUMMARY-task17.md`.
+
+### [HUMAN] Studio play-test checklist (nothing here was run in Studio)
+- [ ] Rojo sync, Play: cars and trucks appear at their spawns, no Output errors.
+- [ ] Driving feel: W drives forward (flip `CarMath` forward sign if not), steering lock shrinks with speed, no flipping on turns. Tune `motorTorque`, `acceleration`, wheel friction. Truck feels slow and heavy, Car balanced.
+- [ ] Four players fit: driver on Drive prompt, three on Passenger prompts; exit with F / ButtonB / touch / jump.
+- [ ] Fuel: the HUD bar drops while driving, an empty tank stops the vehicle; with `fuel.enabled = false` it never drops.
+- [ ] Truck ramming: ram a monster at speed. The truck hits harder than the Car and loses little hp; under `RAM_MIN_SPEED` nothing happens.
+- [ ] Monster hits: monsters attacking a seated player lower the vehicle hp, not the player's.
+- [ ] Explosion: destroy a vehicle; occupants are ejected, nearby players and monsters take falloff damage, the vehicle respawns after 30 s.
+- [ ] Network ownership, 2-player test: the driver sees smooth physics; the second player's view stays smooth as a passenger. Check in Output/`GetNetworkOwner()` that the driver owns the body when seated and it is server owned (nil) after exit, and that ownership hands over when a new driver sits.
+- [ ] Window shooting: a passenger can fire at monsters, bullets don't hit the own vehicle, the driver can't fire.
+- [ ] Hound/monster chase at vehicle speed, flip recovery, abandoned vehicle goes home.
+- [ ] Art, sounds, tune hp/speed/fuel numbers. Vehicles are block placeholders.

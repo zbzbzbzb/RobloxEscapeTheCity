@@ -37,3 +37,6 @@ WardenService.start()
 
 local VehicleService = require(script.Parent.Systems.VehicleService)
 VehicleService.start()
+
+local CarService = require(script.Parent.Systems.CarService)
+CarService.start()

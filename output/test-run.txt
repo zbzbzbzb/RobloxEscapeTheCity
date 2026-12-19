@@ -16,6 +16,32 @@ PASS freeSeat: driver first, passenger only on the Motorbike, full = nil
 PASS canEnter distance, isFlipped, exit sides differ
 PASS spawns reference real kinds
 16 passed, 0 failed
+=== Cars (real Luau) ===
+PASS Car and truck both have 4 seats
+PASS truck is slower, tougher, rams harder and takes less ram self-damage than the car
+PASS BikeConfig.DEFAULT_CAR is the real Car config
+PASS validateAll: no errors for the shipped configs
+PASS validate rejects bad seats, hp, nan, ram, fuel and non-tables
+PASS spawns reference real kinds
+PASS targetSpeed: gradual, capped, reverse slower, coasts to 0
+PASS empty tank gives zero target speed (from rest and while rolling)
+PASS disabling fuel never stops the vehicle
+PASS burnFuel: burns with |throttle|, idle burns nothing, empty cuts throttle, never negative
+PASS steerAngle: full lock at rest, less at speed, clamped, signed
+PASS motorAngularVelocity scales with speed and inverse wheel radius
+PASS freeSeat over 4 seats: driver first, then passengers, then full
+PASS canShootFromSeat: passengers yes, driver no
+PASS applyDamage clamps at 0, flags destroyed, ignores bad amounts
+PASS monsterDamage scales the attack, never negative
+PASS ramDamage uses the shared RAM_* balance; truck deals more; below min speed = 0
+PASS ramSelfDamage: truck takes far less than the car for the same hit
+PASS ramReady: first ok, blocked in cooldown, ok after
+PASS explosionDamage: full at centre, falls off, edge fraction at radius, 0 outside/bad
+PASS window shooting: passenger seat parts may fire, the driver seat part may not
+PASS canEnter distance and isFlipped
+PASS occupantDamage: config says how much of a monster hit still reaches the player
+PASS fuelEnabled reflects the config flag and rejects bad input
+24 passed, 0 failed
 === DayNightMath (real Luau) ===
 PASS config defaults
 PASS phase boundaries

@@ -262,6 +262,13 @@ local function setCloak(m: Monster, hidden: boolean)
 	m.model:SetAttribute("Hidden", hidden)
 end
 
+-- Vehicle hook (set by CarService): (character, monsterDamage, sourceName) -> damage still passed to the player,
+-- or nil when the character is not in a car/truck. Kept as a hook so this module does not require the vehicle code.
+local vehicleHitHandler: ((Model, number, string) -> number?)? = nil
+function MonsterAiService.setVehicleHitHandler(fn: ((Model, number, string) -> number?)?)
+	vehicleHitHandler = fn
+end
+
 local function isSeated(entry: any): boolean
 	local hum = entry.character and entry.character:FindFirstChildOfClass("Humanoid")
 	return hum ~= nil and hum.SeatPart ~= nil
@@ -398,7 +405,11 @@ local function updateMonster(m: Monster, players: { any }, now: number)
 					end
 				else
 					local dmg = action.damage * (ps.damage / m.stats.attackDamage) * MonsterRoster.ambushMultiplier(m.id, wasHidden)
-					HealthService.damage(p, dmg, m.model.Name)
+					local toPlayer: number? = nil
+					if vehicleHitHandler and tracked.entry.character then
+						toPlayer = vehicleHitHandler(tracked.entry.character, dmg, m.model.Name)
+					end
+					HealthService.damage(p, if toPlayer ~= nil then toPlayer else dmg, m.model.Name)
 					if m.id == "Wastes_Stalker" then
 						m.revealedUntil = MonsterRoster.revealUntil(m.id, now)
 					end

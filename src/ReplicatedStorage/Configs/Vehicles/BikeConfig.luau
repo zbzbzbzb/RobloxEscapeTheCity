@@ -1,9 +1,10 @@
 --!strict
 -- Bike data only (no behaviour). Validated by Shared/BikeMath.validate. Speeds in studs/s, hp in health points.
--- DEFAULT_CAR is the reference the bikes are balanced against (no car system exists yet; the cars task should reuse these numbers
--- or replace them). A Motorbike must be faster and more fragile than it.
+-- DEFAULT_CAR is the real Car config (CarConfig.Car) the bikes are balanced against. A Motorbike must be faster and more fragile than it.
+local CarConfig = require("./CarConfig")
+
 local BikeConfig = {
-	DEFAULT_CAR = { maxSpeed = 70, hp = 400 },
+	DEFAULT_CAR = CarConfig.Car,
 
 	-- Server rules shared by every bike.
 	PROMPT_DISTANCE = 10, -- ProximityPrompt MaxActivationDistance

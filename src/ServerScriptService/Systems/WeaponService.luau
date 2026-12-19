@@ -21,6 +21,7 @@ local HealthService = require(script.Parent.HealthService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
 local MonsterAiConfig = require(ReplicatedStorage.Configs.Monsters.MonsterAiConfig)
 local WardenService = require(script.Parent.WardenService)
+local CarMath = require(ReplicatedStorage.Shared.CarMath)
 
 local STARTING_RESERVE_MAGS = 3
 local RAY_SLACK = 3 -- studs added to the server ray
@@ -189,6 +190,30 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 end
 
 -- Explosive weapons: ray to the impact point, then damage every model in the blast sphere once (never the shooter).
+-- The car/truck model the character is seated in (nil if not in a car). Cars carry a "CarKind" attribute.
+local function vehicleOf(character: Model): (Model?, string?)
+	local hum = getHumanoid(character)
+	local seat = hum and hum.SeatPart
+	if not seat then
+		return nil, nil
+	end
+	local model = seat:FindFirstAncestorOfClass("Model")
+	if model and model:GetAttribute("CarKind") ~= nil then
+		return model, seat.Name
+	end
+	return nil, nil
+end
+
+-- Server raycasts and overlaps skip the shooter and their own vehicle.
+local function ignoreFor(character: Model): { Instance }
+	local list: { Instance } = { character }
+	local car = vehicleOf(character)
+	if car then
+		table.insert(list, car)
+	end
+	return list
+end
+
 local function fireSplash(player: Player, character: Model, config: any, clientOrigin: Vector3, aimPoint: Vector3)
 	local head = character:FindFirstChild("Head")
 	local headPos = if head and head:IsA("BasePart") then head.Position else (character :: any).HumanoidRootPart.Position
@@ -199,14 +224,14 @@ local function fireSplash(player: Player, character: Model, config: any, clientO
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
+	params.FilterDescendantsInstances = ignoreFor(character)
 	local reach = config.range
 	local result = workspace:Raycast(origin, aim.Unit * reach, params)
 	local impact = if result then result.Position else origin + aim.Unit * reach
 
 	local overlap = OverlapParams.new()
 	overlap.FilterType = Enum.RaycastFilterType.Exclude
-	overlap.FilterDescendantsInstances = { character }
+	overlap.FilterDescendantsInstances = ignoreFor(character)
 	local candidates: { WeaponSplash.Candidate } = {}
 	for _, part in workspace:GetPartBoundsInRadius(impact, config.splashRadius, overlap) do
 		local model = part:FindFirstAncestorOfClass("Model")
@@ -227,7 +252,8 @@ end
 
 -- Railgun: the slug keeps going through further monsters (walls and players stop/skip it).
 local function firePierce(player: Player, character: Model, config: any, origin: Vector3, dir: Vector3, primary: Model, baseAmount: number)
-	local ignore: { Instance } = { character, primary }
+	local ignore: { Instance } = ignoreFor(character)
+	table.insert(ignore, primary)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	for index = 1, SuperWeaponMath.pierceLimit(config) - 1 do
@@ -260,7 +286,7 @@ local function fireChain(player: Player, character: Model, config: any, primary:
 	end
 	local overlap = OverlapParams.new()
 	overlap.FilterType = Enum.RaycastFilterType.Exclude
-	overlap.FilterDescendantsInstances = { character }
+	overlap.FilterDescendantsInstances = ignoreFor(character)
 	local seen: { [Model]: boolean } = {}
 	local candidates: { SuperWeaponMath.ChainCandidate } = {}
 	local reach = config.chain.range * config.chain.maxJumps
@@ -302,6 +328,11 @@ local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint
 		return
 	end
 	if player:GetAttribute("Downed") == true then
+		return
+	end
+	-- Seated in a car: only passengers may shoot (from the windows); the driver is refused.
+	local car, seatPartName = vehicleOf(character)
+	if car and seatPartName and not CarMath.canShootFromPart(seatPartName) then
 		return
 	end
 
@@ -362,7 +393,7 @@ local function onFire(player: Player, weaponId: any, clientOrigin: any, aimPoint
 	-- Server-side hit check from the real character position.
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
+	params.FilterDescendantsInstances = ignoreFor(character)
 	local hits, distance, headshot = 0, 0, false
 	if config.class == "Melee" then
 		local hit, d, hs = meleeHits(origin, aim, config, params, targetModel)
