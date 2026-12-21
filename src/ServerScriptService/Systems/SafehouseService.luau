@@ -251,8 +251,12 @@ local function exportSave(player: Player, profile: any)
 	profile.safehouses = unlockedOf(player)
 	local house = SafehouseRules.houseByName(player:GetAttribute("LastCheckpoint"))
 	profile.lastCheckpoint = if house then house.name else profile.lastCheckpoint
+	local stash = stashes[player]
+	if not stash then
+		-- No live stash: keep whatever the loaded profile holds rather than writing an empty one.
+		return
+	end
 	local list: { any } = {}
-	local stash = stashes[player] or {}
 	for i = 1, Config.STASH_SLOTS do
 		local e = stash[i]
 		if e then
@@ -270,7 +274,10 @@ function SafehouseService.start()
 	started = true
 	build()
 
-	SaveService.registerHook("safehouse", applySave, exportSave)
+	SaveService.registerHook("safehouse", applySave, exportSave, function(p)
+		-- Runs after the final save, so the stash is still there when it is exported.
+		stashes[p] = nil
+	end)
 
 	local function onPlayer(player: Player)
 		stashes[player] = stashes[player] or SafehouseRules.newStash()
@@ -280,7 +287,6 @@ function SafehouseService.start()
 	end
 	Players.PlayerAdded:Connect(onPlayer)
 	Players.PlayerRemoving:Connect(function(p)
-		stashes[p] = nil
 		lastRequest[p] = nil
 	end)
 

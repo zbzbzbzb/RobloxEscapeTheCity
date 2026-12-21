@@ -62,3 +62,8 @@ Unverified:
 - `MonsterAiService`, the Main and WeaponService hooks never ran (no Studio): PathfindingService behaviour, waypoint following, line-of-sight raycasts, sound aggro, attacks, dormancy and performance with ~100 monsters are all untested.
 - No spawner exists yet, so nothing calls `register` (or tags `Monster`). Monster templates are empty. Balance numbers are first guesses. Possible circular require WeaponService -> MonsterAiService -> HealthService is none (no cycle), but is unchecked at runtime.
 - Nothing pushed.
+
+## Follow-up: same PlayerRemoving-vs-save race (stash fix)
+- ZoneGateService: PlayerRemoving clears takenKeys[player] (read by its save export, likely the same race); should move to a release callback.
+- TutorialService: PlayerRemoving clears entries[p], which its export reads (same race); should move to a release callback.
+- SuperWeaponService: PlayerRemoving clears taken[player] and puzzleProgress[player], likely read by its export (same race); should move to a release callback.

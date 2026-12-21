@@ -1,7 +1,9 @@
 --!strict
 -- The only module that touches DataStoreService. Every read and write is DataStore:UpdateAsync with a SaveRules
 -- transform (session lock, lost-lock refusal) wrapped in SaveRules.withRetry. What persists is documented in the README
--- section "Saving progress". Other services plug in with registerHook(name, apply, export) and call markDirty.
+-- section "Saving progress". Other services plug in with registerHook(name, apply, export, release?) and call markDirty.
+-- release(player) runs once when the player is gone, after the final save has exported their data (or right away when
+-- no save happens), so a hook can free per-player state without racing the save.
 -- Nothing here has run in Roblox Studio and no live DataStore was used.
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
@@ -22,7 +24,7 @@ type Session = {
 	lastSave: number,
 	playMark: number,
 }
-type Hook = { apply: (Player, SaveRules.Profile) -> (), export: (Player, SaveRules.Profile) -> () }
+type Hook = { apply: (Player, SaveRules.Profile) -> (), export: (Player, SaveRules.Profile) -> (), release: ((Player) -> ())? }
 
 local started = false
 local store: DataStore? = nil
@@ -69,12 +71,24 @@ local function update(userId: number, transform: (any) -> ({ [string]: any }?, s
 	return true, reason, seen
 end
 
+local function runReleases(player: Player)
+	for _, h in hooks do
+		local release = h.hook.release
+		if release then
+			local ok, err = pcall(release, player)
+			if not ok then
+				warn(("[Save] %s release failed: %s"):format(h.name, tostring(err)))
+			end
+		end
+	end
+end
+
 local function setStatus(player: Player, status: string)
 	player:SetAttribute("SaveStatus", status)
 end
 
-function SaveService.registerHook(name: string, apply: (Player, SaveRules.Profile) -> (), export: (Player, SaveRules.Profile) -> ())
-	local hook: Hook = { apply = apply, export = export }
+function SaveService.registerHook(name: string, apply: (Player, SaveRules.Profile) -> (), export: (Player, SaveRules.Profile) -> (), release: ((Player) -> ())?)
+	local hook: Hook = { apply = apply, export = export, release = release }
 	table.insert(hooks, { name = name, hook = hook })
 	for player, s in sessions do
 		if s.state == "loaded" or s.state == "readonly" then
@@ -196,6 +210,9 @@ local function load(player: Player)
 			setStatus(player, "failed")
 			warn(("[Save] load for %s failed (%s); progress will not be saved this session"):format(player.Name, why))
 		end
+		if s.leaving or player.Parent ~= Players then
+			runReleases(player) -- left while loading: nothing was applied, just free the hooks' data
+		end
 		return
 	end
 	local profile, status = SaveRules.deserialize(old)
@@ -207,6 +224,7 @@ local function load(player: Player)
 		s.state = "readonly"
 		SaveService.save(player, true)
 		sessions[player] = nil
+		runReleases(player)
 		return
 	end
 	for _, h in hooks do
@@ -241,11 +259,12 @@ end
 local function onPlayerRemoving(player: Player)
 	local s = sessions[player]
 	if not s then
+		runReleases(player)
 		return
 	end
 	s.leaving = true
 	if s.state == "loading" then
-		return -- load() finishes, sees `leaving` and releases the lock
+		return -- load() finishes, sees `leaving`, releases the lock and runs the hook releases
 	end
 	local waited = 0
 	while s.saving and waited < Config.SHUTDOWN_WAIT_SECONDS do
@@ -254,6 +273,7 @@ local function onPlayerRemoving(player: Player)
 	end
 	SaveService.save(player, true)
 	sessions[player] = nil
+	runReleases(player)
 end
 
 local function autosaveLoop()
