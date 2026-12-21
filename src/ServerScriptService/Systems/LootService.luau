@@ -12,6 +12,7 @@ local InventoryService = require(script.Parent.InventoryService)
 local HealthConfig = require(ReplicatedStorage.Configs.Health.HealthConfig)
 local LootRules = require(ReplicatedStorage.Shared.LootRules)
 local LootTables = require(ReplicatedStorage.Shared.LootTables)
+local DetailRules = require(ReplicatedStorage.Shared.MapDetailRules)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local WeaponTiers = require(ReplicatedStorage.Shared.WeaponTiers)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
@@ -32,14 +33,29 @@ local function zoneOfRegion(part: Instance): string?
 	return string.match(part.Name, "^(%a+)Region_%d+$")
 end
 
--- A random point inside a region part's footprint, dropped onto the ground.
-local function randomSpot(region: BasePart): Vector3
+-- A random point inside a region part's footprint, dropped onto the ground. Spots that touch a map detail prop
+-- (collidable or not) are re-rolled, and the ground ray ignores Map.Details so a box never rests on a prop.
+local function randomSpot(region: BasePart): Vector3?
 	local size, cf = region.Size, region.CFrame
-	local local_ = Vector3.new((math.random() - 0.5) * size.X, 0, (math.random() - 0.5) * size.Z)
-	local p = cf:PointToWorldSpace(local_)
-	local result = Workspace:Raycast(Vector3.new(p.X, 300, p.Z), Vector3.new(0, -600, 0))
+	local function sample(): (number, number)
+		local local_ = Vector3.new((math.random() - 0.5) * size.X, 0, (math.random() - 0.5) * size.Z)
+		local p = cf:PointToWorldSpace(local_)
+		return p.X, p.Z
+	end
+	local x, z = DetailRules.pickLootSpot(sample, DetailRules.lootExclusions(), 12)
+	if not x or not z then
+		return nil -- every try hit a prop: skip this spawn, the next respawn rolls again
+	end
+	local params = RaycastParams.new()
+	local map = Workspace:FindFirstChild("Map")
+	local details = map and map:FindFirstChild("Details")
+	if details then
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { details }
+	end
+	local result = Workspace:Raycast(Vector3.new(x, 300, z), Vector3.new(0, -600, 0), params)
 	local y = if result then result.Position.Y else 0
-	return Vector3.new(p.X, y + 2, p.Z)
+	return Vector3.new(x, y + 2, z)
 end
 
 -- Builds the Tool given to a player. A template in ServerStorage.LootTemplates named <Tier>_<Id> wins.

@@ -10,6 +10,7 @@ local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local PerfRules = require(ReplicatedStorage.Shared.PerfRules)
 local ArtConfig = require(ReplicatedStorage.Configs.Zones.MapArtConfig)
 local ArtRules = require(ReplicatedStorage.Shared.MapArtRules)
+local DetailRules = require(ReplicatedStorage.Shared.MapDetailRules)
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
@@ -86,9 +87,6 @@ local function buildGround(map: Instance)
 end
 
 -- Roads are cut into one piece per zone band so each zone gets its own road and pavement look.
--- Pavement strips run along both sides, flush with the road surface (lamps stand on them).
-local PAVEMENT_WIDTH = 5
-
 local function zoneBands(): { any }
 	local bands = {}
 	for _, cfg in ZoneMap.ZONE_CONFIGS do
@@ -98,8 +96,8 @@ local function zoneBands(): { any }
 end
 
 local function buildRoads(map: Instance, roads: { ZoneMap.Road })
+	-- Pavements and kerbs now come from the detail pass (MapDetailRules), so none are built here (no z-fighting).
 	local folder = makeContainer("Folder", "Roads", map)
-	local pavements = makeContainer("Folder", "Pavements", map)
 	local bands = zoneBands()
 	for _, road in roads do
 		local alongX = road.sx >= road.sz
@@ -122,11 +120,6 @@ local function buildRoads(map: Instance, roads: { ZoneMap.Road })
 			local size, pos = box(0, width)
 			local part = makePart(("%s_%d"):format(road.name, i), size, pos, rgb(art.road.color), folder, art.road.material)
 			part.CastShadow = false
-			for _, side in { -1, 1 } do
-				local psize, ppos = box(side * (width / 2 + PAVEMENT_WIDTH / 2), PAVEMENT_WIDTH)
-				local pave = makePart(("%s_%d_Pavement"):format(road.name, i), psize, ppos, rgb(art.pavement.color), pavements, art.pavement.material)
-				pave.CastShadow = false
-			end
 		end
 	end
 end
@@ -190,7 +183,8 @@ local function nearRoad(x: number, z: number, halfX: number, halfZ: number, road
 	return false
 end
 
-local function buildBlockouts(map: Instance, roads: { ZoneMap.Road })
+local function buildBlockouts(map: Instance, roads: { ZoneMap.Road }): { [string]: { any } }
+	local recorded: { [string]: { any } } = {}
 	local folder = makeContainer("Folder", "Blockouts", map)
 	local rng = Random.new(SEED)
 	for _, cfg in zoneConfigs() do
@@ -226,9 +220,115 @@ local function buildBlockouts(map: Instance, roads: { ZoneMap.Road })
 					pick.roof.material
 				)
 				applyLod(roof, cfg.name)
+				recorded[cfg.name] = recorded[cfg.name] or {}
+				table.insert(recorded[cfg.name], {
+					name = building.Name,
+					x = x,
+					z = z,
+					sx = sx,
+					sy = height,
+					sz = sz,
+					wall = { material = pick.wall.material, color = pick.wall.color },
+					roof = { material = pick.roof.material, color = pick.roof.color },
+				})
 			end
 		end
 	end
+	return recorded
+end
+
+local SPAWN_XZ = { x = 40, z = 40, sx = 12, sz = 12 } -- keep in step with buildSpawn
+
+local function protectedAreas(): { any }
+	local sources: any = {
+		gates = require(ReplicatedStorage.Configs.Zones.ZoneGatesConfig),
+		safehouses = require(ReplicatedStorage.Configs.Zones.SafehouseConfig),
+		vehicleSpawns = require(ReplicatedStorage.Configs.Vehicles.VehicleSpawnConfig),
+		spawn = SPAWN_XZ,
+	}
+	if SliceRules.buildsOuterWorld(SliceConfig) then
+		sources.wall = { inner = ZoneMap.WALL_INNER, outer = ZoneMap.WALL_OUTER, gateWidth = ZoneMap.GATE_WIDTH }
+	end
+	-- Loot containers are random at run time, so they are not listed here. Instead buildDetails registers every prop
+	-- footprint with DetailRules.setLootExclusions and LootService re-rolls any spot that touches one.
+	return DetailRules.collectProtected(sources)
+end
+
+local function detailPart(def: any, parent: Instance, zone: string)
+	local size = Vector3.new(def.size[1], def.size[2], def.size[3])
+	local part: Part | WedgePart
+	if def.kind == "Wedge" then
+		part = Instance.new("WedgePart")
+	else
+		part = Instance.new("Part")
+		if def.kind == "Cylinder" then
+			part.Shape = Enum.PartType.Cylinder
+		elseif def.kind == "Ball" then
+			part.Shape = Enum.PartType.Ball
+		end
+	end
+	part.Name = def.name
+	part.Anchored = true
+	part.Size = size
+	local rot = CFrame.new()
+	if def.kind == "Cylinder" then -- a Roblox cylinder runs along X
+		if def.axis == "y" then
+			rot = CFrame.Angles(0, 0, math.pi / 2)
+		elseif def.axis == "z" then
+			rot = CFrame.Angles(0, math.pi / 2, 0)
+		end
+	elseif def.kind == "Wedge" then -- slope faces -Z by default; turn it toward slopeDown
+		local turn = { ["-z"] = 0, ["+z"] = math.pi, ["+x"] = -math.pi / 2, ["-x"] = math.pi / 2 }
+		rot = CFrame.Angles(0, turn[def.slopeDown or "-z"] or 0, 0)
+	end
+	part.CFrame = CFrame.new(def.position[1], def.position[2], def.position[3]) * rot
+	part.Color = rgb(def.color)
+	part.Material = if def.materialName then (Enum.Material :: any)[def.materialName] else def.material
+	if def.lit then
+		part.Material = Enum.Material.Neon -- lit windows and signs glow; DayNightService may switch them by tag
+		CollectionService:AddTag(part, "NightLit")
+	end
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.CanCollide = def.canCollide
+	part.CastShadow = def.castShadow and PerfRules.lodSettings(zone).castShadow
+	if not def.canCollide then
+		part.CanTouch = false
+		part.CanQuery = false -- small decor must not catch raycasts (loot placement, bullets)
+	end
+	if def.tag then
+		CollectionService:AddTag(part, def.tag) -- wrecks: "Wreck", never a vehicle tag
+	end
+	if PerfRules.lodLevel(zone) == "low" then
+		part.CanTouch = false
+	end
+	part.Parent = parent
+end
+
+-- One Details folder per built zone, capped by PerformanceConfig.detailPartLimits. Returns the part count per zone.
+local function buildDetails(map: Instance, roads: { ZoneMap.Road }, buildings: { [string]: { any } }): { [string]: number }
+	local counts: { [string]: number } = {}
+	local protected = protectedAreas()
+	local detailRoot = makeContainer("Folder", "Details", map) -- Map.Details.<Zone>
+	local exclusions: { any } = {}
+	for _, cfg in zoneConfigs() do
+		local limit = PerfRules.detailLimit(cfg.name)
+		local result = DetailRules.generate(cfg.name, SEED, buildings[cfg.name] or {}, roads, protected, limit, {
+			art = artFor(cfg.name),
+			bounds = { inner = cfg.innerHalfSize, outer = cfg.outerHalfSize },
+			castShadow = PerfRules.lodSettings(cfg.name).castShadow,
+		})
+		local folder = makeContainer("Folder", cfg.name, detailRoot)
+		for _, def in result.parts do
+			detailPart(def, folder, cfg.name)
+		end
+		for _, rect in DetailRules.footprints(result.parts) do
+			table.insert(exclusions, rect)
+		end
+		counts[cfg.name] = #result.parts
+	end
+	DetailRules.setLootExclusions(exclusions)
+	return counts
 end
 
 local function buildWallAndGate(map: Instance)
@@ -371,7 +471,8 @@ function MapBuilder.build(): Instance?
 	buildGround(map)
 	buildRoads(map, roads)
 	buildStreetLights(map, roads)
-	buildBlockouts(map, roads)
+	local buildings = buildBlockouts(map, roads)
+	buildDetails(map, roads, buildings)
 	if SliceRules.buildsOuterWorld(SliceConfig) then
 		buildWallAndGate(map)
 		buildWardenArena(map)

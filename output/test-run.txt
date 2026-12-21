@@ -1,4 +1,4 @@
-Compiling 124 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 125 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -212,6 +212,8 @@ PASS validate catches a broken config
 16 passed, 0 failed
 === MapArt (real Luau) ===
 16 passed, 0 failed
+=== MapDetail (real Luau) ===
+MapDetail.spec: 22 passed, 0 failed
 === MonsterAi (real Luau) ===
 PASS canSee: inside range and cone
 PASS canSee: out of range, behind, blocked
@@ -321,6 +323,7 @@ PASS aiDue: staggered, so monsters do not all update on the same frame
 PASS LOD: far zones are low detail, near zones high
 PASS LOD: low detail is strictly cheaper than high
 PASS LOD: buildingCount scales down in far zones but never to 0 for a positive base
+PASS detail limits: every zone has one and medium/low LOD zones get fewer than high
 PASS bucket: allows a burst, then refuses, then refills over time
 PASS bucket: tokens never exceed the burst however long the wait
 PASS bucket: a clock that goes backwards or NaN does not grant tokens
@@ -334,7 +337,7 @@ PASS withinReach: inside passes, outside and bad points fail
 PASS reach: a fire at a far target is refused, a revive from across the map is refused
 PASS every client-to-server remote has an explicit limit
 PASS fire and gate code have a reach, so world-object handlers get a distance check
-41 passed, 0 failed
+42 passed, 0 failed
 === Safehouses (real Luau) ===
 PASS config has exactly 5 safehouses in zone order
 PASS validate returns no errors for the real config, with the real zone bounds
@@ -568,4 +571,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 124 src files compiled on the real Luau VM
+All 125 src files compiled on the real Luau VM

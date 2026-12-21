@@ -46,6 +46,10 @@ return {
 		},
 	},
 
+	-- Max detail parts (windows, doors, props...) MapBuilder may add per zone (Shared/MapDetailRules caps to this).
+	-- Medium and low LOD zones get fewer parts than high ones; tests/Performance.spec.luau checks the order.
+	detailPartLimits = { Downtown = 1200, Suburbs = 1200, Industrial = 700, Wastes = 350, DeadZone = 300, Gate = 1200 },
+
 	-- RemoteEvent limits per client-to-server remote. Token bucket: `burst` tokens, refilled `perSecond` per second.
 	-- reach = max studs between the player's root and the world object the call names (omitted: no world object).
 	REMOTES = {
