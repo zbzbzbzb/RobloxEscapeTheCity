@@ -1018,3 +1018,35 @@ Use a fresh save, Test > Start, and note how long you last and what killed you. 
 - [ ] Gate / Warden. With a Super weapon solo, the fight takes about 2 minutes [124 s; 102 s with 4 players], phase 2 summons are dangerous but survivable, and a Legendary weapon alone cannot break the phase 1 plates. Change `Gate_Warden` `hp` and `resistance` in `CombatBalanceConfig`, `WardenConfig` `SUMMON_MAX_LIVE`, Warden `attackDamage` in `MonsterAiConfig`. Also try it with 2-4 players.
 - [ ] Loot. In each zone open 20 containers: Downtown gives Common/Uncommon only, each zone further out gives more Rare/Epic, the Dead Zone only Epic/Legendary, and no Super weapon ever drops (Supers come from bunkers, puzzles, crafting and the boss). Change `LootTablesConfig` `ZONES[zone].weaponTiers`.
 - [ ] Feel check. Does each zone feel clearly harder than the last? Write down every zone where you died in under 10 s or never took damage, and send the notes back so the targets in `BalanceTargetsConfig` can be adjusted.
+
+## Launch
+
+Launch kit (task 31), all in `output/`. Every playtest, upload, questionnaire, publish and analytics step is **[HUMAN]**; nothing was sent to Roblox.
+- `task31-launch-checklist.md`: runbook (private playtests, pre-publish gate, publish with MaxPlayers = 8 to match `CoopConfig.MAX_PLAYERS`, go Public, analytics).
+- `task31-description.md`: title, tagline, store description (<= 1000 characters), tags.
+- `task31-maturity-questionnaire.md`: draft answers; verify against current Roblox guidelines.
+- `task31-icon-thumbnail-brief.md`: icon and thumbnail concepts.
+- `task31-prelaunch-bugs.md`: pre-launch sweep; `SUMMARY-task31.md`: done / not done.
+
+## Map materials and colours (Map look / materials)
+
+Every ground, road, pavement, building wall, roof and the outer wall uses a built-in `Enum.Material` and a colour from `src/ReplicatedStorage/Configs/Zones/MapArtConfig.luau` (no textures, no asset ids). `MapBuilder` reads it; the pure helpers are in `Shared/MapArtRules.luau`.
+
+### Changing the look
+- Per zone (`Downtown`, `Suburbs`, `Industrial`, `Wastes`, `DeadZone`): edit `ground`, `road`, `pavement`, `roof` (`{ material = Enum.Material.X, color = { r, g, b } }`) and the `buildingWall.variants` list. Each building picks one variant and its brightness shifts by up to `colorJitter`. `outerWall` is the city wall.
+- `seed` fixes the variation, so the map is identical every run. Building looks use their own random stream per zone, so changing a material never moves buildings.
+- Roads are cut per zone, so an arterial changes from asphalt to mud to basalt as it leaves each ring.
+- `SmoothPlastic` is rejected by the spec unless an entry sets `allowSmoothPlastic = true`.
+- All zones are covered, not just the vertical slice; `applyLod`, StreamingEnabled and the slice switch work as before.
+- Test: `tests/MapArt.spec.luau` (valid entry for every zone and surface, same seed gives the same buildings).
+
+### [HUMAN] Studio checklist (nothing here was run in Studio)
+- [ ] Play from Downtown to the wall: each zone is recognisable at a glance (concrete/brick, grass/wood, rusty metal, mud/rock, basalt/dark ground).
+- [ ] No part shows the old flat plastic look (ground, roads, pavements, buildings, roofs, wall).
+- [ ] Roofs are visible from the air; pavement strips sit flush with roads and do not trip cars or bikes.
+- [ ] Road material changes at zone borders look acceptable; street lamps sit on the pavement.
+- [ ] Frame rate on a phone-class device stays acceptable in Suburbs and Industrial (roof parts doubled the building part count).
+- [ ] Turn the vertical slice on and off: slice shows only Downtown and Suburbs with the new look, full build shows all zones and the wall.
+- [ ] Restart the server twice: building colours are the same both times.
+- [ ] LOD and streaming still behave: distant buildings and roofs drop out via `applyLod`, and with StreamingEnabled parts stream in and out without missing roofs or pavement.
+- [ ] Compare two separate runs (screenshots from the same spot): the map is identical, including building colours and materials.
