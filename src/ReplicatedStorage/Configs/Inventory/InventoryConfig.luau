@@ -1,6 +1,6 @@
 --!strict
 -- Slot limits and stack sizes. Plain data, no behaviour. Read by Shared/InventoryRules.
--- Ids reuse existing ones: ammo ids from Shared/AmmoTypes, Bandage/Medkit from Shared/HealthConfig,
+-- Ids reuse existing ones: ammo ids from Shared/AmmoTypes, Bandage/Medkit from Configs/Health/HealthConfig,
 -- crafting part names from Configs/Weapons/SuperWeaponSources.
 return {
 	HOTBAR_SLOTS = 4, -- weapons only, one weapon per slot

@@ -7,7 +7,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("HealthConfig"))
+local Config = require(ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Health"):WaitForChild("HealthConfig"))
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
 
 local player = Players.LocalPlayer

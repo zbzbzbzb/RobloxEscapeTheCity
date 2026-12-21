@@ -60,7 +60,7 @@ Consumers:
 ## Day/night cycle
 Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s = 840s.
 
-- **Config** (`Shared/DayNightConfig.luau`): `DAY_SECONDS`, `NIGHT_SECONDS`, `DUSK_SECONDS`, `DAWN_SECONDS`, `CLOCK` ranges, `DAY_LIGHTING`/`NIGHT_LIGHTING` (Ambient, OutdoorAmbient, Brightness, fog), `DAY_DENSITY`/`NIGHT_DENSITY`, `DANGER_ZONES_AT_NIGHT`.
+- **Config** (`Configs/Atmosphere/DayNightConfig.luau`): `DAY_SECONDS`, `NIGHT_SECONDS`, `DUSK_SECONDS`, `DAWN_SECONDS`, `CLOCK` ranges, `DAY_LIGHTING`/`NIGHT_LIGHTING` (Ambient, OutdoorAmbient, Brightness, fog), `DAY_DENSITY`/`NIGHT_DENSITY`, `DANGER_ZONES_AT_NIGHT`.
 - **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
 - **Service** (`Systems/DayNightService.luau`, started from `Main.server.luau`): `start()` (idempotent), `getPhase()`, `isNight()`, `isDangerFor(zone)`, signal `PhaseChanged:Connect(function(new, old) end)`. Only the server writes `Lighting.ClockTime`; clients never do.
 - **Events:** `Remotes.PhaseChanged` (FireAllClients with `'day'|'dusk'|'night'|'dawn'`) and the server signal above.
@@ -73,7 +73,7 @@ Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s
 **[HUMAN] Studio play-test:** run `rojo serve`, press Play and wait through a full cycle (or lower `DAY_SECONDS`/`NIGHT_SECONDS`). Check that the sky, ambient and fog darken at dusk, street lights switch on and off at the right phases, the HUD countdown matches, and the banner appears. Lighting, fog and lights cannot be checked on this machine.
 
 ## Health, armour, death and respawn
-- **Config** (`Shared/HealthConfig.luau`): `MAX_HEALTH` 100, `MAX_ARMOUR` 100, `HEALING_ITEMS` (Bandage heal 25 / 2s, Medkit heal 75 / 5s), `HEAL_COOLDOWN`, `RESPAWN_DELAY`, `LOOT_ON_DEATH = "keep"`, and `DOWNED` (`ENABLED`, `BLEEDOUT_SECONDS`, `REVIVE_SECONDS`, `REVIVE_RANGE`, ...).
+- **Config** (`Configs/Health/HealthConfig.luau`): `MAX_HEALTH` 100, `MAX_ARMOUR` 100, `HEALING_ITEMS` (Bandage heal 25 / 2s, Medkit heal 75 / 5s), `HEAL_COOLDOWN`, `RESPAWN_DELAY`, `LOOT_ON_DEATH = "keep"`, and `DOWNED` (`ENABLED`, `BLEEDOUT_SECONDS`, `REVIVE_SECONDS`, `REVIVE_RANGE`, ...).
 - **Pure maths** (`Shared/HealthMath.luau`): `applyDamage(health, armour, dmg) -> (health, armour, absorbed)` (armour first, floor 0, negative/NaN damage ignored), `heal`, `addArmour` (clamped), `shouldGoDowned`, `pickRespawnPoint` (falls back to `DowntownSpawn`).
 - **Service** (`Systems/HealthService.luau`, `HealthService.start()` from `Main.server.luau`, idempotent). Any drop in `Humanoid.Health` is re-run through armour. Server API: `damage(player, amount)`, `addArmour(player, amount)`, `revive(target, rescuer?)`.
 - **HUD:** `UI/HealthHud.client.luau` (bars, heal progress, downed text; keys 4 = Bandage, 5 = Medkit; Downed banner with bleed-out countdown).
@@ -999,3 +999,22 @@ All numbers are in `src/ReplicatedStorage/Configs/PerformanceConfig.luau`. The l
 - [ ] Studio: fire `RequestFireWeapon` with a target 700+ studs away, `ReviveRequest` from across the map, `SubmitGateCode` from far away. All are refused.
 - [ ] Low-end phone (for example a 3 GB RAM Android, and an older iPhone): join, set graphics quality to 1, and play Downtown -> Suburbs -> Wastes for 15 min. Record the average FPS (MicroProfiler or the Roblox performance stats), memory, and any crash or long streaming stall. Target 30 FPS or better and no memory kills. If it is too heavy, lower `STREAMING.TARGET_RADIUS` (and the project file), `GLOBAL_CAP`, and the `AI_TIERS` first.
 - [ ] Phone: lamps are off in the far zones at night (by design); check the Wastes still feel dark and readable.
+
+## Balance
+
+All balance numbers live in `src/ReplicatedStorage/Configs`: monster hp/resistance/armour class in `Monsters/CombatBalanceConfig`, monster damage in `Monsters/MonsterAiConfig`, spawn intervals, batches, night multipliers and level scaling in `Monsters/SpawnConfig`, night buffs in `Monsters/MonsterRosterConfig`, boss values in `Monsters/WardenConfig`, weapon damage and fire rate in `Weapons/*Config`, loot rarity in `Loot/LootTablesConfig`. Systems and Shared code only read them. What the numbers are tuned to is in `Configs/Balance/BalanceTargetsConfig`; the model's assumptions (accuracy, hit uptime, best weapon tier per zone) are in `Configs/Balance/BalanceSimConfig`. Nothing in the game reads those two.
+
+`Shared/BalanceSim.luau` is a pure numbers model (time to kill, spawn pressure, damage taken, seconds until a 100-hp player dies, loot odds, Warden fight length). `tests/Balance.spec.luau` checks every target against it. Before/after tables and the reason for each change: `output/balance-report.md`. Leftover non-tuning numbers (poll intervals, geometry): `output/task30-config-audit.md`.
+
+**Nothing here has been played in Roblox Studio.** The targets are model results, not play-test results. To retune: change a value in Configs, run `node output/luau_run.mjs /tmp/lw "$PWD" Balance` (see `output/SUMMARY-task17.md` for the runner), then confirm in Studio.
+
+### [HUMAN] Studio play-through checklist (not run; one item per zone plus the boss)
+Use a fresh save, Test > Start, and note how long you last and what killed you. Model targets are in brackets.
+- [ ] Downtown. Feels easy: no monsters by day; at night a Pistol drops a Shambler in about a second, and you last minutes [model 132 s of continuous pressure, but spawns are rare]. If too hard: raise `SpawnConfig` Downtown `interval` or lower the Shambler `attackDamage` in `MonsterAiConfig`. If dull: lower the interval or raise `nightCountMult`.
+- [ ] Suburbs. Nothing by day; at night clearly tougher than Downtown but a Revolver/Rifle still wins fights [kill about 1 s, 38 s]. Too hard/easy: `SpawnConfig` Suburbs `interval`/`batch`, Runner/Crawler `hp` in `CombatBalanceConfig`.
+- [ ] Industrial. A few roam at dusk, night is a real fight; you want armour and a Rare+ weapon [kill about 2 s, 18 s at night, 39 s at dusk]. Change Industrial `interval`, `nightCountMult`, Brute `hp` and `attackDamage`.
+- [ ] Wastes. Monsters by day AND night, night is much worse (swarm plus buffs); vehicles should feel safer than walking [night 6.7 s vs day 17 s]. Change Wastes `interval`, `nightCountMult`, `nightBuff` in `MonsterRosterConfig`, Wastes monster `hp`/`attackDamage`.
+- [ ] Dead Zone. Normal guns (Rifle, LMG, Legendary) do almost nothing to elites (at most 10%); a Super weapon works but each elite takes 8-30 s; two or three elites at once should hurt badly. Change the `resistance` and `hp` of Dead Zone monsters in `CombatBalanceConfig`, `SpawnConfig` `MAX_PER_PLAYER` and Dead Zone `interval`. Check that it is hard but not an instant death.
+- [ ] Gate / Warden. With a Super weapon solo, the fight takes about 2 minutes [124 s; 102 s with 4 players], phase 2 summons are dangerous but survivable, and a Legendary weapon alone cannot break the phase 1 plates. Change `Gate_Warden` `hp` and `resistance` in `CombatBalanceConfig`, `WardenConfig` `SUMMON_MAX_LIVE`, Warden `attackDamage` in `MonsterAiConfig`. Also try it with 2-4 players.
+- [ ] Loot. In each zone open 20 containers: Downtown gives Common/Uncommon only, each zone further out gives more Rare/Epic, the Dead Zone only Epic/Legendary, and no Super weapon ever drops (Supers come from bunkers, puzzles, crafting and the boss). Change `LootTablesConfig` `ZONES[zone].weaponTiers`.
+- [ ] Feel check. Does each zone feel clearly harder than the last? Write down every zone where you died in under 10 s or never took damage, and send the notes back so the targets in `BalanceTargetsConfig` can be adjusted.

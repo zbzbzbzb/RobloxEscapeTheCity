@@ -26,8 +26,8 @@ local AtmosphereSounds = require(script.Parent.AtmosphereSounds)
 local PerfRules = require(ReplicatedStorage.Shared.PerfRules)
 local PerfConfig = require(ReplicatedStorage.Configs.PerformanceConfig)
 
-local TICK = 1 -- seconds between spawner steps
-local DESPAWN_CHECK = 5 -- seconds between distance checks
+local TICK = SpawnConfig.TICK
+local DESPAWN_CHECK = SpawnConfig.DESPAWN_CHECK
 local EYE_OFFSET = Vector3.new(0, 3, 0)
 
 type Tracked = {
@@ -339,7 +339,7 @@ local function onHowl(howlerModel: Model, id: string)
 	local level = howlerModel:GetAttribute("MonsterLevel") :: number
 	for _ = 1, n do
 		local angle = math.random() * math.pi * 2
-		local r = 15 + math.random() * (sp.callRadius - 15)
+		local r = SpawnConfig.HOWLER_MIN_RADIUS + math.random() * (sp.callRadius - SpawnConfig.HOWLER_MIN_RADIUS)
 		local spot = root.Position + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
 		local hit = Workspace:Raycast(spot + Vector3.new(0, 60, 0), Vector3.new(0, -200, 0))
 		if hit then
@@ -463,7 +463,7 @@ function spawnMonster(player: Player, zone: string, id: string, level: number, p
 					LootService.dropMonsterLoot(t.id, root.Position, t.level) -- the server rolls the loot; nothing comes from a client
 				end
 				release(model)
-				task.delay(5, function()
+				task.delay(SpawnConfig.CORPSE_SECONDS, function()
 					if model.Parent then
 						model:Destroy()
 					end

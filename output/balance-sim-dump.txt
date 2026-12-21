@@ -1,0 +1,31 @@
+Downtown   day   Uncommon  ttk=0.7 press=0.000 conc=0.00 dps=0.00 surv=inf noSpawn=true
+Downtown   dusk  Uncommon  ttk=0.7 press=0.000 conc=0.00 dps=0.00 surv=inf noSpawn=true
+Downtown   night Uncommon  ttk=0.7 press=0.100 conc=0.67 dps=1.95 surv=61.4 noSpawn=false
+  loot>=Rare	0	super	0
+Suburbs    day   Rare      ttk=0.8 press=0.000 conc=0.00 dps=0.00 surv=inf noSpawn=true
+Suburbs    dusk  Rare      ttk=0.8 press=0.000 conc=0.00 dps=0.00 surv=inf noSpawn=true
+Suburbs    night Rare      ttk=0.8 press=0.188 conc=1.27 dps=9.24 surv=14.6 noSpawn=false
+  loot>=Rare	0.25	super	0
+Industrial day   Epic      ttk=2.4 press=0.000 conc=0.00 dps=0.00 surv=inf noSpawn=true
+Industrial dusk  Epic      ttk=2.4 press=0.154 conc=1.30 dps=11.17 surv=13.4 noSpawn=false
+Industrial night Epic      ttk=2.6 press=0.308 conc=2.66 dps=24.35 surv=6.2 noSpawn=false
+  loot>=Rare	0.5	super	0
+Wastes     day   Legendary ttk=2.2 press=0.300 conc=2.46 dps=44.03 surv=3.7 noSpawn=false
+Wastes     dusk  Legendary ttk=2.9 press=0.300 conc=2.67 dps=57.90 surv=2.8 noSpawn=false
+Wastes     night Legendary ttk=4.5 press=0.600 conc=6.29 dps=196.67 surv=0.8 noSpawn=false
+  loot>=Rare	0.72	super	0
+DeadZone   day   Super     ttk=43.0 press=0.375 conc=8.00 dps=337.65 surv=0.6 noSpawn=false
+DeadZone   dusk  Super     ttk=43.0 press=0.375 conc=8.00 dps=337.65 surv=0.6 noSpawn=false
+DeadZone   night Super     ttk=47.7 press=0.625 conc=8.00 dps=379.85 surv=0.5 noSpawn=false
+  loot>=Rare	1	super	0
+1	mixed	507.6428571428846	2720	Minigun,Flamethrower	18.071428571428577	262.21428571428294
+1	super	42.357142857142684	473	Minigun	18.071428571428577	34.50000000000005
+1	legendary	Infinity	20000	Flamethrower	Infinity	Infinity
+4	mixed	424.4642857142444	8967	Minigun,Flamethrower	22.928571428571157	223.67857142856226
+4	super	39.98214285714339	1639	Minigun	22.928571428571157	31.46428571428526
+4	legendary	Infinity	20000	Flamethrower	Infinity	Infinity
+1	18.75	10.133333333333333
+2	177.21464646464648	1.0721461447482792
+3	28.125	6.7555555555555555
+0 passed, 0 failed
+All 121 src files compiled on the real Luau VM

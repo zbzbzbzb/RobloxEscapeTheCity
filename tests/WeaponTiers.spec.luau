@@ -85,7 +85,7 @@ test("Downtown never rolls Epic or Legendary (20000 rolls)", function()
 	local c = sample("Downtown", 20000)
 	eq(c.Epic, nil)
 	eq(c.Legendary, nil)
-	eq(c.Common ~= nil and c.Uncommon ~= nil and c.Rare ~= nil, true)
+	eq(c.Common ~= nil and c.Uncommon ~= nil, true) -- LootTablesConfig: Downtown is Common/Uncommon only
 end)
 
 test("DeadZone never rolls Common (20000 rolls)", function()
@@ -131,7 +131,7 @@ test("rollTier: nil for unknown zone and Gate; deterministic; Super flagged not 
 	eq(Tiers.rollTier(nil, 0.5), nil)
 	eq(Tiers.rollTier("Gate", 0.5), nil)
 	eq(Tiers.rollTier("Downtown", 0.0), "Common")
-	eq(Tiers.rollTier("DeadZone", 0.0), "Uncommon")
+	eq(Tiers.rollTier("DeadZone", 0.0), "Epic") -- LootTablesConfig: Dead Zone is Epic/Legendary only
 	eq(Tiers.rollTier("DeadZone", 0.999), "Legendary")
 	eq(Tiers.rollTier("Wastes", 0.5), Tiers.rollTier("Wastes", 0.5))
 	eq(Tiers.TIERS[6], "Super")

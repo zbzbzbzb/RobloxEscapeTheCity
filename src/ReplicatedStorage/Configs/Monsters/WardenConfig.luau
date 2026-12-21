@@ -18,13 +18,14 @@ return {
 	SUMMON_IDS = { "DeadZone_Juggernaut", "DeadZone_Wraith", "DeadZone_HiveMother" },
 	SUMMON_INTERVAL = 25, -- seconds between waves (phase 2 and 3)
 	SUMMON_PER_WAVE = 2,
-	SUMMON_MAX_LIVE = 4, -- live summons at once (also clamped by SpawnConfig MAX_PER_PLAYER / MAX_PER_SERVER)
+	SUMMON_MAX_LIVE = 3, -- live summons at once (also clamped by SpawnConfig MAX_PER_PLAYER / MAX_PER_SERVER)
 	SUMMON_RADIUS = 30,
 	-- Phase 3 enrage multipliers.
 	ENRAGE_DAMAGE = 1.5,
 	ENRAGE_SPEED = 1.4,
 	-- Summons also continue in phase 3 only if true.
 	SUMMON_IN_PHASE3 = false,
+	RESET_AFTER = 20, -- seconds with nobody in the arena before the fight resets
 	-- Arena (built by MapBuilder in front of the gate; studs).
 	ARENA_CENTER_X = 1650, -- inside the Dead Zone, west of the gate
 	ARENA_RADIUS = 110,

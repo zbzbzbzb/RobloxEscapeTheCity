@@ -1,4 +1,4 @@
-Compiling 119 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 122 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -30,6 +30,25 @@ PASS howls are silent by day/dawn in safe zones and play at night
 PASS every roster monster has a warning-sound profile with a positive range and volume
 PASS every vehicle kind has engine, horn and crash ids
 29 passed, 0 failed
+=== Balance (real Luau) ===
+PASS zone order is Downtown..DeadZone
+PASS strict rise by zone in day: danger, ttk, spawn pressure
+PASS strict rise by zone in dusk: danger, ttk, spawn pressure
+PASS strict rise by zone in night: danger, ttk, spawn pressure
+PASS night: all five zones rise strictly (stricter, every zone spawns)
+PASS Downtown has 0 spawns by day
+PASS Downtown is easy at night: pistol kills fast, long survival
+PASS survival floors per zone at night, and survival falls by zone
+PASS Wastes night is worse than Wastes day
+PASS Dead Zone elites: Legendary does at most 10%, Super does full damage
+PASS Dead Zone: Super works within the ttk window, Legendary is nearly useless
+PASS Warden: super weapons kill it inside the window for 1 and 4 players
+PASS Warden: Legendary takes far longer (or cannot kill)
+PASS Warden: survival per phase meets the floors and is not trivial
+PASS loot: Rare-or-better odds rise by zone, Super is never rolled
+PASS loot: tier weights give Super no entry in any zone (WeaponTiers)
+PASS co-op: 4 players are at least as dangerous per zone as 1 at night
+17 passed, 0 failed
 === Bikes (real Luau) ===
 PASS Bicycle has 1 seat, Motorbike has 2
 PASS Motorbike is faster and more fragile than the default car
@@ -547,4 +566,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 119 src files compiled on the real Luau VM
+All 122 src files compiled on the real Luau VM

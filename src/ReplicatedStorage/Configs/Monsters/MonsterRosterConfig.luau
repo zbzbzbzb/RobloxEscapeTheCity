@@ -102,7 +102,7 @@ return {
 		animations = anims(),
 		sounds = sounds("Wastes_Ghoul"),
 		special = {},
-		nightBuff = { hp = 1.3, damage = 1.25, speed = 1.1 },
+		nightBuff = { hp = 1.2, damage = 1.15, speed = 1.1 },
 		loot = {
 			{ kind = "ammo", item = "RifleAmmo", chance = 0.5, qtyMin = 6, qtyMax = 14 },
 			{ kind = "weapon", item = "Rifle", chance = 0.05, qtyMin = 1, qtyMax = 1 },
@@ -119,7 +119,7 @@ return {
 			revealDuration = 3, -- seconds visible after it attacks or is hurt
 			ambushMultiplier = 2, -- damage multiplier for an attack made while hidden
 		},
-		nightBuff = { hp = 1.35, damage = 1.3, speed = 1.15 },
+		nightBuff = { hp = 1.3, damage = 1.25, speed = 1.15 },
 		loot = {
 			{ kind = "ammo", item = "SniperAmmo", chance = 0.4, qtyMin = 2, qtyMax = 6 },
 			{ kind = "weapon", item = "Sniper", chance = 0.06, qtyMin = 1, qtyMax = 1 },
@@ -138,7 +138,7 @@ return {
 			maxCalled = 4, -- live called monsters per Howler
 			callIds = { "Wastes_Ghoul", "Wastes_MutantHound" },
 		},
-		nightBuff = { hp = 1.3, damage = 1.25, speed = 1.1 },
+		nightBuff = { hp = 1.2, damage = 1.15, speed = 1.1 },
 		loot = {
 			{ kind = "ammo", item = "RifleAmmo", chance = 0.5, qtyMin = 8, qtyMax = 18 },
 			{ kind = "weapon", item = "LMG", chance = 0.04, qtyMin = 1, qtyMax = 1 },
@@ -153,7 +153,7 @@ return {
 			vehicleChaseSpeed = 34, -- studs/s while the target sits in a vehicle seat
 			seatedPriority = 60, -- a seated target within this distance beats a nearer one on foot
 		},
-		nightBuff = { hp = 1.3, damage = 1.25, speed = 1.12 },
+		nightBuff = { hp = 1.2, damage = 1.15, speed = 1.12 },
 		loot = {
 			{ kind = "ammo", item = "PistolAmmo", chance = 0.4, qtyMin = 6, qtyMax = 14 },
 			{ kind = "weapon", item = "Rifle", chance = 0.05, qtyMin = 1, qtyMax = 1 },
@@ -165,7 +165,7 @@ return {
 		animations = anims(),
 		sounds = sounds("Wastes_Wraith"),
 		special = {},
-		nightBuff = { hp = 1.25, damage = 1.2, speed = 1.1 },
+		nightBuff = { hp = 1.2, damage = 1.15, speed = 1.1 },
 		loot = {
 			{ kind = "ammo", item = "RifleAmmo", chance = 0.6, qtyMin = 10, qtyMax = 24 },
 			{ kind = "weapon", item = "LMG", chance = 0.08, qtyMin = 1, qtyMax = 1 },

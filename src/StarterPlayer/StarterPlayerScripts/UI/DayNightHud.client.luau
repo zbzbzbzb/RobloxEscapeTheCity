@@ -6,7 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DayNightConfig"))
+local Config = require(ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Atmosphere"):WaitForChild("DayNightConfig"))
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
 
 local gui = Instance.new("ScreenGui")

@@ -2,7 +2,7 @@
 -- Pure atmosphere rules (no Roblox services, no Instances). The client controller and the server sound
 -- attachers call these; all data comes from Configs/Atmosphere/AtmosphereConfig and DayNightConfig.
 local Config = require("../Configs/Atmosphere/AtmosphereConfig")
-local DayNightConfig = require("./DayNightConfig")
+local DayNightConfig = require("../Configs/Atmosphere/DayNightConfig")
 
 local AtmosphereRules = {}
 
