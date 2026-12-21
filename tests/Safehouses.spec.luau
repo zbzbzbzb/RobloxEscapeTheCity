@@ -74,16 +74,16 @@ test("validate catches a bad radius, bad trader offer and a house outside its zo
 	assert(#Rules.validate(c, ZONES) > 0)
 end)
 
-test("houses sit on the MapBuilder checkpoint markers (mid-ring, z = 60)", function()
+test("houses sit on the MapBuilder checkpoint markers (mid-ring, z = MapLayout.SAFEHOUSE_Z)", function()
 	for i, z in ipairs(ZONES) do
-		eq(Config.HOUSES[i].x, (z.innerHalfSize + z.outerHalfSize) / 2)
-		eq(Config.HOUSES[i].z, 60)
+		eq(math.abs(Config.HOUSES[i].x), (z.innerHalfSize + z.outerHalfSize) / 2)
+		eq(Config.HOUSES[i].z, -60)
 	end
 end)
 
 test("spawner filter: candidates inside a safehouse are dropped, others kept", function()
 	local h = Config.HOUSES[1]
-	local pts = { { x = h.x, z = h.z }, { x = h.x + 5, z = h.z - 5 }, { x = 0, z = -250 }, { x = h.x + 200, z = h.z } }
+	local pts = { { x = h.x, z = h.z }, { x = h.x + 5, z = h.z - 5 }, { x = 0, z = -250 }, { x = h.x + 100, z = h.z } }
 	local kept = Rules.filterSpawnPoints(pts, function(p) return p.x, p.z end)
 	eq(#kept, 2)
 	eq(kept[1].z, -250)

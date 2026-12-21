@@ -9,8 +9,9 @@ local ZONE_CONFIGS = {
 	require(script.Parent.Parent.Configs.Zones.DeadZoneConfig),
 }
 
-local WALL_INNER = 1800
-local WALL_OUTER = 1830
+local WALL_THICKNESS = 30
+local WALL_INNER = ZONE_CONFIGS[#ZONE_CONFIGS].outerHalfSize -- the wall's inner face is the Dead Zone's outer edge
+local WALL_OUTER = WALL_INNER + WALL_THICKNESS
 local GATE_WIDTH = 40 -- opening in the +X wall, centred on z = 0
 local ROAD_WIDTH = 24
 

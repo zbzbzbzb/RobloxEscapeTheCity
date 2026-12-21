@@ -2,13 +2,16 @@
 -- Tutorial and control-tooltip data. Plain data, no behaviour. Logic lives in Shared/TutorialRules (pure).
 -- `binds` lists the Enum.KeyCode / Enum.UserInputType names the existing controllers really bind
 -- (WeaponController, HealthHud, InventoryHud, BikeController); tests/Tutorial.spec checks them.
+local L = require(script.Parent.Parent.Parent.Shared.MapLayout)
+local Vehicles = require(script.Parent.Parent.Vehicles.VehicleSpawnConfig)
+
 return {
 	STEPS = {
 		{
 			id = "FindWeapon",
 			title = "Find a weapon",
 			hint = "Search the crates and shelves around Downtown and pick up a weapon.",
-			marker = { x = 50, z = 55 }, -- near DowntownSpawn (40, 40)
+			marker = { x = L.coord("Downtown", 1, 0.33), z = L.coord("Downtown", 1, 0.37) }, -- just beside DowntownSpawn (MapLayout.spawn)
 		},
 		{
 			id = "SurviveNight",
@@ -19,7 +22,7 @@ return {
 			id = "FindBike",
 			title = "Find a bike",
 			hint = "A bicycle is parked at the marked spot in Downtown. Sit on it to ride out.",
-			marker = { x = -100, z = 120 }, -- nearest Downtown bike slot (VehicleSpawnConfig); TutorialService spawns a bicycle here
+			marker = { x = Vehicles.ZONES.Downtown.slots[1].x, z = Vehicles.ZONES.Downtown.slots[1].z }, -- nearest Downtown bike slot (VehicleSpawnConfig); TutorialService spawns a bicycle here
 		},
 	},
 	DONE_TITLE = "You are ready",

@@ -1,6 +1,11 @@
 --!strict
 -- The Warden (Gate_Warden) boss tuning. Plain data only. Base hp / resistance / armour stay in CombatBalanceConfig,
 -- speed / range / attack in MonsterAiConfig (the id Gate_Warden is shared, never renamed).
+local ZoneMap = require(script.Parent.Parent.Parent.Shared.ZoneMap)
+
+local ARENA_RADIUS = 60 -- studs; arena spans 2 * radius, so it fits the Dead Zone ring (width 150) with the road margin
+local ARENA_MARGIN = 10 -- studs between the arena and the wall
+
 return {
 	ID = "Gate_Warden",
 	DISPLAY_NAME = "The Warden",
@@ -27,7 +32,8 @@ return {
 	SUMMON_IN_PHASE3 = false,
 	RESET_AFTER = 20, -- seconds with nobody in the arena before the fight resets
 	-- Arena (built by MapBuilder in front of the gate; studs).
-	ARENA_CENTER_X = 1650, -- inside the Dead Zone, west of the gate
-	ARENA_RADIUS = 110,
-	TRIGGER_RADIUS = 130, -- players inside this radius fight and count for scaling
+	-- Radius must fit the Dead Zone ring (150 wide): the arena is placed against the wall, ARENA_MARGIN short of it.
+	ARENA_RADIUS = ARENA_RADIUS,
+	ARENA_CENTER_X = ZoneMap.WALL_INNER - ARENA_RADIUS - ARENA_MARGIN, -- inside the Dead Zone, west of the gate
+	TRIGGER_RADIUS = ARENA_RADIUS + 15, -- players inside this radius fight and count for scaling
 }

@@ -19,8 +19,8 @@ return {
 	MAX_PER_PLAYER = 5, -- live spawned monsters attributed to one player
 	MAX_PER_SERVER = 80,
 	MIN_SPAWN_DISTANCE = 45, -- never closer than this to any player
-	MAX_SPAWN_DISTANCE = 110, -- never farther than this from the target player
-	DESPAWN_DISTANCE = 260, -- despawn when farther than this from every player
+	MAX_SPAWN_DISTANCE = 90, -- map is half size: stays inside the narrowest ring (150) with room to spare -- never farther than this from the target player
+	DESPAWN_DISTANCE = 200, -- despawn when farther than this from every player
 	SPAWN_ATTEMPTS = 16, -- ring positions around the player tried per spawn
 	PHASE_ORDER = { "day", "dusk", "night", "dawn" },
 

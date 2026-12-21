@@ -56,14 +56,6 @@ local CarConfig = {
 		fuel = { enabled = true, tankSize = 160, burnPerSecond = 3 }, -- ~53 s at full throttle
 		bodyColor = { 70, 85, 60 },
 	},
-
-	-- World spawns: kind, zone, offset from the zone mid-line (same convention as BikeConfig.SPAWNS).
-	SPAWNS = {
-		{ kind = "Car", zone = "Suburbs", x = 40, z = 0 },
-		{ kind = "Car", zone = "Industrial", x = -40, z = 0 },
-		{ kind = "ArmouredTruck", zone = "Industrial", x = 40, z = 20 },
-		{ kind = "ArmouredTruck", zone = "Wastes", x = 40, z = 0 },
-	},
 }
 
 return CarConfig

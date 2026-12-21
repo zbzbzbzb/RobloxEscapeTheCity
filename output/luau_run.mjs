@@ -37,7 +37,7 @@ const srcFiles = listLuau('src');
 console.log(`Compiling ${srcFiles.length} src files as part of every spec bundle (a syntax error in any fails the spec)`);
 for (const spec of specs) {
   console.log('=== ' + spec + ' (real Luau) ===');
-  const state = await LuauState.createAsync({ print: (...a) => console.log(a.join('\t')), ...(spec === 'MapArt' || spec === 'MapDetail' ? { Enum: { Material: new Proxy({}, { get: (_, k) => String(k) }) } } : {}), ...((spec === 'SuperWeapons' || spec === 'VehicleSpawn' || spec === 'ZoneGates' || spec === 'Safehouses' || spec === 'Hud' || spec === 'Coop' || spec === 'VerticalSlice' || spec === 'MapDetail' || spec === 'MapArt') ? { Color3: { fromRGB: () => ({}) } } : {}) });
+  const state = await LuauState.createAsync({ print: (...a) => console.log(a.join('\t')), ...(spec === 'MapArt' || spec === 'MapDetail' ? { Enum: { Material: new Proxy({}, { get: (_, k) => String(k) }) } } : {}), ...((spec === 'SuperWeapons' || spec === 'VehicleSpawn' || spec === 'ZoneGates' || spec === 'Safehouses' || spec === 'Hud' || spec === 'Coop' || spec === 'VerticalSlice' || spec === 'MapDetail' || spec === 'MapArt' || spec === 'Balance' || spec === 'LootTables' || spec === 'SaveData' || spec === 'Tutorial' || spec === 'Warden' || ['MapDistances','MapLayout','MonsterSpawner','MonsterRoster','MonsterRosterWiring','DeadZoneElites','DeadZoneRoster','Performance','WastesRoster'].includes(spec)) ? { Color3: { fromRGB: () => ({}) } } : {}) });
   try { await state.loadstring(bundle(`tests/${spec}.spec.luau`), '=' + spec, true)(); }
   catch (e) { console.log('ERROR ' + e.message); rc = 1; }
 }

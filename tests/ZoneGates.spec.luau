@@ -205,8 +205,8 @@ test("pushBack: puts the player inside the allowed ring on the same ray, never f
 end)
 
 test("pushBack from a fast vehicle deep inside a locked zone still lands in the allowed zone", function()
-	for _, p in ipairs({ { 0, -1400 }, { 1700, 20 }, { -650, 690 } }) do
-		local x, z = Rules.pushBack(p[1], p[2], 700, Config.PUSHBACK_MARGIN)
+	for _, p in ipairs({ { 0, -700 }, { 850, 20 }, { -325, 345 } }) do
+		local x, z = Rules.pushBack(p[1], p[2], 350, Config.PUSHBACK_MARGIN)
 		eq(zoneAt(x, z), "Suburbs")
 	end
 end)

@@ -4,10 +4,12 @@
 -- Kinds are the ids in BikeConfig (Bicycle, Motorbike) and CarConfig (Car, ArmouredTruck).
 -- A locked vehicle gets RequiredKey = one of the zone's keyIds; the player needs the attribute Key_<id> (same pattern as SuperWeaponService).
 -- The Gate has no entry on purpose: no vehicles spawn there.
+local L = require(script.Parent.Parent.Parent.Shared.MapLayout)
+
 local VehicleSpawnConfig = {
 	MAX_VEHICLES_PER_SERVER = 24, -- bikes + cars + trucks together, counted live
 	ABANDON_SECONDS = 120, -- empty this long AND no player within ABANDON_MIN_PLAYER_DIST: despawned
-	ABANDON_MIN_PLAYER_DIST = 150, -- studs
+	ABANDON_MIN_PLAYER_DIST = 100, -- studs
 	RESPAWN_CHECK_INTERVAL = 15, -- seconds between sweeps that despawn abandoned vehicles and refill free slots
 	RESPAWN_DELAY = 30, -- seconds a freed slot stays empty before it can be refilled
 	FUEL_START_FRACTION = { min = 0.25, max = 0.6 }, -- a freshly spawned vehicle's tank (fraction of tankSize)
@@ -23,36 +25,36 @@ local VehicleSpawnConfig = {
 			weights = { Bicycle = 70, Car = 30 },
 			lockedFraction = 0.1,
 			keyIds = { "DowntownGarageKey" },
-			slots = { { x = -100, z = 120 }, { x = 150, z = -120 }, { x = -200, z = -150 }, { x = 60, z = 220 } },
-			fuel = { amount = 30, spots = { { x = -60, z = 90 }, { x = 120, z = -60 } } },
+			slots = { { x = L.coord("Downtown", -1, 0.33), z = L.coord("Downtown", 1, 0.4) }, { x = L.coord("Downtown", 1, 0.5), z = L.coord("Downtown", -1, 0.6) }, { x = L.coord("Downtown", -1, 0.67), z = L.coord("Downtown", -1, 0.5) }, { x = L.coord("Downtown", 1, 0.2), z = L.coord("Downtown", 1, 0.73) } },
+			fuel = { amount = 30, spots = { { x = L.coord("Downtown", -1, 0.2), z = L.coord("Downtown", 1, 0.3) }, { x = L.coord("Downtown", 1, 0.4), z = L.coord("Downtown", -1, 0.2) } } },
 		},
 		Suburbs = {
 			weights = { Bicycle = 30, Car = 60, Motorbike = 10 },
 			lockedFraction = 0.3,
 			keyIds = { "SuburbsHouseKey" },
-			slots = { { x = -350, z = 400 }, { x = 450, z = -300 }, { x = -500, z = -450 }, { x = 200, z = 600 } },
-			fuel = { amount = 35, spots = { { x = -400, z = 350 }, { x = 400, z = 450 }, { x = -450, z = -350 } } },
+			slots = { { x = L.coord("Suburbs", -1, 0.13), z = L.coord("Suburbs", 1, 0.25) }, { x = L.coord("Suburbs", 1, 0.38), z = L.coord("Suburbs", -1, 0.12) }, { x = L.coord("Suburbs", -1, 0.5), z = L.coord("Suburbs", -1, 0.38) }, { x = L.coord("Suburbs", 1, 0.63), z = L.coord("Suburbs", 1, 0.75) } },
+			fuel = { amount = 35, spots = { { x = L.coord("Suburbs", -1, 0.25), z = L.coord("Suburbs", 1, 0.13) }, { x = L.coord("Suburbs", 1, 0.25), z = L.coord("Suburbs", 1, 0.38) }, { x = L.coord("Suburbs", -1, 0.38), z = L.coord("Suburbs", -1, 0.13) } } },
 		},
 		Industrial = {
 			weights = { Car = 40, Motorbike = 25, ArmouredTruck = 35 },
 			lockedFraction = 0.5,
 			keyIds = { "FactoryGarageKey" },
-			slots = { { x = -800, z = 850 }, { x = 900, z = -800 }, { x = -950, z = -300 }, { x = 300, z = 1000 } },
-			fuel = { amount = 40, spots = { { x = -750, z = 800 }, { x = 850, z = 900 }, { x = -900, z = -700 } } },
+			slots = { { x = L.coord("Industrial", -1, 0.25), z = L.coord("Industrial", 1, 0.38) }, { x = L.coord("Industrial", 1, 0.5), z = L.coord("Industrial", -1, 0.25) }, { x = L.coord("Industrial", -1, 0.63), z = L.coord("Industrial", -1, 0.44) }, { x = L.coord("Industrial", 1, 0.44), z = L.coord("Industrial", 1, 0.75) } },
+			fuel = { amount = 40, spots = { { x = L.coord("Industrial", -1, 0.13), z = L.coord("Industrial", 1, 0.25) }, { x = L.coord("Industrial", 1, 0.38), z = L.coord("Industrial", 1, 0.62) }, { x = L.coord("Industrial", -1, 0.5), z = L.coord("Industrial", -1, 0.12) } } },
 		},
 		Wastes = {
 			weights = { Car = 20, Motorbike = 40, ArmouredTruck = 40 },
 			lockedFraction = 0.7,
 			keyIds = { "WastesDepotKey" },
-			slots = { { x = -1250, z = 1300 }, { x = 1200, z = -1350 }, { x = -1300, z = -1200 }, { x = 500, z = 1400 } },
-			fuel = { amount = 50, spots = { { x = -1200, z = 1250 }, { x = 1300, z = 1200 }, { x = -1350, z = -1150 } } },
+			slots = { { x = L.coord("Wastes", -1, 0.38), z = L.coord("Wastes", 1, 0.3) }, { x = L.coord("Wastes", 1, 0.25), z = L.coord("Wastes", -1, 0.63) }, { x = L.coord("Wastes", -1, 0.5), z = L.coord("Wastes", -1, 0.25) }, { x = L.coord("Wastes", 1, 0.46), z = L.coord("Wastes", 1, 0.75) } },
+			fuel = { amount = 50, spots = { { x = L.coord("Wastes", -1, 0.25), z = L.coord("Wastes", 1, 0.38) }, { x = L.coord("Wastes", 1, 0.5), z = L.coord("Wastes", 1, 0.25) }, { x = L.coord("Wastes", -1, 0.63), z = L.coord("Wastes", -1, 0.13) } } },
 		},
 		DeadZone = {
 			weights = { Motorbike = 40, ArmouredTruck = 60 },
 			lockedFraction = 0.85,
 			keyIds = { "DeadZoneBunkerKey" },
-			slots = { { x = -1600, z = 1650 }, { x = 1650, z = -1600 }, { x = -1650, z = -1500 } },
-			fuel = { amount = 60, spots = { { x = -1580, z = 1600 }, { x = 1600, z = 1650 } } },
+			slots = { { x = L.coord("DeadZone", -1, 0.33), z = L.coord("DeadZone", 1, 0.5) }, { x = L.coord("DeadZone", 1, 0.5), z = L.coord("DeadZone", -1, 0.33) }, { x = L.coord("DeadZone", -1, 0.5), z = L.coord("DeadZone", -1, 0.12) } },
+			fuel = { amount = 60, spots = { { x = L.coord("DeadZone", -1, 0.27), z = L.coord("DeadZone", 1, 0.33) }, { x = L.coord("DeadZone", 1, 0.33), z = L.coord("DeadZone", 1, 0.5) } } },
 		},
 	},
 
@@ -64,9 +66,9 @@ local VehicleSpawnConfig = {
 			displayName = "Downtown Garage Key",
 			copies = 1,
 			spots = {
-				{ place = "Garage", x = -90, z = 140 },
-				{ place = "House", x = 130, z = -100 },
-				{ place = "Garage", x = -180, z = -170 },
+				{ place = "Garage", x = L.coord("Downtown", -1, 0.3), z = L.coord("Downtown", 1, 0.6) },
+				{ place = "House", x = L.coord("Downtown", 1, 0.43), z = L.coord("Downtown", -1, 0.8) },
+				{ place = "Garage", x = L.coord("Downtown", -1, 0.6), z = L.coord("Downtown", -1, 0.7) },
 			},
 		},
 		SuburbsHouseKey = {
@@ -74,10 +76,10 @@ local VehicleSpawnConfig = {
 			displayName = "Suburbs House Key",
 			copies = 1,
 			spots = {
-				{ place = "House", x = -330, z = 380 },
-				{ place = "House", x = 470, z = -280 },
-				{ place = "Garage", x = -520, z = -430 },
-				{ place = "House", x = 220, z = 580 },
+				{ place = "House", x = L.coord("Suburbs", -1, 0.12), z = L.coord("Suburbs", 1, 0.17) },
+				{ place = "House", x = L.coord("Suburbs", 1, 0.43), z = L.coord("Suburbs", -1, 0.85) },
+				{ place = "Garage", x = L.coord("Suburbs", -1, 0.55), z = L.coord("Suburbs", -1, 0.3) },
+				{ place = "House", x = L.coord("Suburbs", 1, 0.69), z = L.coord("Suburbs", 1, 0.67) },
 			},
 		},
 		FactoryGarageKey = {
@@ -85,9 +87,9 @@ local VehicleSpawnConfig = {
 			displayName = "Factory Garage Key",
 			copies = 1,
 			spots = {
-				{ place = "Garage", x = -780, z = 870 },
-				{ place = "Garage", x = 920, z = -780 },
-				{ place = "House", x = -930, z = -320 },
+				{ place = "Garage", x = L.coord("Industrial", -1, 0.2), z = L.coord("Industrial", 1, 0.46) },
+				{ place = "Garage", x = L.coord("Industrial", 1, 0.55), z = L.coord("Industrial", -1, 0.17) },
+				{ place = "House", x = L.coord("Industrial", -1, 0.57), z = L.coord("Industrial", -1, 0.52) },
 			},
 		},
 		WastesDepotKey = {
@@ -95,9 +97,9 @@ local VehicleSpawnConfig = {
 			displayName = "Wastes Depot Key",
 			copies = 1,
 			spots = {
-				{ place = "Garage", x = -1230, z = 1320 },
-				{ place = "House", x = 1180, z = -1330 },
-				{ place = "House", x = -1280, z = -1220 },
+				{ place = "Garage", x = L.coord("Wastes", -1, 0.33), z = L.coord("Wastes", 1, 0.58) },
+				{ place = "House", x = L.coord("Wastes", 1, 0.2), z = L.coord("Wastes", -1, 0.54) },
+				{ place = "House", x = L.coord("Wastes", -1, 0.65), z = L.coord("Wastes", -1, 0.33) },
 			},
 		},
 		DeadZoneBunkerKey = {
@@ -105,9 +107,9 @@ local VehicleSpawnConfig = {
 			displayName = "Dead Zone Bunker Key",
 			copies = 1,
 			spots = {
-				{ place = "Garage", x = -1620, z = 1630 },
-				{ place = "House", x = 1630, z = -1620 },
-				{ place = "Garage", x = -1640, z = -1520 },
+				{ place = "Garage", x = L.coord("DeadZone", -1, 0.4), z = L.coord("DeadZone", 1, 0.4) },
+				{ place = "House", x = L.coord("DeadZone", 1, 0.4), z = L.coord("DeadZone", -1, 0.4) },
+				{ place = "Garage", x = L.coord("DeadZone", -1, 0.47), z = L.coord("DeadZone", -1, 0.22) },
 			},
 		},
 	},

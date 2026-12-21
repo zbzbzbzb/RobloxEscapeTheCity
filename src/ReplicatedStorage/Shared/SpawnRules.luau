@@ -6,6 +6,7 @@ local Spawn = require(script.Parent.Parent.Configs.Monsters.SpawnConfig)
 local Balance = require(script.Parent.Parent.Configs.Monsters.CombatBalanceConfig)
 local Ai = require(script.Parent.Parent.Configs.Monsters.MonsterAiConfig)
 local CoopScaling = require(script.Parent.CoopScaling)
+local SafehouseRules = require(script.Parent.SafehouseRules)
 
 local SpawnRules = {}
 
@@ -173,7 +174,7 @@ function SpawnRules.pickSpawnPoint(
 	end
 	local valid = {}
 	for _, c in ipairs(candidates) do
-		if isPos(c) then
+		if isPos(c) and not SafehouseRules.blocksSpawn(c.x, c.z) then -- never inside a safehouse (radius + margin)
 			local near, ok = nil, true
 			for i, p in ipairs(players) do
 				if type(p) == "table" and isPos(p.pos) then

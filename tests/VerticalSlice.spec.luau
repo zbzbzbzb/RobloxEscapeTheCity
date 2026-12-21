@@ -352,23 +352,23 @@ test("map zones: slice on keeps only Downtown and Suburbs; off keeps all five", 
 	eq(kept[1].name, "Downtown")
 	eq(kept[2].name, "Suburbs")
 	assert(Rules.filterZoneConfigs(OFF, ZONE_CONFIGS) == ZONE_CONFIGS)
-	eq(Rules.extent(Slice, ZONE_CONFIGS), 700)
+	eq(Rules.extent(Slice, ZONE_CONFIGS), 350)
 	eq(Rules.extent(OFF, ZONE_CONFIGS), nil)
 end)
 
 test("map roads are clipped to the Suburbs edge; none reach Industrial; off passes through", function()
 	local roads = {
-		{ name = "Arterial_West", cx = -900, cz = 0, sx = 1800, sz = 24 },
-		{ name = "Ring_Industrial_N", cx = 0, cz = -1100, sx = 2224, sz = 24 },
-		{ name = "Ring_Suburbs_N", cx = 0, cz = -700, sx = 1424, sz = 24 },
+		{ name = "Arterial_West", cx = -450, cz = 0, sx = 900, sz = 24 },
+		{ name = "Ring_Industrial_N", cx = 0, cz = -550, sx = 1124, sz = 24 },
+		{ name = "Ring_Suburbs_N", cx = 0, cz = -350, sx = 724, sz = 24 },
 	}
 	local out = Rules.clipRoads(Slice, roads, ZONE_CONFIGS, 12)
 	eq(#out, 2)
 	for _, r in ipairs(out) do
-		assert(r.cx - r.sx / 2 >= -712 and r.cx + r.sx / 2 <= 712, r.name)
-		assert(r.cz - r.sz / 2 >= -712 and r.cz + r.sz / 2 <= 712, r.name)
+		assert(r.cx - r.sx / 2 >= -362 and r.cx + r.sx / 2 <= 362, r.name)
+		assert(r.cz - r.sz / 2 >= -362 and r.cz + r.sz / 2 <= 362, r.name)
 	end
-	eq(roads[1].sx, 1800) -- input untouched
+	eq(roads[1].sx, 900) -- input untouched
 	assert(Rules.clipRoads(OFF, roads, ZONE_CONFIGS, 12) == roads)
 end)
 

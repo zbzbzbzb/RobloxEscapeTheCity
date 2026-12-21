@@ -4,6 +4,6 @@ return {
 	name = "Downtown",
 	order = 1,
 	innerHalfSize = 0,
-	outerHalfSize = 300,
+	outerHalfSize = 150,
 	color = Color3.fromRGB(200,200,210),
 }

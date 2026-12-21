@@ -1,6 +1,8 @@
 --!nocheck
 -- Spec for HudRules (pure). Run from the repo root on the real Luau VM (output/luau_run.mjs).
 local Rules = require("../src/ReplicatedStorage/Shared/HudRules")
+local ZoneMap = require("../src/ReplicatedStorage/Shared/ZoneMap")
+local GX = ZoneMap.WALL_INNER
 local DayNightMath = require("../src/ReplicatedStorage/Shared/DayNightMath")
 local ZONE_CONFIGS = {}
 for _, n in ipairs({ "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone" }) do
@@ -129,19 +131,19 @@ test("compassHeading: zero vector is N/0, result always in [0,360), tiny west of
 	end
 end)
 
-test("exitHint: from the centre the exit is due east, 1,800 studs", function()
+test("exitHint: from the centre the exit is due east, WALL_INNER studs", function()
 	local e = Rules.exitHint(0, 0)
 	eq(e.bearing, 90)
 	eq(e.cardinal, "E")
-	eq(e.distance, 1800)
-	eq(e.text, "Exit: E 1,800 studs")
+	eq(e.distance, GX)
+	eq(e.text, ("Exit: E %d studs"):format(GX))
 end)
 
 test("exitHint: bearing follows the player; at the Gate it says so", function()
-	eq(Rules.exitHint(1800, 500).cardinal, "N") -- gate is at z=0, player at z=+500 (south) so go north
-	eq(Rules.exitHint(1790, 0).text, "Exit: you are at the Gate")
-	eq(Rules.exitHint(-900, 0).distance, 2700)
-	eq(Rules.exitHint(-900, 0).cardinal, "E")
+	eq(Rules.exitHint(GX, 500).cardinal, "N") -- gate is at z=0, player at z=+500 (south) so go north
+	eq(Rules.exitHint(GX - 10, 0).text, "Exit: you are at the Gate")
+	eq(Rules.exitHint(-GX, 0).distance, 2 * GX)
+	eq(Rules.exitHint(-GX, 0).cardinal, "E")
 end)
 
 test("relativeAngle wraps across north", function()
