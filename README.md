@@ -1173,3 +1173,21 @@ The counts come from `MapDetailRules.generate` with the default seed and limits,
 - [ ] Low-end phone: FPS stays acceptable in Downtown and Suburbs (the busiest zones), memory does not climb after a long walk, and the Wastes and Dead Zone are lighter than Downtown.
 - [ ] Streaming: with StreamingEnabled, details stream in and out without gaps or errors, and `ModelStreamingMode` is unchanged.
 - [ ] Vertical slice: with the switch on, only Downtown and Suburbs get details. With it off, every zone does, and the same seed gives the same layout in both.
+
+## Roads without z-fighting (task 35)
+
+- `MapArtRules.roadLayout(roads, bands)` is a pure function that returns the final `roads`, `pavements`, `kerbs` and `markings` as rectangles `{kind, road, zone, minX, maxX, minZ, maxZ, yTop, thickness}`. It is the only source: `MapBuilder.buildRoads` builds the road rectangles, and the detail pass (`MapDetailRules`, via `options.layout`) builds pavements, kerbs and markings from the same list. No part is raised by an offset to hide a fight.
+- Ownership: ring roads are laid first (N and S whole, W and E between them), so a ring owns every crossing and every ring corner. The arterials then claim the centre in order (Gate, West, North, South) and stop flush at what is already taken. Roads stay level (top 0.4) and edge to edge, with no gaps.
+- Pavements and kerbs run beside each road piece, stop at the edge of any crossing road, and are cut by each other (kerb wins). Markings (top 0.46, bottom 0.4) sit on one road piece and end 5 studs before its ends, so they never cross a junction.
+- Tests: `tests/MapArt.spec.luau` builds the full map and the slice. It checks that there are no overlaps among road, pavement, kerb and marking pieces, at the same height and at any height. It also checks that the road surface has no gaps at 1-stud samples along and across every road, with the same top height, through the centre, crossings, corners and zone borders. `ZoneMap` now uses `require(script.Parent...)` so the specs can load it, and `luau_run.mjs` gives the MapArt spec a `Color3` stub.
+- Known small cosmetic limit: at outer ring corners the pavement strip has a square notch, because the two sides' strips are not extended into the corner.
+
+**[HUMAN] Studio check** (not run on this machine):
+- [ ] Centre (0, 0): look close up and from far away (fly the camera out about 500 studs). The four arterials meet in one flat surface and nothing flickers. Drive a car and a bike across it.
+- [ ] A ring crossing (for example x = 300, z = 0, where the +X arterial meets the Downtown ring): look close up and from far away. There is no flicker on the road or on the pavements and kerbs beside it, and the pavements stop at the road edge. Drive a car and a bike across it from both directions. There should be no bump.
+- [ ] A ring corner (for example x = 300, z = -300): look close up and from far away. There is no flicker and no gap, and the kerbs meet cleanly. Drive a car and a bike around the corner.
+- [ ] Warden arena (x = 1650, z = 0): the arena floor is cut around the +X Gate road. Look at where the road enters and leaves the floor, close up and from far away: no flicker, no bump; drive a car and a bike through the arena.
+- [ ] Slice switch: repeat the three checks with the vertical slice off and on (`VerticalSliceConfig.ENABLED`). Roads stay connected in both.
+- [ ] Street lamps still stand beside the roads and switch on at dusk.
+- [ ] Zone gates still open and close, and the +X Gate road is level through the opening.
+- [ ] StreamingEnabled: fly or drive outwards. Roads stream in and out with no gaps or flicker at the streaming edge, and the `Wall` and `Gate` stay loaded.

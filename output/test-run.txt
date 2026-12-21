@@ -231,7 +231,7 @@ PASS levelForHp rises with hp and stays in 1..MAX_LEVEL
 PASS validate catches a broken config
 16 passed, 0 failed
 === MapArt (real Luau) ===
-16 passed, 0 failed
+31 passed, 0 failed
 === MapDetail (real Luau) ===
 MapDetail.spec: 22 passed, 0 failed
 === MonsterAi (real Luau) ===
