@@ -8,7 +8,6 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Remotes = require(ReplicatedStorage.Remotes)
-local Config = require(ReplicatedStorage.Configs.Atmosphere.DayNightConfig)
 local DayNightMath = require(ReplicatedStorage.Shared.DayNightMath)
 
 local STREET_LIGHT_TAG = "StreetLight"
@@ -72,19 +71,25 @@ local function setAllStreetLights(on: boolean)
 end
 
 local function applyLighting(t: number)
-	local v = DayNightMath.lerpLighting(DayNightMath.nightAmount(t))
+	local target = DayNightMath.targetAtTime(t)
+	local v = target.lighting
 	Lighting.ClockTime = DayNightMath.getClockTime(t)
 	Lighting.Ambient = toColor(v.Ambient)
 	Lighting.OutdoorAmbient = toColor(v.OutdoorAmbient)
 	Lighting.Brightness = v.Brightness
+	Lighting.ExposureCompensation = target.exposure
 	Lighting.FogColor = toColor(v.FogColor)
 	Lighting.FogStart = v.FogStart
 	Lighting.FogEnd = v.FogEnd
 	local atmo = atmosphere
 	if atmo then
-		local k = DayNightMath.nightAmount(t)
-		atmo.Density = Config.DAY_DENSITY + (Config.NIGHT_DENSITY - Config.DAY_DENSITY) * k
-		atmo.Color = toColor(v.FogColor)
+		local a = target.atmosphere
+		atmo.Density = target.density
+		atmo.Offset = a.Offset
+		atmo.Glare = a.Glare
+		atmo.Haze = a.Haze
+		atmo.Color = toColor(a.Color)
+		atmo.Decay = toColor(a.Decay)
 	end
 end
 
@@ -142,6 +147,7 @@ function DayNightService.start()
 	atmosphere = existing
 
 	startTime = Workspace:GetServerTimeNow()
+	Workspace:SetAttribute("CycleStartedAt", startTime) -- lets clients work out progress through dusk/dawn
 	local t = 0
 	currentPhase = DayNightMath.getPhase(t)
 	Workspace:SetAttribute("DayPhase", currentPhase)

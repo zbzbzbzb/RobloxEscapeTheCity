@@ -852,6 +852,91 @@ Zone music, day/night ambience, howls, monster warnings, vehicle engines, gun so
 - **Server:** `Systems/AtmosphereSounds.luau` attaches a looping 3D `Sound` (`AtmosphereLoop`) to each spawned monster (`MonsterSpawnerService`) and to each bike/car/truck (`VehicleService`, `CarService`; tagged `VehicleEngine`). `MonsterSpawnerService` now also sets the `MonsterId` attribute.
 - **Dead Zone:** fog colour is red-dominant and dark (tested by day, dusk and night), thicker than every other zone.
 - **Known limits:** fog is set on the client each frame, but the server also writes `Lighting` fog during dusk/dawn, so a slight flicker is possible there (not tested; fix would be to give `DayNightService` the zone fog). Day/night amount on the client is stepped by phase (dusk/dawn = 0.5), not smooth. No reverb, no footsteps, no gun sounds for other players beyond the existing `WeaponFired` path.
+
+### Lighting, sky and fog per zone and time of day (task 34)
+Extends the existing system. There is no new module or service, no Sky object and no asset ids. **Nothing here has been seen in Studio.** Only the maths specs and the Luau compile were run, on a machine with no Roblox.
+
+**Config knobs** (all numbers live in the two Atmosphere configs):
+- `Configs/Atmosphere/DayNightConfig.luau`: `DAY_LIGHTING`, `DUSK_LIGHTING`, `NIGHT_LIGHTING`; `PHASE_FX` (Atmosphere, Bloom, SunRays and contrast per day/dusk/night/dawn); `EXPOSURE` (ExposureCompensation per phase); `RANGES` (min/max per property); night floors `MIN_NIGHT_BRIGHTNESS`, `MIN_NIGHT_AMBIENT`, `MIN_NIGHT_OUTDOOR_AMBIENT`, `MIN_FOG_END`, `MIN_CC_BRIGHTNESS`.
+- `Configs/Atmosphere/AtmosphereConfig.luau` `ZONES`: per-zone mood (fog, tint, ambient tint, haze/density, contrast, bloom and sun-ray scale, atmosphere colour) plus a `phases` table with day/dusk/night overrides. Dawn uses the dusk override.
+
+**Code:**
+- `Shared/DayNightMath`: `phaseTarget`/`targetAtTime` give the global look and ease day, dusk, night, dawn, day.
+- `Shared/AtmosphereRules`: `zoneMood(zone, phase)` and `lookAt(zone, phase, k)` blend per zone and clamp into `RANGES` and above the night floors.
+- `DayNightService` writes the global look in its existing 0.25s step and sets `CycleStartedAt`.
+- `AtmosphereController` has one Heartbeat connection. ColorCorrection, Bloom and SunRays are made once at startup. Dusk and dawn retarget in its existing 0.5s block, not every frame.
+- Specs: `tests/Atmosphere.spec.luau` covers every zone x day/dusk/night/dawn at several blend points (fields, `RANGES`, night floors, zone moods, continuity). Run `node output/luau_run.mjs /tmp/lw "$PWD" <specs>`; the result is in `output/test-run.txt`.
+
+### [HUMAN] Lighting checklist (not verifiable on this machine)
+Test each zone at each time of day on **Low** (Graphics Quality 1-3) and **High** (8-10). Jump phases by setting `DayNightConfig` seconds short. For every box check all of these:
+(a) mood matches the zone; (b) at night, monsters, loot and the road are readable; (c) no flicker, banding or fog popping; (d) frame rate holds on a phone or low-end device (no new dips from the effects).
+
+**Downtown** (clear, neutral, safe-feeling)
+- [ ] Downtown / day / low: mood, no flicker, FPS holds.
+- [ ] Downtown / day / high: mood, no flicker, FPS holds.
+- [ ] Downtown / dusk / low: mood, no flicker, FPS holds.
+- [ ] Downtown / dusk / high: mood, no flicker, FPS holds.
+- [ ] Downtown / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Downtown / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Downtown / dawn / low: mood, no flicker, FPS holds.
+- [ ] Downtown / dawn / high: mood, no flicker, FPS holds.
+
+**Suburbs** (quiet and misty (grey, soft, thick low haze))
+- [ ] Suburbs / day / low: mood, no flicker, FPS holds.
+- [ ] Suburbs / day / high: mood, no flicker, FPS holds.
+- [ ] Suburbs / dusk / low: mood, no flicker, FPS holds.
+- [ ] Suburbs / dusk / high: mood, no flicker, FPS holds.
+- [ ] Suburbs / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Suburbs / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Suburbs / dawn / low: mood, no flicker, FPS holds.
+- [ ] Suburbs / dawn / high: mood, no flicker, FPS holds.
+
+**Industrial** (hazy and orange (warm smog))
+- [ ] Industrial / day / low: mood, no flicker, FPS holds.
+- [ ] Industrial / day / high: mood, no flicker, FPS holds.
+- [ ] Industrial / dusk / low: mood, no flicker, FPS holds.
+- [ ] Industrial / dusk / high: mood, no flicker, FPS holds.
+- [ ] Industrial / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Industrial / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Industrial / dawn / low: mood, no flicker, FPS holds.
+- [ ] Industrial / dawn / high: mood, no flicker, FPS holds.
+
+**Wastes** (cold blue-grey, drained colour)
+- [ ] Wastes / day / low: mood, no flicker, FPS holds.
+- [ ] Wastes / day / high: mood, no flicker, FPS holds.
+- [ ] Wastes / dusk / low: mood, no flicker, FPS holds.
+- [ ] Wastes / dusk / high: mood, no flicker, FPS holds.
+- [ ] Wastes / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Wastes / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Wastes / dawn / low: mood, no flicker, FPS holds.
+- [ ] Wastes / dawn / high: mood, no flicker, FPS holds.
+
+**DeadZone** (dark and red (red fog, harsh contrast))
+- [ ] DeadZone / day / low: mood, no flicker, FPS holds.
+- [ ] DeadZone / day / high: mood, no flicker, FPS holds.
+- [ ] DeadZone / dusk / low: mood, no flicker, FPS holds.
+- [ ] DeadZone / dusk / high: mood, no flicker, FPS holds.
+- [ ] DeadZone / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] DeadZone / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] DeadZone / dawn / low: mood, no flicker, FPS holds.
+- [ ] DeadZone / dawn / high: mood, no flicker, FPS holds.
+
+**Gate** (dim red-brown, ominous)
+- [ ] Gate / day / low: mood, no flicker, FPS holds.
+- [ ] Gate / day / high: mood, no flicker, FPS holds.
+- [ ] Gate / dusk / low: mood, no flicker, FPS holds.
+- [ ] Gate / dusk / high: mood, no flicker, FPS holds.
+- [ ] Gate / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Gate / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Gate / dawn / low: mood, no flicker, FPS holds.
+- [ ] Gate / dawn / high: mood, no flicker, FPS holds.
+
+General checks:
+- [ ] Cross each zone boundary by day and by night: the change blends over about 3 s with no snap.
+- [ ] Dusk and dawn ramp smoothly on the client, with no jump when the phase changes.
+- [ ] Sun rays are gone at night. Lamps and muzzle flashes glow, and Bloom/SunRays do not wash out the screen on Low.
+- [ ] Explorer shows exactly one `ZoneColorCorrection`, `ZoneBloom`, `ZoneSunRays` and one Atmosphere under Lighting, and no Sky.
+- [ ] If a night cell is too dark, raise the `MIN_NIGHT_*` floors in `DayNightConfig`.
 - **Tests:** `tests/Atmosphere.spec.luau` (29 tests); `output/test-run.txt` has all 24 specs, 0 failed, 102 src files compiled on the real Luau VM (`node output/luau_run.mjs /tmp/lw "$PWD" <specs>`). The controller and server helper were compiled but **not run** (they need Roblox).
 
 ### [HUMAN] Studio checklist (none of this has run in Roblox)

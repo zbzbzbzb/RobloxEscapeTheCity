@@ -29,7 +29,27 @@ PASS fog and colour blend clamp at nightAmount 0 and 1
 PASS howls are silent by day/dawn in safe zones and play at night
 PASS every roster monster has a warning-sound profile with a positive range and volume
 PASS every vehicle kind has engine, horn and crash ids
-29 passed, 0 failed
+PASS every zone x phase has a complete look with values inside RANGES
+PASS every zone profile and phase look has all the new fields
+PASS night never goes below the brightness, ambient and fog floors in any zone, and at dusk/dawn
+PASS the raw night lighting config meets the floors and DayNightMath keeps them
+PASS safeLook rescues a config that is too dark
+PASS night is darker than day in every zone but dusk/dawn sit between
+PASS zone moods: Suburbs quiet and misty
+PASS zone moods: Industrial hazy and orange
+PASS zone moods: Wastes cold
+PASS zone moods: Dead Zone dark and red
+PASS unknown zone and phase fall back and stay valid
+PASS packLook/blendPacked blend smoothly and converge
+PASS lookAt: every zone, phase and k stays clamped and above the night floors; continuous across phase edges
+PASS zoneMood merges the phase override; dawn uses dusk; unknown zone -> Downtown
+PASS DayNightMath.phaseTarget: day -> dusk -> night -> dawn -> day is smooth and floored
+PASS lookAt: every field exists, is a number/RGB in RANGES, exposure in range, floors hold, for every zone x phase x k
+PASS lookAt: night (k 0..1) never drops below MIN_NIGHT_BRIGHTNESS, ambient, outdoor ambient or FogEnd floors in any zone incl. DeadZone
+PASS lookAt moods at blend points: Industrial fog redder than blue, Wastes bluer than red, DeadZone red and darker than Downtown
+PASS lookAt is continuous: no jump at phase edges and small steps inside every phase, for all fields
+PASS lookAt does not mutate config tables
+49 passed, 0 failed
 === Balance (real Luau) ===
 PASS zone order is Downtown..DeadZone
 PASS strict rise by zone in day: danger, ttk, spawn pressure
