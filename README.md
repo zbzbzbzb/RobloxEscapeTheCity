@@ -453,7 +453,7 @@ Task 19. Data: `Configs/Loot/LootTablesConfig.luau`. Pure rules (no Roblox globa
 ## Manual steps (HUMAN)
 These need the Roblox Studio GUI and a Roblox account. They cannot be done on the Linux dev machine or by automation.
 1. Install Roblox Studio (Windows/macOS) and sign in.
-2. Create a new Baseplate place, or open `EscapeTheCity.rbxl` from `rojo build`.
+2. Create a new Baseplate place, or open `EscapeTheCity.rbxl` from `rojo build`. The game removes the template's `Baseplate` and `SpawnLocation` when it starts, because they clash with its own ground and spawn point.
 3. Install the Rojo plugin (Rojo 7.4.x, matching `aftman.toml`).
 4. Run `rojo serve`, then click Connect in the plugin.
 5. Save the place, then **File > Publish to Roblox** to create or update the experience.

@@ -452,8 +452,22 @@ local function buildCheckpoints(map: Instance)
 	end
 end
 
+-- Studio's Baseplate template leaves a floor whose top is at y = 0, level with our ground (they flicker), and a
+-- second spawn point. Only those two default parts, directly under Workspace, are removed.
+local function removeTemplateParts()
+	local base = Workspace:FindFirstChild("Baseplate")
+	if base and base:IsA("BasePart") then
+		base:Destroy()
+	end
+	local spawn = Workspace:FindFirstChild("SpawnLocation")
+	if spawn and spawn:IsA("SpawnLocation") then
+		spawn:Destroy()
+	end
+end
+
 -- Returns the new Map model, or nil if workspace.Map already existed.
 function MapBuilder.build(): Instance?
+	removeTemplateParts()
 	if Workspace:FindFirstChild("Map") then
 		return nil
 	end
