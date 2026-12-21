@@ -907,3 +907,23 @@ First minutes in Downtown: a title screen, then three guided steps (find a weapo
 - [ ] Other HUDs stay hidden until Play or Skip, then appear.
 - [ ] Panel does not overlap the zone banner, hotbar or compass at 1280x720 and on a phone.
 - [ ] Two players: each has their own progress.
+
+## Multiplayer co-op
+
+**Server size: 8 players** (`CoopConfig.MAX_PLAYERS`, allowed range 4-12). Reason: monsters run pathfinding on the server and are capped, cars seat 4-5 (8 players fill two cars), and the city feels empty below 4. **Set `MaxPlayers` to 8 in Game Settings > Players** (Studio setting, not set by code); keep it equal to `CoopConfig.MAX_PLAYERS`.
+
+- **Scaling** (`Shared/CoopScaling.luau`, pure): `n` = players in the same zone, clamped to 1..MAX_PLAYERS (bad input = 1). `countMult = 1 + 0.2(n-1)` scales spawn batch size, `MAX_PER_PLAYER` and `MAX_PER_SERVER` (server cap never above `HARD_MONSTER_CAP` 150); `hpMult = 1 + 0.25(n-1)` scales monster max hp. Both are 1 at one player and never decrease. `MonsterSpawnerService` passes the zone's player count to `SpawnRules.spawnPlan` and applies the hp scale at spawn. The Warden keeps its own `Warden.scaledHp`.
+- **Revive:** already in `HealthService` (Downed, `RevivePrompt`, bleed-out). Solo players die normally.
+- **Shared vehicles:** a vehicle with `RequiredKey` needs the key for the **driver** seat. A **passenger** without the key may ride when a party member who has the key is already aboard (`VehicleSpawnRules.canRide`, called by `VehicleAccess`). A solo player without the key is refused.
+- **Party** (`Shared/PartyRules.luau` pure, `Systems/PartyService.luau`, UI `StarterPlayerScripts/UI/PartyHud.client.luau`): max size `PARTY.MAX_SIZE` = `MAX_PLAYERS` (8), invites expire after `INVITE_TIMEOUT`, `JOIN_COOLDOWN` after leaving, only the leader invites. **Join teammate:** `PartyJoin(target)` teleports you next to a teammate in the same server if both of you are alive and not downed, with `TELEPORT_COOLDOWN` (20 s) (`PartyRules.canJoinTeammate`). Remotes: `PartyInvite(target)`, `PartyRespond(accept)`, `PartyLeave`, `PartyJoin(target)` (client to server), `PartyUpdate(members, leader, reason?, fromUserId?)` (server to client). Player attribute `PartyId`. The panel's "Invite friends" button calls `SocialService:PromptGameInvite` (friends join the game from another server; they are not auto-grouped).
+- **Future work:** cross-server parties via reserved servers (`TeleportService:ReserveServer`) are not implemented.
+- **Tests:** `tests/Coop.spec.luau` (real Luau VM; scaling, party rules, key gate). Nothing here has run in Studio.
+
+### [HUMAN] Multi-client checklist (Studio > Test > Clients and Servers, 2-4 players)
+- [ ] Game Settings > Players > Max Players is 8.
+- [ ] Two clients in the same zone at night: monsters per wave and their hp are higher than solo (Output / Health in Explorer); one client leaves and it drops back.
+- [ ] One client is downed; the other holds the revive prompt and revives; waiting out the bleed-out kills.
+- [ ] Locked car: client A (key) drives, client B (no key) is refused alone, but can board as passenger after A and B are in a party (fire `PartyInvite` / `PartyRespond` from the command bar); B is refused the driver seat.
+- [ ] Party: invite, accept, 9th member refused (8 clients), leave then re-join inside 10 s refused, leader leaves and leadership passes on.
+- [ ] Party join: client B presses "Join <A>" and lands next to A; refused while A is downed/dead, and again within 20 s. "Invite friends" opens the Roblox invite prompt (needs a published place).
+- [ ] 8 clients (or as many as the machine allows): server stays smooth, monster count stays under the caps.

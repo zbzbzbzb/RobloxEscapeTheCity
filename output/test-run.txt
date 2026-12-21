@@ -1,4 +1,4 @@
-Compiling 108 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 113 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -74,6 +74,27 @@ PASS canEnter distance and isFlipped
 PASS occupantDamage: config says how much of a monster hit still reaches the player
 PASS fuelEnabled reflects the config flag and rejects bad input
 24 passed, 0 failed
+=== Coop (real Luau) ===
+PASS MAX_PLAYERS is within 4-12
+PASS multipliers are exactly 1 at one player
+PASS multipliers never decrease with more players
+PASS clamped at MAX_PLAYERS
+PASS bad input counts as one player
+PASS server cap never passes the hard cap
+PASS spawnPlan: more players, bigger batch; unchanged without players
+PASS spawnPlan: caps rise with players
+PASS canRide: keyed driver and passenger ok, unlocked ok
+PASS canRide: passenger without key rides with a keyed party member
+PASS canRide: solo player without the key is refused
+PASS party: invite, accept, members
+PASS party: bad invites
+PASS party: only the leader invites, no one in two parties
+PASS party: size limit
+PASS party: size limit holds when invites were sent before it filled
+PASS party: leave, leader handover, disband, cooldown
+PASS party: decline
+PASS party: join teammate rules
+19 passed, 0 failed
 === DayNightMath (real Luau) ===
 PASS config defaults
 PASS phase boundaries
@@ -458,4 +479,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 108 src files compiled on the real Luau VM
+All 113 src files compiled on the real Luau VM

@@ -361,7 +361,7 @@ local function tryEnter(bike: Bike, player: Player, wantSeat: string)
 	if not hum or bike.destroyed or hum.SeatPart ~= nil then
 		return
 	end
-	if not VehicleAccess.allowed(player, bike.model) then
+	if not VehicleAccess.allowed(player, bike.model, nil, wantSeat == "Driver") then
 		return
 	end
 	local root = hum.RootPart

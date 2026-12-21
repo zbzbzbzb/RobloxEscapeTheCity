@@ -5,6 +5,7 @@
 local Spawn = require(script.Parent.Parent.Configs.Monsters.SpawnConfig)
 local Balance = require(script.Parent.Parent.Configs.Monsters.CombatBalanceConfig)
 local Ai = require(script.Parent.Parent.Configs.Monsters.MonsterAiConfig)
+local CoopScaling = require(script.Parent.CoopScaling)
 
 local SpawnRules = {}
 
@@ -85,7 +86,12 @@ function SpawnRules.spawnPlan(zone: any, phase: any, counts: any, rand01: any): 
 	if not isNumber(perPlayer) or not isNumber(server) then
 		return plan
 	end
-	local room = math.min(Spawn.MAX_PER_PLAYER - perPlayer, Spawn.MAX_PER_SERVER - server)
+	-- Co-op: counts.players (players fighting together, optional) scales batch size and both caps.
+	local players = counts.players
+	local room = math.min(
+		CoopScaling.playerCap(Spawn.MAX_PER_PLAYER, players) - perPlayer,
+		CoopScaling.serverCap(Spawn.MAX_PER_SERVER, players) - server
+	)
 	if room <= 0 then
 		return plan
 	end
@@ -106,7 +112,7 @@ function SpawnRules.spawnPlan(zone: any, phase: any, counts: any, rand01: any): 
 		n = math.floor(z.batch * z.nightCountMult + 0.5)
 		lvlMult = z.nightLevelMult
 	end
-	n = math.min(n, math.floor(room))
+	n = math.min(CoopScaling.batch(n, players), math.floor(room))
 	local lo = math.floor(z.levelMin * lvlMult + 0.5)
 	local hi = math.floor(z.levelMax * lvlMult + 0.5)
 	for _ = 1, n do

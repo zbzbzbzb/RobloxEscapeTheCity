@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 
 local SpawnConfig = require(ReplicatedStorage.Configs.Monsters.SpawnConfig)
 local SpawnRules = require(ReplicatedStorage.Shared.SpawnRules)
+local CoopScaling = require(ReplicatedStorage.Shared.CoopScaling)
 local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
 local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 local EliteRules = require(ReplicatedStorage.Shared.EliteRules)
@@ -248,6 +249,11 @@ end
 
 local spawnMonster
 
+-- Players fighting together: everyone currently in the zone (clamped by CoopScaling).
+local function groupSize(zone: string): number
+	return CoopScaling.clampPlayers(#ZoneService.getPlayersInZone(zone))
+end
+
 -- Howler: call reinforcements around it, clamped by cooldown, its own cap and the spawner caps.
 local function onHowl(howlerModel: Model, id: string)
 	local t = tracked[howlerModel]
@@ -360,7 +366,7 @@ function spawnMonster(player: Player, zone: string, id: string, level: number, p
 	if hum then
 		-- Base hp from CombatBalanceConfig; levelStats scales it for the spawn level.
 		local base = (CombatBalanceConfig.MONSTERS :: any)[id].hp
-		local hp = math.max(base, stats.hp)
+		local hp = CoopScaling.hp(math.max(base, stats.hp), groupSize(zone)) -- co-op: more players, tougher monsters
 		hum.MaxHealth = hp
 		hum.Health = hp
 		playAnimation(hum, id, "idle", true)
@@ -418,7 +424,7 @@ local function trySpawnFor(player: Player, now: number)
 	local plan = SpawnRules.spawnPlan(
 		zone,
 		phase,
-		{ perPlayer = perPlayer[player] or 0, server = serverCount },
+		{ perPlayer = perPlayer[player] or 0, server = serverCount, players = groupSize(zone) },
 		math.random
 	)
 	if #plan == 0 then

@@ -39,6 +39,9 @@ ZoneGateService.start()
 local SafehouseService = require(script.Parent.Systems.SafehouseService)
 SafehouseService.start()
 
+local PartyService = require(script.Parent.Systems.PartyService)
+PartyService.start()
+
 local MonsterAiService = require(script.Parent.Systems.MonsterAiService)
 MonsterAiService.start()
 
