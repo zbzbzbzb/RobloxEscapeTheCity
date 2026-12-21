@@ -14,6 +14,8 @@ local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 local InventoryRules = require(ReplicatedStorage.Shared.InventoryRules)
 local InventoryService = require(script.Parent.InventoryService)
 local SaveService = require(script.Parent.SaveService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local SafehouseService = {}
 
@@ -290,9 +292,11 @@ function SafehouseService.start()
 		lastRequest[p] = nil
 	end)
 
-	Remotes.StashDeposit.OnServerEvent:Connect(onDeposit)
-	Remotes.StashWithdraw.OnServerEvent:Connect(onWithdraw)
-	Remotes.TraderTrade.OnServerEvent:Connect(onTrade)
+	-- Prices and stock come from the safehouse config; the client names a slot or an offer index only.
+	-- gate() in each handler is the server-side distance check (the player must stand inside an unlocked safehouse).
+	RemoteGuard.connect(Remotes.StashDeposit, { GuardRules.isInt(1, 200), GuardRules.isInt(1, 9999) }, onDeposit)
+	RemoteGuard.connect(Remotes.StashWithdraw, { GuardRules.isInt(1, 200), GuardRules.isInt(1, 9999) }, onWithdraw)
+	RemoteGuard.connect(Remotes.TraderTrade, { GuardRules.isInt(1, 50) }, onTrade)
 
 	task.spawn(function()
 		while true do

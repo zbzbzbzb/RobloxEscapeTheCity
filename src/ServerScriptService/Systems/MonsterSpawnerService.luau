@@ -18,9 +18,13 @@ local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterCon
 local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local LootService = require(script.Parent.LootService)
 local ZoneService = require(script.Parent.ZoneService)
+local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
+local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local DayNightService = require(script.Parent.DayNightService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
 local AtmosphereSounds = require(script.Parent.AtmosphereSounds)
+local PerfRules = require(ReplicatedStorage.Shared.PerfRules)
+local PerfConfig = require(ReplicatedStorage.Configs.PerformanceConfig)
 
 local TICK = 1 -- seconds between spawner steps
 local DESPAWN_CHECK = 5 -- seconds between distance checks
@@ -35,11 +39,19 @@ type Tracked = {
 	called: { Model }?, -- monsters this Howler called that are still alive
 	lastHiveAt: number?,
 	brood: { Model }?, -- hivelings this Hive Mother spawned that are still alive
+	zone: string,
+	level: number,
+	idleSince: number?, -- when the AI last entered an idle state (nil while it is busy)
 }
 
 local tracked: { [Model]: Tracked } = {}
 local perPlayer: { [Player]: number } = {}
 local serverCount = 0
+local zoneCounts: { [string]: number } = {}
+local pool = PerfRules.newPool() -- alive monsters taken out of the world, waiting to be reused (see PerformanceConfig)
+local pooledId: { [Model]: string } = {}
+local wired: { [Model]: boolean } = {} -- models whose Died/Destroying connections exist (kept across reuse)
+local poolFolder: Folder? = nil
 local nextSpawnAt: { [Player]: number } = {}
 local started = false
 local folder: Folder? = nil
@@ -77,15 +89,51 @@ local function release(model: Model)
 	end
 	tracked[model] = nil
 	serverCount = math.max(0, serverCount - 1)
+	zoneCounts[t.zone] = math.max(0, (zoneCounts[t.zone] or 1) - 1)
 	perPlayer[t.owner] = math.max(0, (perPlayer[t.owner] or 1) - 1)
 end
 
+local CLEAR_ATTRIBUTES = PerfRules.POOL_CLEAR_ATTRIBUTES
+
+-- Takes a living monster out of the world. It goes back to the pool when there is room (and it has a humanoid that is
+-- still alive); otherwise it is destroyed. Dead models are never pooled: a dead Humanoid cannot be revived.
 local function despawn(model: Model)
+	local t = tracked[model]
+	local id = if t then t.id else nil
+	local hum = model:FindFirstChildOfClass("Humanoid")
 	release(model)
 	MonsterAiService.unregister(model)
+	if id and hum and hum.Health > 0 and model.Parent and poolFolder and PerfRules.poolPut(pool, id, model) then
+		pooledId[model] = id
+		model.Parent = poolFolder
+		return
+	end
 	if model.Parent then
 		model:Destroy()
 	end
+end
+
+-- A pooled model of this id, cleaned for reuse, or nil.
+local function takePooled(id: string): Model?
+	local model = PerfRules.poolTake(pool, id) :: Model?
+	if not model then
+		return nil
+	end
+	pooledId[model] = nil
+	-- A cloaked Crawler was left see-through; the AI starts uncloaked and would not undo it. Also stop any old motion.
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			if d.Name ~= "HumanoidRootPart" then
+				d.Transparency = 0
+			end
+			d.AssemblyLinearVelocity = Vector3.zero
+			d.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+	for _, name in CLEAR_ATTRIBUTES do
+		model:SetAttribute(name, nil)
+	end
+	return model
 end
 
 -- Block rig from MonsterRosterConfig model data, used when ServerStorage/MonsterTemplates/<template> is missing.
@@ -120,6 +168,10 @@ end
 
 local function makeModel(id: string): Model
 	local data: any = (RosterConfig :: any)[id]
+	local pooled = takePooled(id)
+	if pooled then
+		return pooled
+	end
 	local templates = ServerStorage:FindFirstChild("MonsterTemplates")
 	local template = templates and templates:FindFirstChild(if data then data.model.template else id)
 	if template and template:IsA("Model") then
@@ -343,8 +395,16 @@ local function hiveStep(model: Model, t: Tracked, now: number)
 end
 
 function spawnMonster(player: Player, zone: string, id: string, level: number, pos: Vector3): Model?
+	-- Vertical slice: only the allowed monster ids, only in the allowed zones.
+	if not SliceRules.isMonsterAllowed(SliceConfig, id) or not SliceRules.isZoneAllowed(SliceConfig, zone) then
+		return nil
+	end
 	local stats = SpawnRules.levelStats(id, level)
 	if not stats then
+		return nil
+	end
+	-- Global and per-zone caps (PerformanceConfig.MONSTERS) apply to every spawn: natural, Howler, Hive Mother, Warden.
+	if PerfRules.capRoom(zone, { server = serverCount, zone = zoneCounts[zone] or 0 }) <= 0 then
 		return nil
 	end
 	if SafehouseRules.blocksSpawn(pos.X, pos.Z) then
@@ -381,28 +441,45 @@ function spawnMonster(player: Player, zone: string, id: string, level: number, p
 	model:SetAttribute("MonsterLevel", stats.level)
 	model:SetAttribute("SpawnZone", zone)
 	model:SetAttribute("OwnerUserId", player.UserId)
-	tracked[model] = { model = model, owner = player, id = id, nightOnly = nightOnly, lastHowlAt = nil, called = nil, lastHiveAt = nil, brood = nil }
+	tracked[model] = {
+		model = model, owner = player, id = id, nightOnly = nightOnly, lastHowlAt = nil, called = nil, lastHiveAt = nil, brood = nil,
+		zone = zone, level = stats.level, idleSince = nil,
+	}
 	serverCount += 1
+	zoneCounts[zone] = (zoneCounts[zone] or 0) + 1
 	perPlayer[player] = (perPlayer[player] or 0) + 1
 	applyPhase(model, id, DayNightService.getPhase())
-	if hum then
-		hum.Died:Connect(function()
-			playSound(model, id, "death")
-			local root = model.PrimaryPart
-			if root then
-				LootService.dropMonsterLoot(id, root.Position, stats.level)
-			end
-			release(model)
-			task.delay(5, function()
-				if model.Parent then
-					model:Destroy()
+	if not wired[model] then
+		wired[model] = true -- connect once; a reused model keeps these and they read the current `tracked` entry
+		if hum then
+			hum.Died:Connect(function()
+				local t = tracked[model]
+				if not t then
+					return
 				end
+				playSound(model, t.id, "death")
+				local root = model.PrimaryPart
+				if root then
+					LootService.dropMonsterLoot(t.id, root.Position, t.level) -- the server rolls the loot; nothing comes from a client
+				end
+				release(model)
+				task.delay(5, function()
+					if model.Parent then
+						model:Destroy()
+					end
+				end)
 			end)
+		end
+		model.Destroying:Connect(function()
+			release(model)
+			local pid = pooledId[model]
+			if pid then
+				PerfRules.poolRemove(pool, pid, model)
+				pooledId[model] = nil
+			end
+			wired[model] = nil
 		end)
 	end
-	model.Destroying:Connect(function()
-		release(model)
-	end)
 	return model
 end
 
@@ -421,12 +498,17 @@ local function trySpawnFor(player: Player, now: number)
 		return
 	end
 	local phase = DayNightService.getPhase()
+	if SliceRules.isEnabled(SliceConfig) and (phase ~= "night" or not SliceRules.isZoneAllowed(SliceConfig, zone)) then
+		return -- slice: monsters only at night in Downtown/Suburbs
+	end
 	local plan = SpawnRules.spawnPlan(
 		zone,
 		phase,
 		{ perPlayer = perPlayer[player] or 0, server = serverCount, players = groupSize(zone) },
 		math.random
 	)
+	plan = SliceRules.filterMonsters(SliceConfig, plan)
+	plan = PerfRules.limitPlan(plan, zone, { server = serverCount, zone = zoneCounts[zone] or 0 })
 	if #plan == 0 then
 		return
 	end
@@ -466,16 +548,31 @@ local function distanceCheck()
 		end
 	end
 	local doomed: { Model } = {}
+	local now = os.clock()
 	for model, t in tracked do
 		local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
 		if not root or not root:IsA("BasePart") then
 			table.insert(doomed, model)
-		elseif
-			SpawnRules.shouldDespawn(
-				{ id = t.id, nightOnly = t.nightOnly, pos = toPos(root.Position) },
-				phase,
-				positions
-			)
+			continue
+		end
+		-- Idle bookkeeping: when did the AI last settle into Idle/Wander/Return? (a monster that never changed state is idle)
+		local state = model:GetAttribute("AiState")
+		local idle = (PerfConfig.MONSTERS.IDLE_STATES :: any)[if type(state) == "string" then state else "Idle"] == true
+		if not idle then
+			t.idleSince = nil
+		elseif t.idleSince == nil then
+			t.idleSince = now
+		end
+		local hum = model:FindFirstChildOfClass("Humanoid")
+		local pos = toPos(root.Position)
+		if
+			SpawnRules.shouldDespawn({ id = t.id, nightOnly = t.nightOnly, pos = pos }, phase, positions)
+			or PerfRules.shouldIdleDespawn({
+				pos = pos,
+				state = if type(state) == "string" then state else "Idle",
+				idleSince = t.idleSince,
+				hurt = hum ~= nil and hum.Health < hum.MaxHealth,
+			}, now, positions)
 		then
 			table.insert(doomed, model)
 		end
@@ -521,6 +618,14 @@ function MonsterSpawnerService.getCounts(): (number, { [Player]: number })
 	return serverCount, perPlayer
 end
 
+function MonsterSpawnerService.getZoneCounts(): { [string]: number }
+	return zoneCounts
+end
+
+function MonsterSpawnerService.getPooledCount(): number
+	return pool.total
+end
+
 function MonsterSpawnerService.start()
 	if started then
 		return
@@ -530,6 +635,10 @@ function MonsterSpawnerService.start()
 	f.Name = "Monsters"
 	f.Parent = Workspace
 	folder = f
+	local pf = Instance.new("Folder")
+	pf.Name = "MonsterPool" -- ServerStorage: pooled models are not in the world, so they cost no physics or replication
+	pf.Parent = ServerStorage
+	poolFolder = pf
 
 	DayNightService.PhaseChanged:Connect(function(newPhase: string)
 		if newPhase == "dawn" or newPhase == "day" then

@@ -15,6 +15,8 @@ local LootTables = require(ReplicatedStorage.Shared.LootTables)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local WeaponTiers = require(ReplicatedStorage.Shared.WeaponTiers)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
+local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
+local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 
 local started = false
 local folder: Folder? = nil
@@ -163,10 +165,24 @@ local function createPickup(config: any, spot: Vector3, region: BasePart?, zone:
 end
 
 function spawnPickup(region: BasePart, zone: string)
+	if not SliceRules.isZoneAllowed(SliceConfig, zone) then
+		return
+	end
 	local config
 	do
 		local tier = WeaponTiers.rollTier(zone) or "Common"
-		local id = WeaponTiers.pickWeapon(WeaponConfigs.all(), tier)
+		-- Vertical slice: only allowed weapons are rolled; pickWeapon falls back to the closest tier that has one.
+		local pool = WeaponConfigs.all()
+		if SliceRules.isEnabled(SliceConfig) then
+			local allowed = {}
+			for wid, cfg in pool do
+				if SliceRules.isWeaponAllowed(SliceConfig, wid) then
+					allowed[wid] = cfg
+				end
+			end
+			pool = allowed
+		end
+		local id = WeaponTiers.pickWeapon(pool, tier)
 		config = if id then WeaponConfigs.get(id) else nil
 	end
 	local spot = if region.Parent then randomSpot(region) else nil
@@ -266,7 +282,7 @@ local function onContainerTriggered(box: Part, kind: string, zone: string, playe
 		return
 	end
 	setContainerOpen(box, true) -- first valid trigger wins
-	for _, item in LootTables.rollContainer(zone, kind) do
+	for _, item in LootTables.rollContainer(zone, kind, nil, SliceConfig) do
 		applyItem(player, item, true)
 	end
 	local openedAt = os.clock()
@@ -334,7 +350,7 @@ function LootService.start()
 	end
 	for _, region in regions:GetChildren() do
 		local zone = zoneOfRegion(region)
-		if zone and region:IsA("BasePart") and WeaponTiers.getWeights(zone) then
+		if zone and SliceRules.isZoneAllowed(SliceConfig, zone) and region:IsA("BasePart") and WeaponTiers.getWeights(zone) then
 			for _ = 1, LootRules.PICKUPS_PER_REGION do
 				spawnPickup(region, zone)
 			end
@@ -411,7 +427,7 @@ function LootService.dropMonsterLoot(monsterId: string, position: Vector3, level
 	if not folder then
 		return
 	end
-	local drops = LootTables.rollMonsterDrop(monsterId, level or LootTables.levelOfMonster(monsterId))
+	local drops = LootTables.rollMonsterDrop(monsterId, level or LootTables.levelOfMonster(monsterId), nil, SliceConfig)
 	for i, drop in drops do
 		spawnDropPickup(drop, position, i)
 	end

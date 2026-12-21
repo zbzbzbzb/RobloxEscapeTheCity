@@ -11,8 +11,10 @@ local Remotes = require(ReplicatedStorage.Remotes)
 local Config = require(ReplicatedStorage.Shared.HealthConfig)
 local HealthMath = require(ReplicatedStorage.Shared.HealthMath)
 local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
--- No require cycle: InventoryService requires only ReplicatedStorage modules (not HealthService).
+-- No require cycle: neither InventoryService nor RemoteGuard requires HealthService.
 local InventoryService = require(script.Parent.InventoryService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local DOWNED = Config.DOWNED
 
@@ -374,12 +376,17 @@ function HealthService.start()
 		states[player] = nil
 	end)
 
-	Remotes.UseHealingItem.OnServerEvent:Connect(function(player: Player, itemName: any)
+	RemoteGuard.connect(Remotes.UseHealingItem, { GuardRules.isString(32) }, function(player: Player, itemName: any)
 		if not rateLimited(player) then
 			HealthService.useHealingItem(player, itemName)
 		end
 	end)
-	Remotes.ReviveRequest.OnServerEvent:Connect(onReviveRequest)
+	RemoteGuard.connect(Remotes.ReviveRequest, { RemoteGuard.isPlayer }, onReviveRequest, {
+		target = function(_: Player, args: { any }): Vector3?
+			local target = args[1] :: Player
+			return RemoteGuard.modelPosition(target.Character)
+		end,
+	})
 end
 
 return HealthService

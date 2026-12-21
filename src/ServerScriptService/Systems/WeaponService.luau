@@ -22,6 +22,27 @@ local HealthService = require(script.Parent.HealthService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
 local MonsterAiConfig = require(ReplicatedStorage.Configs.Monsters.MonsterAiConfig)
 local WardenService = require(script.Parent.WardenService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
+
+-- Slice guard: in vertical-slice mode Main never starts WardenService / SuperWeaponService, so these are no-ops
+-- (not a Warden, no hit, no boss damage record) instead of touching services that were never set up.
+local function isWardenTarget(model: Instance): boolean
+	return WardenService.isStarted() and WardenService.isWarden(model)
+end
+
+local function wardenHit(model: Model, amount: number, config: any): number
+	if not WardenService.isStarted() then
+		return 0
+	end
+	return WardenService.hit(model, amount, config)
+end
+
+local function recordBossDamage(model: Model, player: Player, amount: number)
+	if SuperWeaponService.isStarted() then
+		SuperWeaponService.recordDamage(model, player, amount)
+	end
+end
 local CarMath = require(ReplicatedStorage.Shared.CarMath)
 
 local STARTING_RESERVE_MAGS = 3
@@ -155,10 +176,10 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 	-- Daybreaker-style bonus first, then armour/resistance scaling.
 	amount = SuperWeaponMath.scaleForNight(config, amount, targetModel:GetAttribute("NightMonster") == true)
 	-- The Warden has its own phase / plate rules (Shared/Warden), owned by WardenService.
-	if WardenService.isWarden(targetModel) then
-		local wd = WardenService.hit(targetModel, amount, config)
+	if isWardenTarget(targetModel) then
+		local wd = wardenHit(targetModel, amount, config)
 		if wd > 0 then
-			SuperWeaponService.recordDamage(targetModel, shooter, wd)
+			recordBossDamage(targetModel, shooter, wd)
 		end
 		return wd
 	end
@@ -186,7 +207,7 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 	if dealt > 0 then
 		local wasAlive = hum.Health > 0
 		hum:TakeDamage(dealt)
-		SuperWeaponService.recordDamage(targetModel, shooter, dealt)
+		recordBossDamage(targetModel, shooter, dealt)
 		if wasAlive and hum.Health <= 0 then
 			SaveService.addStat(shooter, "kills", 1)
 		end
@@ -467,8 +488,8 @@ function WeaponService.ramMonster(driver: Player, targetModel: Model, speed: num
 	if not hum or hum.Health <= 0 or not profile then
 		return 0
 	end
-	if WardenService.isWarden(targetModel) then
-		return WardenService.hit(targetModel, MonsterDamage.ramRaw(speed), { tier = "Super" })
+	if isWardenTarget(targetModel) then
+		return wardenHit(targetModel, MonsterDamage.ramRaw(speed), { tier = "Super" })
 	end
 	local state = { plates = targetModel:GetAttribute("PlateHp") }
 	if state.plates == nil then
@@ -480,7 +501,7 @@ function WeaponService.ramMonster(driver: Player, targetModel: Model, speed: num
 	end
 	if dealt > 0 then
 		hum:TakeDamage(dealt)
-		SuperWeaponService.recordDamage(targetModel, driver, dealt)
+		recordBossDamage(targetModel, driver, dealt)
 	end
 	return dealt
 end
@@ -490,8 +511,18 @@ function WeaponService.start()
 		return
 	end
 	started = true
-	Remotes.RequestFireWeapon.OnServerEvent:Connect(onFire)
-	Remotes.RequestReloadWeapon.OnServerEvent:Connect(onReload)
+	-- Damage is computed in onFire from the server's own config and ray casts; the client sends only an aim.
+	RemoteGuard.connect(Remotes.RequestFireWeapon, {
+		GuardRules.isString(32),
+		RemoteGuard.isVector3,
+		RemoteGuard.isVector3,
+		GuardRules.optional(RemoteGuard.isModel),
+	}, onFire, {
+		target = function(_: Player, args: { any }): Vector3?
+			return RemoteGuard.modelPosition(args[4])
+		end,
+	})
+	RemoteGuard.connect(Remotes.RequestReloadWeapon, { GuardRules.isString(32) }, onReload)
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
 	end)

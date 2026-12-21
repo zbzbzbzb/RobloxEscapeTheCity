@@ -1,4 +1,4 @@
-Compiling 113 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 119 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -271,6 +271,49 @@ PASS rate and level rise outward Downtown -> DeadZone
 PASS levelStats scales hp and damage with level
 PASS bad input is safe
 24 passed, 0 failed
+=== Performance (real Luau) ===
+PASS config: every spawn zone has a zone cap and an LOD level
+PASS config: the global cap is not above SpawnConfig and zone caps stay under it
+PASS config: idle despawn sits inside the SpawnConfig despawn distance
+PASS config: AI tiers are sorted by distance and slow down with distance
+PASS config: streaming is on with a min radius below the target radius
+PASS config: every remote limit is sane
+PASS capRoom: the lower of global and zone room
+PASS capRoom: full or over gives 0, bad input gives 0
+PASS limitPlan: trims to the room and keeps order
+PASS a spawn loop never goes past the zone or global cap
+PASS pool: put then take reuses the same item (LIFO) and counts
+PASS pool: take for another id or an empty pool gives nil
+PASS pool: per-id and total limits refuse extra items
+PASS pool: reuse clears every per-life attribute the server sets
+PASS pool: poolRemove drops a specific item once
+PASS idle despawn: idle, long enough, far from every player -> yes
+PASS idle despawn: near any player, chasing, hurt or not idle long enough -> no
+PASS idle despawn: no players or bad input -> no
+PASS idle despawn: exactly at the distance stays
+PASS aiHz: falls with distance and is 0 past the last tier
+PASS aiPeriod: dormant is nil, nearer is shorter
+PASS pathBudgetLeft: stops at the per-frame limit
+PASS aiDue: over one second the update counts follow the tier rates
+PASS aiDue: far monsters cost at least 4x fewer updates than near ones
+PASS aiDue: staggered, so monsters do not all update on the same frame
+PASS LOD: far zones are low detail, near zones high
+PASS LOD: low detail is strictly cheaper than high
+PASS LOD: buildingCount scales down in far zones but never to 0 for a positive base
+PASS bucket: allows a burst, then refuses, then refills over time
+PASS bucket: tokens never exceed the burst however long the wait
+PASS bucket: a clock that goes backwards or NaN does not grant tokens
+PASS bucket: a flood gets the player muted, then unmuted after MUTE_SECONDS
+PASS limitFor: known remotes use their limit, unknown ones the default
+PASS validators: isString respects the length and type
+PASS validators: isInt rejects floats, NaN, inf, out of range and strings
+PASS validators: isBool, isFinite and optional
+PASS checkArgs: all valid passes; the bad position is reported; extra arguments refused
+PASS withinReach: inside passes, outside and bad points fail
+PASS reach: a fire at a far target is refused, a revive from across the map is refused
+PASS every client-to-server remote has an explicit limit
+PASS fire and gate code have a reach, so world-object handlers get a distance check
+41 passed, 0 failed
 === Safehouses (real Luau) ===
 PASS config has exactly 5 safehouses in zone order
 PASS validate returns no errors for the real config, with the real zone bounds
@@ -388,6 +431,31 @@ PASS refuel adds and clamps to tankSize; bad input is safe
 PASS every locked-capable zone's keys exist with spots in House/Garage
 PASS every kind and zone referenced exists in the Bike/Car/Zones configs
 13 passed, 0 failed
+=== VerticalSlice (real Luau) ===
+PASS slice is enabled and has exactly 2 zones: Downtown and Suburbs
+PASS 3-4 allowlisted guns, each a valid existing weapon config that is not Melee
+PASS melee allowlist is only Bat, and Bat is a real Melee config
+PASS weapons outside the allowlist are rejected
+PASS exactly 2 night monster ids, present in Balance, MonsterAi and Spawn configs
+PASS each slice monster is spawned only at night in its own allowed zone
+PASS filterMonsters keeps only the slice ids from the real spawn tables
+PASS one bike kind and one car kind, both in BikeConfig/CarConfig
+PASS filtered vehicle weights for Downtown and Suburbs are non-empty and only Bicycle/Car
+PASS exactly 1 openable gate: DowntownSuburbs; every other real gate stays sealed
+PASS DowntownSuburbs is a keycard puzzle whose keycard pickup lies inside Downtown
+PASS SuburbsIndustrial is sealed and the end-of-slice message is set
+PASS Downtown/Suburbs loot never yields a weapon outside the allowlist (many rand01 values)
+PASS a tier with no allowed weapon falls back to the closest allowed one
+PASS filterWeapons works on ids and on entries with an id
+PASS ENABLED=false passes everything through unchanged
+PASS a nil or non-table config behaves as disabled
+PASS rollContainer with the slice on only returns Pistol/Shotgun/SMG/Rifle/Bat weapons (all zones, kinds, many seeds)
+PASS rollMonsterDrop with the slice on only returns slice weapons, for every monster and level
+PASS loot rolls are unchanged when the slice is off or no config is passed (same seed, same result)
+PASS map zones: slice on keeps only Downtown and Suburbs; off keeps all five
+PASS map roads are clipped to the Suburbs edge; none reach Industrial; off passes through
+PASS outer wall, Gate and Warden arena are built only when the slice is off
+23 passed, 0 failed
 === Warden (real Luau) ===
 PASS config: Gate_Warden id is still in balance and AI configs
 PASS scaledHp rises with players and stops at the cap
@@ -479,4 +547,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 113 src files compiled on the real Luau VM
+All 119 src files compiled on the real Luau VM

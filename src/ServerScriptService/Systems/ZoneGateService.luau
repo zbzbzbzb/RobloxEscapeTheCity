@@ -13,10 +13,14 @@ local Workspace = game:GetService("Workspace")
 local Remotes = require(ReplicatedStorage.Remotes)
 local Config = require(ReplicatedStorage.Configs.Zones.ZoneGatesConfig)
 local GateRules = require(ReplicatedStorage.Shared.GateRules)
+local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
+local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local ZoneService = require(script.Parent.ZoneService)
 local SaveService = require(script.Parent.SaveService)
 local SaveRules = require(ReplicatedStorage.Shared.SaveRules)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local started = false
 local worldOpen: { [string]: boolean } = {}
@@ -49,6 +53,9 @@ local function findGate(id: any): any
 end
 
 function ZoneGateService.isGateOpen(player: Player, gateId: string): boolean
+	if not SliceRules.isGateOpenable(SliceConfig, gateId) then
+		return false -- vertical slice: sealed gates stay shut (even for old saves)
+	end
 	return worldOpen[gateId] == true or player:GetAttribute("Gate_" .. gateId) == true
 end
 
@@ -151,6 +158,9 @@ local function setBarrierOpen(gate: any, isOpen: boolean)
 end
 
 local function openWorldGate(gate: any)
+	if not SliceRules.isGateOpenable(SliceConfig, gate.id) then
+		return
+	end
 	if worldOpen[gate.id] then
 		return
 	end
@@ -164,6 +174,10 @@ local function openWorldGate(gate: any)
 end
 
 local function openPlayerGate(player: Player, gate: any)
+	if not SliceRules.isGateOpenable(SliceConfig, gate.id) then
+		notice(player, SliceRules.endOfSliceMessage(SliceConfig) or "")
+		return
+	end
 	player:SetAttribute("Gate_" .. gate.id, true)
 	SaveService.markDirty(player)
 	notice(player, ("%s unlocked."):format(gate.name))
@@ -427,6 +441,11 @@ function ZoneGateService.enforce(player: Player, reportedZone: string?)
 		hrp.CFrame = CFrame.new(target)
 	end
 	local kindName = if gate then KIND_NAMES[gate.kind] or "way" else "way"
+	if gate and not SliceRules.isGateOpenable(SliceConfig, gate.id) then
+		-- vertical slice: the end of the playable part (SuperWeaponNotice is the existing HUD notice remote)
+		notice(player, "End of the playable slice. " .. (SliceRules.endOfSliceMessage(SliceConfig) or ""))
+		return
+	end
 	notice(player, ("The %s is locked. %s"):format(kindName, if gate then tostring(gate.hint) else ""))
 end
 
@@ -509,7 +528,13 @@ function ZoneGateService.start()
 	ZoneService.ZoneChanged:Connect(function(player: Player, newZone: string, _old: string?)
 		ZoneGateService.enforce(player, newZone)
 	end)
-	Remotes.SubmitGateCode.OnServerEvent:Connect(onSubmitCode)
+	-- The keypad position is the object the call names, so RemoteGuard checks reach before onSubmitCode runs.
+	RemoteGuard.connect(Remotes.SubmitGateCode, { GuardRules.isString(16), GuardRules.isString(8) }, onSubmitCode, {
+		target = function(_: Player, args: { any }): Vector3?
+			local part = controls[args[1] :: string]
+			return if part then part.Position else nil
+		end,
+	})
 	Players.PlayerRemoving:Connect(function(player)
 		takenKeys[player] = nil
 		lastAction[player] = nil

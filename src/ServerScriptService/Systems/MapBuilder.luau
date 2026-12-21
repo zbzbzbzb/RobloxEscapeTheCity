@@ -5,6 +5,14 @@ local Workspace = game:GetService("Workspace")
 local CollectionService = game:GetService("CollectionService")
 
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
+local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
+local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
+local PerfRules = require(ReplicatedStorage.Shared.PerfRules)
+
+-- Vertical slice: only the allowed zones are built (all five when the slice is off).
+local function zoneConfigs(): { any }
+	return SliceRules.filterZoneConfigs(SliceConfig, ZoneMap.ZONE_CONFIGS)
+end
 
 local MapBuilder = {}
 
@@ -29,6 +37,16 @@ local function makePart(name: string, size: Vector3, position: Vector3, color: C
 	return part
 end
 
+-- Low-detail far zones (PerformanceConfig.LOD): scenery in Industrial and beyond casts no shadows and is not touchable,
+-- which cuts client render and server physics cost. Zone ring parts and buildings pass their zone name.
+local function applyLod(part: BasePart, zone: string?)
+	local lod = PerfRules.lodSettings(zone)
+	part.CastShadow = lod.castShadow
+	if PerfRules.lodLevel(zone) == "low" then
+		part.CanTouch = false
+	end
+end
+
 local function makeContainer(className: string, name: string, parent: Instance, persistent: boolean?): Instance
 	local container = Instance.new(className)
 	container.Name = name
@@ -41,15 +59,16 @@ end
 
 local function buildGround(map: Instance)
 	local folder = makeContainer("Folder", "Ground", map)
-	for _, cfg in ZoneMap.ZONE_CONFIGS do
+	for _, cfg in zoneConfigs() do
 		for index, box in ZoneMap.getRingBoxes(cfg.name) do
-			makePart(
+			local ground = makePart(
 				("%sGround_%d"):format(cfg.name, index),
 				Vector3.new(box.sx, GROUND_THICKNESS, box.sz),
 				Vector3.new(box.cx, -GROUND_THICKNESS / 2, box.cz),
 				cfg.color,
 				folder
 			)
+			ground.CastShadow = false -- flat ground never needs to cast
 		end
 	end
 end
@@ -70,19 +89,26 @@ end
 local LAMP_SPACING = 120
 local LAMP_HEIGHT = 16
 
-local function makeLamp(name: string, x: number, z: number, parent: Instance)
-	local pole = makePart(name .. "_Pole", Vector3.new(1, LAMP_HEIGHT, 1), Vector3.new(x, LAMP_HEIGHT / 2, z), Color3.fromRGB(40, 40, 45), parent)
+local function makeLamp(name: string, x: number, z: number, parent: Instance, zone: string?)
+	local lod = PerfRules.lodSettings(zone)
+	if lod.poles then
+		local pole = makePart(name .. "_Pole", Vector3.new(1, LAMP_HEIGHT, 1), Vector3.new(x, LAMP_HEIGHT / 2, z), Color3.fromRGB(40, 40, 45), parent)
+		pole.CanCollide = false
+		applyLod(pole, zone)
+	end
 	local lamp = makePart(name, Vector3.new(2, 1, 2), Vector3.new(x, LAMP_HEIGHT + 0.5, z), Color3.fromRGB(255, 236, 170), parent)
 	lamp.Material = Enum.Material.Neon
-	local light = Instance.new("PointLight")
-	light.Name = "Light"
-	light.Range = 45
-	light.Brightness = 2
-	light.Color = Color3.fromRGB(255, 220, 150)
-	light.Enabled = false -- DayNightService switches it on at dusk/night
-	light.Parent = lamp
-	CollectionService:AddTag(lamp, "StreetLight")
-	pole.CanCollide = false
+	if lod.lights then -- far zones get an unlit lamp head only: dynamic lights are the costliest part on phones
+		local light = Instance.new("PointLight")
+		light.Name = "Light"
+		light.Range = 45
+		light.Brightness = 2
+		light.Color = Color3.fromRGB(255, 220, 150)
+		light.Enabled = false -- DayNightService switches it on at dusk/night
+		light.Parent = lamp
+		CollectionService:AddTag(lamp, "StreetLight")
+	end
+	applyLod(lamp, zone)
 end
 
 local function buildStreetLights(map: Instance, roads: { ZoneMap.Road })
@@ -97,8 +123,12 @@ local function buildStreetLights(map: Instance, roads: { ZoneMap.Road })
 			local offset = -length / 2 + (i - 0.5) * (length / n)
 			local x = if alongX then road.cx + offset else road.cx + side
 			local z = if alongX then road.cz + side else road.cz + offset
-			count += 1
-			makeLamp(("StreetLight_%d"):format(count), x, z, folder)
+			local zone = ZoneMap.getZoneAt({ X = x, Z = z })
+			-- Thin out lamps in far zones: every Nth lamp of the road (N = the zone's lampSpacingMult).
+			if (i - 1) % PerfRules.lodSettings(zone).lampSpacingMult == 0 then
+				count += 1
+				makeLamp(("StreetLight_%d"):format(count), x, z, folder, zone)
+			end
 		end
 	end
 end
@@ -118,9 +148,9 @@ end
 local function buildBlockouts(map: Instance, roads: { ZoneMap.Road })
 	local folder = makeContainer("Folder", "Blockouts", map)
 	local rng = Random.new(SEED)
-	for _, cfg in ZoneMap.ZONE_CONFIGS do
+	for _, cfg in zoneConfigs() do
 		local boxes = ZoneMap.getRingBoxes(cfg.name)
-		local wanted = BUILDINGS_PER_ZONE[cfg.name] or 8
+		local wanted = PerfRules.buildingCount(cfg.name, BUILDINGS_PER_ZONE[cfg.name] or 8) -- fewer in low-detail zones
 		local placed, attempts = 0, 0
 		while placed < wanted and attempts < wanted * 30 do
 			attempts += 1
@@ -131,13 +161,14 @@ local function buildBlockouts(map: Instance, roads: { ZoneMap.Road })
 			local z = box.cz + rng:NextNumber(-1, 1) * math.max(box.sz / 2 - sz / 2 - 4, 0)
 			if not nearRoad(x, z, sx / 2, sz / 2, roads) then
 				placed += 1
-				makePart(
+				local building = makePart(
 					("%sBuilding_%d"):format(cfg.name, placed),
 					Vector3.new(sx, height, sz),
 					Vector3.new(x, height / 2, z),
 					cfg.color:Lerp(Color3.fromRGB(90, 90, 90), 0.6),
 					folder
 				)
+				applyLod(building, cfg.name)
 			end
 		end
 	end
@@ -219,7 +250,7 @@ end
 
 local function buildRegions(map: Instance)
 	local folder = makeContainer("Folder", "Regions", map)
-	for _, cfg in ZoneMap.ZONE_CONFIGS do
+	for _, cfg in zoneConfigs() do
 		for index, box in ZoneMap.getRingBoxes(cfg.name) do
 			local height = 200
 			local part = makePart(
@@ -252,7 +283,7 @@ end
 -- HealthService listens for the "Checkpoint" tag and records the touched one as LastCheckpoint.
 local function buildCheckpoints(map: Instance)
 	local folder = makeContainer("Folder", "Checkpoints", map)
-	for _, cfg in ZoneMap.ZONE_CONFIGS do
+	for _, cfg in zoneConfigs() do
 		local mid = (cfg.innerHalfSize + cfg.outerHalfSize) / 2
 		local marker = makePart(
 			"Checkpoint_" .. cfg.name,
@@ -277,13 +308,15 @@ function MapBuilder.build(): Instance?
 	end
 	local map = Instance.new("Model")
 	map.Name = "Map"
-	local roads = ZoneMap.getRoadSegments()
+	local roads = SliceRules.clipRoads(SliceConfig, ZoneMap.getRoadSegments(), ZoneMap.ZONE_CONFIGS, ZoneMap.ROAD_WIDTH / 2)
 	buildGround(map)
 	buildRoads(map, roads)
 	buildStreetLights(map, roads)
 	buildBlockouts(map, roads)
-	buildWallAndGate(map)
-	buildWardenArena(map)
+	if SliceRules.buildsOuterWorld(SliceConfig) then
+		buildWallAndGate(map)
+		buildWardenArena(map)
+	end
 	buildRegions(map)
 	buildSpawn(map)
 	buildCheckpoints(map)

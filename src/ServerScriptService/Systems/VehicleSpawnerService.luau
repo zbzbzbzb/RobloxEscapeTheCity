@@ -13,6 +13,8 @@ local Remotes = require(ReplicatedStorage.Remotes)
 local Config = require(ReplicatedStorage.Configs.Vehicles.VehicleSpawnConfig)
 local BikeConfig = require(ReplicatedStorage.Configs.Vehicles.BikeConfig)
 local CarConfig = require(ReplicatedStorage.Configs.Vehicles.CarConfig)
+local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
+local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local Rules = require(ReplicatedStorage.Shared.VehicleSpawnRules)
 local SuperWeaponUnlock = require(ReplicatedStorage.Shared.SuperWeaponUnlock)
 local VehicleService = require(script.Parent.VehicleService)
@@ -87,7 +89,30 @@ local function spawnAt(slot: Slot): boolean
 	if not Rules.canSpawn(totalCount(), Config.MAX_VEHICLES_PER_SERVER) then
 		return false
 	end
+	if not SliceRules.isZoneAllowed(SliceConfig, slot.zone) then
+		return false -- slice: no vehicles outside Downtown/Suburbs
+	end
 	local kind = Rules.rollKind(slot.zone, rng:NextNumber())
+	if kind ~= nil and not SliceRules.isVehicleAllowed(SliceConfig, kind) then
+		-- slice: re-roll among the allowed kinds only (Bicycle/Car), keeping the zone's weights
+		local weights = SliceRules.filterVehicleWeights(SliceConfig, (Config.ZONES :: any)[slot.zone].weights)
+		local kinds = {}
+		local total = 0
+		for k, w in weights do
+			table.insert(kinds, k)
+			total += w
+		end
+		table.sort(kinds)
+		kind = nil
+		local r, acc = rng:NextNumber() * total, 0
+		for _, k in kinds do
+			acc += weights[k]
+			if r < acc then
+				kind = k
+				break
+			end
+		end
+	end
 	if kind == nil then
 		return false
 	end
@@ -235,7 +260,7 @@ end
 
 local function buildJerryCans()
 	local def = Config.FUEL_PICKUP
-	for _, zoneName in Config.ZONE_ORDER do
+	for _, zoneName in SliceRules.filterZones(SliceConfig, Config.ZONE_ORDER) do
 		local zone = (Config.ZONES :: any)[zoneName]
 		for _, spot in zone.fuel.spots do
 			local part = makeMarker("JerryCan", Color3.fromRGB(200, 40, 40), Vector3.new(1.4, 1.8, 0.8), spot.x, spot.z, def.displayName)
@@ -304,7 +329,7 @@ function VehicleSpawnerService.start()
 	folder.Parent = Workspace
 	root = folder
 
-	for _, zoneName in Config.ZONE_ORDER do
+	for _, zoneName in SliceRules.filterZones(SliceConfig, Config.ZONE_ORDER) do
 		for _, s in (Config.ZONES :: any)[zoneName].slots do
 			table.insert(slots, { zone = zoneName, x = s.x, z = s.z, model = nil, freeAt = 0 })
 		end
