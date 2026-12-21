@@ -1,1 +1,909 @@
-# RobloxEscapeTheCity
+# Escape the City (Roblox)
+
+An escape-room survival game: spawn in the centre of a walled city and fight outwards through six zones (Downtown, Suburbs, Industrial, Wastes, Dead Zone, Gate). Code lives in Git and is synced into Studio with [Rojo](https://rojo.space). See [NAMING.md](NAMING.md) for conventions.
+
+## Layout
+| Path | Roblox service | Contents |
+|---|---|---|
+| `src/ServerScriptService` | ServerScriptService | Server game logic: `Main.server.luau`, `Systems/` |
+| `src/ReplicatedStorage` | ReplicatedStorage | `Shared/` modules (Constants), `Configs/{Weapons,Monsters,Zones}`, `Remotes/` |
+| `src/StarterPlayer/StarterPlayerScripts` | StarterPlayer.StarterPlayerScripts | Client code: `Client.client.luau`, `UI/`, `Input/` |
+| `src/StarterPlayer/StarterCharacterScripts` | StarterPlayer.StarterCharacterScripts | Per-character scripts |
+| `src/ServerStorage` | ServerStorage | `MonsterTemplates/`, `LootTemplates/` (server-only) |
+
+Models, maps and terrain are built in Studio and are not stored in `src/`.
+
+## Map greybox
+`MapBuilder` (`src/ServerScriptService/Systems/MapBuilder.luau`, called from `Main.server.luau`) generates `workspace.Map` in code on server start. It does nothing if `workspace.Map` already exists. Every part is anchored. `Map` holds `Ground`, `Roads`, `Blockouts`, `Wall`, `Gate`, `Regions` and a `DowntownSpawn` SpawnLocation. Layout maths lives in `ReplicatedStorage/Shared/ZoneMap.luau`.
+
+Zones are concentric squares, measured as half-size in studs (max of |x|, |z|):
+
+| Zone | Half-size range |
+|---|---|
+| Downtown | 0-300 |
+| Suburbs | 300-700 |
+| Industrial | 700-1100 |
+| Wastes | 1100-1500 |
+| DeadZone | 1500-1800 |
+| Wall | 1800-1830 (Gate: 40-stud opening in the +X wall, centred on z=0) |
+
+Four 24-stud arterial roads run from the centre to the wall (the +X one passes through the Gate), and a ring road lies on each zone boundary. `Map.Regions` holds invisible `<Zone>Region_<n>` parts with a `ZoneName` attribute for spawning and UI. `default.project.json` enables StreamingEnabled (target radius 1024, min radius 256); `Wall`, `Gate` use Persistent streaming.
+
+**[HUMAN]** Open the place in Studio (Rojo connected), press Play, and check the map visually (zones, roads, gate opening, spawn) and its performance (streaming, memory, frame rate with several players). This can't be done on the Linux dev machine.
+
+## Zone detection
+`ServerScriptService/Systems/ZoneService.luau` tracks each player's zone (Downtown, Suburbs, Industrial, Wastes, DeadZone, Gate) using `ZoneMap.getZoneAt`, polled every `CHECK_INTERVAL` (0.35s). A nil zone (solid wall, dead, no character) never fires; the last known zone is kept.
+
+API:
+- `ZoneService.start()` - begins polling; safe to call twice (called from `Main.server.luau` after `MapBuilder.build()`).
+- `ZoneService.getZoneAt(pos: Vector3): string?`
+- `ZoneService.getPlayerZone(player): string?`
+- `ZoneService.getPlayersInZone(zone): {Player}`
+- `ZoneService.ZoneChanged:Connect(function(player, newZone, oldZone) ... end)` - server signal.
+- `ZoneService._computeTransition(prev, new) -> (changed, zone)` - pure decision function.
+
+On change it sets player attribute `Zone`, fires the signal and calls `Remotes.ZoneChanged:FireClient(player, newZone, oldZone)`.
+
+Events (both carry `newZone: string, oldZone: string?`; the server signal also passes `player` first):
+- Server signal `ZoneService.ZoneChanged` -> `(player, newZone, oldZone)`. Use it in server code.
+- Client remote `Remotes.ZoneChanged` (RemoteEvent) -> client receives `(newZone, oldZone)` via `OnClientEvent`.
+- Attribute `Zone` on the Player, readable on both sides (`GetAttributeChangedSignal("Zone")`).
+
+Consumers:
+- Monster spawner (server): call `getPlayersInZone(zone)` each spawn tick, and/or `ZoneService.ZoneChanged:Connect` to start/stop spawning when players enter or leave a zone.
+- Difficulty scaling (server): subscribe to the server signal and rescale per player from `newZone`.
+- UI "Entering the Wastes" (client): `Remotes.ZoneChanged.OnClientEvent:Connect(function(newZone, oldZone) if newZone == "Wastes" then ... end end)`.
+- Music (client): use the same remote, or `GetAttributeChangedSignal("Zone")`, to crossfade tracks.
+
+**[HUMAN] Studio play-test:** run `rojo serve`, connect, press Play, walk from Downtown outwards (e.g. along the +X road) and check the player's `Zone` attribute in the Explorer changes at each ring boundary and the Output shows no errors. Not verified on this machine.
+
+## Day/night cycle
+Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s = 840s.
+
+- **Config** (`Shared/DayNightConfig.luau`): `DAY_SECONDS`, `NIGHT_SECONDS`, `DUSK_SECONDS`, `DAWN_SECONDS`, `CLOCK` ranges, `DAY_LIGHTING`/`NIGHT_LIGHTING` (Ambient, OutdoorAmbient, Brightness, fog), `DAY_DENSITY`/`NIGHT_DENSITY`, `DANGER_ZONES_AT_NIGHT`.
+- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
+- **Service** (`Systems/DayNightService.luau`, started from `Main.server.luau`): `start()` (idempotent), `getPhase()`, `isNight()`, `isDangerFor(zone)`, signal `PhaseChanged:Connect(function(new, old) end)`. Only the server writes `Lighting.ClockTime`; clients never do.
+- **Events:** `Remotes.PhaseChanged` (FireAllClients with `'day'|'dusk'|'night'|'dawn'`) and the server signal above.
+- **Attributes on Workspace:** `DayPhase` (string) and `NightStartsAt` (server time, compare with `workspace:GetServerTimeNow()`).
+- **Danger:** `isNightDanger` is true for Downtown, Suburbs and Industrial at night only.
+- **Street lights:** `MapBuilder` places lamps tagged `StreetLight` with a disabled `PointLight`. The service enables them at dusk/night and disables them at dawn/day, including lamps added later.
+- **HUD:** `UI/DayNightHud.client.luau` shows the countdown and a phase banner.
+- **Tests:** `tests/DayNightMath.spec.luau` (needs Lune or Luau; output in `output/test-run.txt`).
+
+**[HUMAN] Studio play-test:** run `rojo serve`, press Play and wait through a full cycle (or lower `DAY_SECONDS`/`NIGHT_SECONDS`). Check that the sky, ambient and fog darken at dusk, street lights switch on and off at the right phases, the HUD countdown matches, and the banner appears. Lighting, fog and lights cannot be checked on this machine.
+
+## Health, armour, death and respawn
+- **Config** (`Shared/HealthConfig.luau`): `MAX_HEALTH` 100, `MAX_ARMOUR` 100, `HEALING_ITEMS` (Bandage heal 25 / 2s, Medkit heal 75 / 5s), `HEAL_COOLDOWN`, `RESPAWN_DELAY`, `LOOT_ON_DEATH = "keep"`, and `DOWNED` (`ENABLED`, `BLEEDOUT_SECONDS`, `REVIVE_SECONDS`, `REVIVE_RANGE`, ...).
+- **Pure maths** (`Shared/HealthMath.luau`): `applyDamage(health, armour, dmg) -> (health, armour, absorbed)` (armour first, floor 0, negative/NaN damage ignored), `heal`, `addArmour` (clamped), `shouldGoDowned`, `pickRespawnPoint` (falls back to `DowntownSpawn`).
+- **Service** (`Systems/HealthService.luau`, `HealthService.start()` from `Main.server.luau`, idempotent). Any drop in `Humanoid.Health` is re-run through armour. Server API: `damage(player, amount)`, `addArmour(player, amount)`, `revive(target, rescuer?)`.
+- **HUD:** `UI/HealthHud.client.luau` (bars, heal progress, downed text; keys 4 = Bandage, 5 = Medkit; Downed banner with bleed-out countdown).
+- **Checkpoints:** `MapBuilder` makes one `Checkpoint_<Zone>` safehouse marker per zone (Downtown to DeadZone) in `Map.Checkpoints`, tagged `Checkpoint`. `SafehouseService` unlocks a safehouse when you get near it and sets `LastCheckpoint`; on respawn `HealthService` moves the character to the last unlocked safehouse (`SafehouseRules.respawnName`), or to `DowntownSpawn` if none. See 'Safehouses and checkpoints'.
+
+**Loot is kept on death (`LOOT_ON_DEATH = "keep"`).** Why: there is no inventory system yet, so dropping has nothing to drop; the map is huge and the core loop is pushing outwards, so losing a legendary gun to a far-away corpse would punish players harshly; and a respawn at the last safehouse already costs time and distance. Armour is worn gear and resets to 0 on respawn. Revisit when inventory exists (`"drop"` is not implemented). Healing items are not consumed yet for the same reason: the server validates and applies them, but there is no stock to decrement.
+
+Healing: `UseHealingItem` is accepted only if the name is whitelisted in `HEALING_ITEMS`, the player is alive and not downed, no heal is in progress (busy), the cooldown has passed and health is below max. Any damage (even fully absorbed by armour) cancels a heal in progress.
+
+Downed (co-op, `DOWNED.ENABLED`): a lethal hit while another living, non-downed player exists leaves the player at 1 HP, WalkSpeed 0, with attribute `Downed = true`. A teammate holds the `RevivePrompt` (ProximityPrompt on the root part, `REVIVE_SECONDS`, `REVIVE_RANGE`) to revive them at `REVIVE_HEALTH`. After `BLEEDOUT_SECONDS` they die. A hit while already downed kills. Solo players die normally.
+
+Remotes (`ReplicatedStorage/Remotes`, all in `NAMES`):
+| Remote | Direction | Args |
+|---|---|---|
+| `UseHealingItem` | client -> server | `itemName: string` (validated against the whitelist) |
+| `HealingStarted` | server -> client | `itemName, useTime` |
+| `HealingFinished` | server -> client | `itemName` |
+| `HealingCancelled` | server -> client | `reason: "damaged"\|"downed"\|"died"` |
+| `HealthChanged` | server -> client | `health, armour` |
+| `PlayerDowned` | server -> all clients | `userId, downed: bool` |
+| `ReviveRequest` | client -> server | `target: Player`; server runs the `REVIVE_SECONDS` timer and re-checks range/state |
+
+Server API: `HealthService.damage(player, amount, source?)`, `useHealingItem(player, itemName)`, `addArmour(player, amount)`, `revive(target, rescuer?)`. Requests are rate-limited to one per `REQUEST_MIN_INTERVAL`. Checkpoint parts carry a `CheckpointName` attribute.
+
+Attributes on Player: `Armour` (number), `Downed` (bool), `Healing` (item name or nil), `LastCheckpoint` (checkpoint part name or nil).
+
+**Tests:** `tests/HealthMath.spec.luau` (see `output/test-run.txt` for whether it ran).
+
+**[HUMAN] Studio play-test checklist** (not verifiable on this machine):
+- [ ] Press Play: first spawn is at DowntownSpawn; HUD shows HP 100 and Armour 0.
+- [ ] Walk onto `Checkpoint_Suburbs`; `LastCheckpoint` appears on the player in Explorer; reset the character (or die) and confirm you respawn on that marker after `RESPAWN_DELAY`.
+- [ ] Press 4 and 5: heal bar text counts down, health rises by 25 / 75 and clamps at 100; re-pressing mid-heal or during cooldown does nothing.
+- [ ] Take damage during a heal: it is cancelled and no health is restored.
+- [ ] Set Armour to 50 in Explorer, take a 30 hit: armour 20, health unchanged; take 40: armour 0, health -10 more.
+- [ ] Two-player test: lethal hit downs one player (red Downed banner counts down); the other holds the prompt and revives; letting `BLEEDOUT_SECONDS` pass kills them.
+- [ ] Solo: a lethal hit kills and respawns normally. No errors in Output.
+
+## Weapons
+Config-driven, server-authoritative guns and melee.
+- **Configs** (`Configs/Weapons/<Name>Config.luau`): the weapon configs (see the roster under "Weapon tiers and loot"). Fields: `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread, pellets, headshotMultiplier, sounds`. `tier` must be in NAMING.md's list; `ammoType` follows the class (`Shared/AmmoTypes.luau`: Pistol -> PistolAmmo, Rifle -> RifleAmmo, Shotgun -> Shells, Melee -> None). `WeaponConfigs` loads and validates every config via `WeaponConfigCheck`; invalid ones are skipped with a warning.
+- **Pure modules** (`Shared/`): `WeaponDamage` (the only damage arithmetic: falloff, headshot, pellets), `WeaponState` (ammo, cooldown, reload lock), `HitValidator` (rate, range, cone, self-hit, NaN checks).
+- **Service** (`Systems/WeaponService.luau`, `WeaponService.start()` from `Main.server.luau`): the client sends `RequestFireWeapon(weaponId, origin, aimPoint, targetModel)` / `RequestReloadWeapon(weaponId)`. The server checks the player holds a Tool with attribute `WeaponId`, runs `WeaponState` (ammo, cooldown, reload lock), `HitValidator`, then its own `workspace:Raycast` from the client origin if within 5 studs of the Head (else the Head) toward `aimPoint` (shotgun pellets get server-chosen spread, single shots follow the client aim bounded by the cone check; melee adds an OverlapParams-based a `GetPartBoundsInRadius` overlap), then `WeaponDamage.compute`, then `HealthService.damage` (players) or `Humanoid:TakeDamage` (NPCs). Guns and melee share this path.
+- **Client** (`StarterPlayerScripts/Input/WeaponController.client.luau`): click to fire, R to reload, muzzle flash (PointLight/ParticleEmitter on an Attachment named `Muzzle`), sounds, hit marker and ammo HUD. Server replies via `AmmoChanged`, `DamageDealt` (hit markers) and `WeaponFired` (other players' flash/sound).
+- **Limits:** ammo and reserve are per player per weapon and reset on respawn; there is no ammo pickup/inventory yet. The cone check uses a 3-stud body radius so close limb hits pass. Sound ids are placeholders (`rbxassetid://0`).
+- **Tests:** `tests/Weapons.spec.luau` (see `output/test-run.txt` for how it was run).
+
+### Adding a weapon
+1. Add `src/ReplicatedStorage/Configs/Weapons/<Name>Config.luau` returning `id, name, class, tier, ammoType, damage, fireRate, range, magSize, reloadTime, spread` (plus optional `pellets, automatic, headshotMultiplier, sounds`). `WeaponConfigs` picks it up on its own; a bad config is skipped with a warning.
+2. In Studio make a Tool with the attribute `WeaponId = "<id>"`, a `Handle`, and an Attachment named `Muzzle` (optionally with a ParticleEmitter).
+
+### Remotes (`ReplicatedStorage.Remotes`)
+| Remote | Direction | Payload |
+|---|---|---|
+| `RequestFireWeapon` | client -> server | weaponId, origin, aimPoint, targetModel |
+| `RequestReloadWeapon` | client -> server | weaponId |
+| `AmmoChanged` | server -> shooter | weaponId, mag, reserve |
+| `WeaponFired` | server -> other clients | shooter, weaponId, muzzle position (flash and sound) |
+| `DamageDealt` | server -> shooter | weaponId, amount, headshot, killed (hit marker) |
+
+### Anti-exploit checks
+- Argument types are checked (string weaponId, finite vectors, Model target). The player must be alive, not downed, and hold a Tool whose `WeaponId` attribute matches.
+- Ammo, fire-rate cooldown (small jitter tolerance) and the reload lock are owned by the server (`WeaponState`); the client never reports ammo.
+- `HitValidator`: rate, range, cone (3-stud body radius), self-hit and origin-distance checks.
+- A client ray origin is used only within 5 studs of the Head, otherwise the Head is used. The server picks spread and runs its own `workspace:Raycast` (melee also uses an overlap check), so a claimed hit through a wall does nothing.
+- Damage is computed once, in `WeaponDamage`, then applied through `HealthService.damage` (players, armour) or `Humanoid:TakeDamage` (monsters).
+
+**[HUMAN] Studio play-test checklist** (not verifiable on this machine):
+- [ ] Rojo sync: `rojo serve` and connect; the Weapons modules and `WeaponController` appear with no sync errors.
+- [ ] Make Tools named like the config ids with attribute `WeaponId` (e.g. `Pistol`), a `Handle` and an Attachment `Muzzle` (optionally a ParticleEmitter); put them in StarterPack or ServerStorage.
+- [ ] Replace the `rbxassetid://0` sounds in the configs with real ids.
+- [ ] Hold mouse 1 with the Rifle (`automatic = true`) keeps firing; Pistol, Shotgun and Bat fire once per click. R reloads; ammo counter bottom-right; hit marker on damage; a second client sees muzzle flash and hears the shot.
+- [ ] Press Play: the `RequestFireWeapon`, `RequestReloadWeapon`, `WeaponFired`, `AmmoChanged` remotes exist under `ReplicatedStorage.Remotes`; Output shows no errors and no "rejected" warnings.
+- [ ] Shoot a dummy NPC (a Model with Humanoid) with each gun: health drops by the expected amount; headshots hit harder; hit marker and flash show.
+- [ ] Shoot another player: armour absorbs first (HealthService), then health; a downed player cannot fire.
+- [ ] Shoot a monster: `Humanoid:TakeDamage` applies and the kill shows on the hit marker.
+- [ ] Try first person and third person (and shoulder/near-cover shots): server-confirmed hits match what you see. Shots through walls do nothing.
+- [ ] VFX and sounds: muzzle flash, fire, reload and hit sounds play for you, and flash and fire sound play for a second client.
+- [ ] Empty a magazine: firing stops, R reloads after `reloadTime`, firing during the reload does nothing; ammo HUD matches.
+- [ ] Bat swing damages a target within 7 studs, not further.
+- [ ] Remote spam: fire `RequestFireWeapon` in a loop faster than `fireRate`; only the rate-allowed shots deal damage and there are no errors.
+- [ ] Exploit tries (e.g. a command-bar `FireServer` loop, far or self targets, fake weaponId): no damage, no errors.
+
+## Weapon tiers and loot
+
+### Tiers and colours (`Shared/WeaponTiers.luau`)
+| Tier | Colour | RGB | Rolled in loot |
+|---|---|---|---|
+| Common | grey | 158,158,158 | yes |
+| Uncommon | green | 76,175,80 | yes |
+| Rare | blue | 33,150,243 | yes |
+| Epic | purple | 156,39,176 | yes |
+| Legendary | gold | 255,193,7 | yes |
+| Super | red | 255,23,68 | never (see "Super weapons") |
+
+`colorOf(tier)` returns a `Color3` in Roblox, else the RGB table. `rollTier(zone, rand01)` is deterministic for a number in [0,1) and returns nil for an unknown zone or the Gate. `weaponsForTier(tier, configs)` lists the ids of a tier.
+
+### Roster (`Configs/Weapons`)
+| Id | Class | Tier | Ammo |
+|---|---|---|---|
+| Bat | Melee | Common | None |
+| Knife | Melee | Common | None |
+| Pistol | Pistol | Common | PistolAmmo |
+| Revolver | Pistol | Uncommon | PistolAmmo |
+| Shotgun | Shotgun | Uncommon | Shells |
+| SMG | SMG | Uncommon | PistolAmmo |
+| Rifle (assault rifle) | Rifle | Rare | RifleAmmo |
+| Sniper | Sniper | Rare | SniperAmmo |
+| LMG | LMG | Epic | RifleAmmo |
+| GrenadeLauncher | Launcher | Legendary | Grenades |
+| Flamethrower | Flamethrower | Legendary | Fuel |
+
+Optional `splashRadius` (studs, > 0) is validated by `WeaponConfigCheck`: GrenadeLauncher 12, Flamethrower 6. `WeaponService` damages each model within the radius of the server-raycast impact once, never the shooter. Flamethrower pellets are ignored by splash (one splash per shot); there is no projectile, burn effect or wall check.
+
+### Zone tier weights (`ZONE_TIER_WEIGHTS`, relative)
+| Zone | Common | Uncommon | Rare | Epic | Legendary |
+|---|---|---|---|---|---|
+| Downtown | 70 | 25 | 5 | 0 | 0 |
+| Suburbs | 40 | 35 | 20 | 5 | 0 |
+| Industrial | 20 | 30 | 30 | 17 | 3 |
+| Wastes | 8 | 20 | 32 | 28 | 12 |
+| DeadZone | 0 | 5 | 30 | 40 | 25 |
+| Gate | no loot roll | | | | |
+
+### LootService (`Systems/LootService.luau`)
+- `start()` is called from `Main.server.luau` after the map is built and is safe to call twice.
+- For each `<Zone>Region_<n>` part in `workspace.Map.Regions` it spawns `LootRules.PICKUPS_PER_REGION` (4) pickups at random points inside it. Zones without weights (Gate) are skipped; a missing Regions folder gives a warning.
+- Each pickup rolls a tier for its zone (Common if the roll is nil), then picks a weapon of that tier. It is an anchored Neon part in the tier colour with a tier-coloured light, a BillboardGui label `<Tier> <Name>`, attributes `WeaponId` and `Tier`, and a ProximityPrompt.
+- On `Triggered` the server re-checks that the player is alive, not downed, within `LootRules.PICKUP_RANGE` and that the pickup is not already claimed. It then gives a Tool (attributes `WeaponId`, `Tier`, tinted `Handle`, `Muzzle` Attachment) and removes the pickup. A replacement is rolled after `RESPAWN_SECONDS` (120).
+- The HUD (`WeaponController`) shows the held weapon's name in its tier colour.
+
+### Adding a LootTemplates model
+1. Build a Tool with a `Handle` part and an Attachment named `Muzzle` on it.
+2. Name it `<Tier>_<Id>`, e.g. `Legendary_GrenadeLauncher`. The tier must match the config's tier.
+3. Put it in `ServerStorage/LootTemplates`. `LootService` clones it instead of generating a Tool, and still sets `WeaponId` and `Tier` and tints nothing it didn't generate.
+
+### Tests
+`tests/Weapons.spec.luau` and `tests/WeaponTiers.spec.luau`. `output/test-run.txt` records the runtime (Lua 5.4 on stripped copies, not real Luau).
+
+### [HUMAN] Studio play-test checklist
+- [ ] Rojo sync shows `LootService`, `WeaponTiers`, `WeaponSplash`, `LootRules` and the 11 configs, with no "rejected" warnings from `WeaponConfigs`.
+- [ ] Press Play: pickups are visible in each zone, glow and are coloured per tier (grey/green/blue/purple/gold), with a readable `<Tier> <Name>` label.
+- [ ] Outer zones (Wastes, DeadZone) show clearly better tiers than Downtown; Downtown shows no purple/gold.
+- [ ] Hold the prompt: you get a working Tool with `WeaponId` and `Tier`; you can equip and fire it. The pickup disappears and returns after ~2 minutes. A second player cannot take the same pickup.
+- [ ] The HUD weapon name is in the tier colour.
+- [ ] Grenade launcher: damages every dummy in the blast once, never you, less at the edge.
+- [ ] Flamethrower: short range, automatic, damages targets in front.
+- [ ] Pickups sit on the ground on the real map; tune `randomSpot` and `PICKUPS_PER_REGION` if not.
+- [ ] Replace the placeholder handles with `LootTemplates` models, and the `rbxassetid://0` sounds.
+
+## Monster damage scaling and armour classes
+All numbers live in `src/ReplicatedStorage/Configs/Monsters/CombatBalanceConfig.luau`. `Shared/MonsterDamage.luau` and `WeaponService` only read it.
+
+### Formula
+`MonsterDamage.apply(raw, weaponConfig, profile)`:
+1. `resistance` is clamped to `[0, MAX_RESISTANCE]` (0.95).
+2. `damage = raw * (1 - resistance)`.
+3. If weapon penetration `<` the monster's armour class, `damage *= UNDER_PENETRATION_MULTIPLIER` (0.1, i.e. 90% less).
+4. Rounded to 2 decimals. NaN, negative or zero input gives 0 (never heals).
+
+Penetration is the config's optional numeric `penetration`, else `TIER_PENETRATION[tier]`.
+
+### Armour classes and penetration
+| Armour class | Value | | Tier | Penetration |
+|---|---|---|---|---|
+| None | 0 | | Common | 1 |
+| Light | 1 | | Uncommon | 2 |
+| Medium | 2 | | Rare | 3 |
+| Heavy | 3 | | Epic | 4 |
+| Elite | 6 | | Legendary | 5 |
+| | | | Super | 6 |
+
+### Monster profiles (`MONSTERS`)
+| Id | Zone | HP | Resistance | Armour |
+|---|---|---|---|---|
+| Downtown_Shambler | Downtown | 60 | 0 | None |
+| Suburbs_Runner | Suburbs | 65 | 0.05 | Light |
+| Industrial_Brute | Industrial | 220 | 0.15 | Medium |
+| Wastes_Stalker | Wastes | 350 | 0.25 | Heavy |
+| DeadZone_Juggernaut | DeadZone | 9000 | 0 | Elite |
+| Gate_Warden | Gate | 6000 | 0.6 | Elite |
+
+Elite is 6, so Legendary (5) does at most 10% of raw damage to DeadZone elites (under-penetration x0.1 times resistance); only Super weapons do full damage.
+
+### Rebalancing
+Edit only `CombatBalanceConfig.luau` (values, new armour classes, new monster ids). Do not copy numbers into `MonsterDamage` or `WeaponService`. Re-run the specs afterwards (`tests/MonsterDamage.spec.luau`; runtime in `output/test-run.txt`).
+
+### Monster attributes read by `WeaponService`
+Applies to NPC hits only (single-hit and splash). Players still go through `HealthService`.
+- `MonsterId` (string): looks up `MONSTERS[id]` for armour and resistance.
+- Otherwise `ArmourClass` (number or `ARMOUR_CLASSES` key) and `DamageResistance` (0-1); a missing one counts as 0.
+- None of these: no reduction.
+`MONSTERS.hp` is not applied by `WeaponService`; set the Humanoid's health from it when spawning monsters.
+
+### Config fields (`Configs/Atmosphere/AtmosphereConfig.luau`)
+- `MUSIC[zone] = {day, night, volume}` and `MUSIC_FADE_SECONDS`: zone music crossfade.
+- `AMBIENCE.cityDay / nightBed / windWastes / deadHum = {id, volume}` and `AMBIENCE_FADE_SECONDS`.
+- `HOWL_IDS`, `HOWL_VOLUME`, `HOWL_MIN_SECONDS`, `HOWL_MAX_SECONDS`, `HOWL_DISTANCE`, `ALWAYS_HOWL` (Wastes, DeadZone).
+- `ZONES[zone] = {fogColor, fogWeight, fogScale, tint, saturation, brightness}` and `ZONE_BLEND_SECONDS`: fog and ColorCorrection per zone.
+- `MONSTERS[monsterId] = {idle, aggro, attack, hurt, death, loop, warn, warnRadius}`, plus `MONSTER_FALLBACK`, `MONSTER_LOOP_MAX_DISTANCE`, `WARN_COOLDOWN`, `WARN_VOLUME`.
+- `VEHICLES[kind] = {engine, horn, crash, volume, minPitch, maxPitch}` and `VEHICLE_LOOP_MAX_DISTANCE`.
+- `WEAPONS[weaponId] = {fire, reload, hit}`.
+
+### Replacing placeholder ids
+1. Upload audio you have the rights to (Creator Hub > Audio), or pick one from the Toolbox. Copy the asset id.
+2. In `AtmosphereConfig.luau`, replace `rbxassetid://0` with `rbxassetid://<id>` in the field you want. It is the only file that holds ids. Don't edit the weapon, roster or vehicle configs, because they read from it.
+3. Leave fields you don't have audio for as `rbxassetid://0`. They are skipped silently.
+4. Run `node output/luau_run.mjs`. The "well-formed rbxassetid" test fails on a malformed id.
+5. Music and ambience must be set to loop. Day and night tracks of a zone should differ.
+
+### [HUMAN] Studio checklist
+- [ ] Make two dummies (Model + Humanoid, MaxHealth/Health 2000). Set `MonsterId` = `DeadZone_Juggernaut` on one and `Downtown_Shambler` on the other.
+- [ ] Shoot each with a Common weapon (e.g. 20 raw): Downtown takes 20; the Juggernaut takes 2 (20 x 0.1).
+- [ ] Repeat with a Legendary weapon: the elite still takes at most 10% of raw.
+- [ ] Give a config `penetration = 6` (or a Super tier): the elite takes raw x 0.5 (10 for 20 raw).
+- [ ] Splash weapon (grenade launcher): the same reductions apply per target, and `DamageDealt` shows the reduced numbers.
+- [ ] Set `ArmourClass`/`DamageResistance` attributes with no `MonsterId`: they take effect; a dummy with no attributes takes full damage.
+- [ ] Shooting a player is unchanged (armour/health via `HealthService`).
+- [ ] Change a number in `CombatBalanceConfig` only, re-sync, and confirm the in-game damage changes.
+
+## Super weapons
+Five endgame weapons (tier `Super`, penetration 6) are the only guns that fully hurt Dead Zone elites and the Gate Warden. They are **never rolled as loot** (`WeaponTiers.ROLLABLE` has no Super, no zone weights for it); each is found through a source listed in `Configs/Weapons/SuperWeaponSources.luau`. Design notes: `output/super-weapons-design.md`.
+
+| Id | Class / ammo | Dmg x rate | Special (config field) | Obtain | Where |
+|---|---|---|---|---|---|
+| Railgun | Railgun / RailSlugs | 900 x 0.5/s, range 600 | pierces up to 4 monsters, x0.75 per extra (`pierce`) | **Bunker**: hidden manhole hatch, needs `WastesKeycard` (a pickup in the Wastes) | Wastes (-1250, 1300) |
+| Minigun | Minigun / HeavyAmmo | 45 x 20/s, 300 rounds | none (raw firepower) | **Bunker**: Foundry hatch, needs `FoundryKeycard` | Industrial (-950, 900) |
+| Tesla Rifle | Tesla / EnergyCells | 120 x 4/s | arcs to 4 more monsters within 25 studs, x0.7 per jump (`chain`) | **Puzzle** (escape room): pull 4 substation breakers in the order on the wall note (3, 1, 4, 2); a wrong one resets | Industrial (-1000, -300) |
+| Daybreaker | Beam / EnergyCells | 60 x 12/s, 150 rounds | x2.5 damage to monsters with attribute `NightMonster` (`nightMultiplier`) | **Boss drop**: `Wastes_Broodmother`; everyone who dealt >= 15% of the damage gets it | Wastes (-1300, -1250) |
+| Plasma Cannon | Plasma / EnergyCells | 450 x 0.7/s | 14-stud splash (`splashRadius`) | **Crafting**: PlasmaCore + 2 CoolantCell + FocusLens at the Salvage Workbench | Workbench Wastes (1150, 600); parts in Wastes, Industrial (2) and Suburbs |
+
+Four source types are used (Bunker x2, Puzzle, BossDrop, Crafting).
+
+### Pieces
+- **Configs**: `Configs/Weapons/{Railgun,PlasmaCannon,TeslaRifle,Daybreaker,Minigun}Config.luau` (checked by `WeaponConfigCheck`, which now also validates the optional `pierce`, `chain` and `nightMultiplier` fields). `SuperWeaponSources.luau` holds sources, keycard and part spots, `INTERACT_RANGE`, `BOSS_MIN_SHARE`, `BOSS_RESPAWN_SECONDS`. `WeaponConfigs` loads only modules named `*Config`.
+- **Pure maths** `Shared/SuperWeaponMath.luau`: `nightMultiplier`, `scaleForNight`, `pierceLimit`, `pierceDamage`, `chainPlan`. **Pure rules** `Shared/SuperWeaponUnlock.luau`: `canClaim`, `hasKeys`, `advancePuzzle`, `bossDropRecipients`, `canCraft`, `craft`.
+- **Service** `Systems/SuperWeaponService.luau` (`start()` from `Main.server.luau`): builds `workspace.Map.SuperWeapons` (hatches, puzzle levers, workbench, keycard/part pickups, a placeholder boss), validates every prompt on the server (alive, not downed, in range, not already owned) and gives the Tool via `LootService.makeTool`. Per-player state lives in Player attributes `Key_<Name>`, `Part_<Name>`, `Super_<WeaponId>`; keys and parts are one-time per player (the pickup stays for others). Not saved yet (DataStore task).
+- **Hooks in `WeaponService`**: night bonus before armour scaling, railgun pierce (walls stop the slug, players are skipped), tesla chain (monsters only), and damage tracking for the boss drop. Monsters are "night monsters" when the model has attribute `NightMonster = true`; the monster spawner (later task) must set it.
+- **HUD**: `UI/SuperWeaponHud.client.luau` shows messages from the `SuperWeaponNotice` remote.
+- **Damage rule**: Super penetration 6 >= Elite 6, so an elite takes raw x 0.5 from every super weapon; Legendary takes at most 5% x 0.5.
+
+### Tests
+`tests/SuperWeapons.spec.luau` (18 tests) plus the existing `MonsterDamage`, `Weapons`, `WeaponTiers`. It asserts Super is never rolled, super weapons do full penetration damage to `DeadZone_Juggernaut` while Legendary does <= 10%, every weapon has a source (>= 3 types, positions in the right zone), and the pierce/chain/puzzle/crafting/boss-share rules. `output/test-run.txt` has the exact command (Lua 5.4 on stripped copies, **not real Luau**).
+
+### [HUMAN] Studio checklist
+- [ ] Rojo sync: the 5 configs, `SuperWeaponSources`, `SuperWeaponService`, `SuperWeaponHud` appear; `WeaponConfigs` prints no "rejected" warning and does not try to load `SuperWeaponSources` as a weapon.
+- [ ] Press Play: `workspace.Map.SuperWeapons` exists with two `ManholeCover` hatches, four `Breaker_*` levers and a `ClueNote`, a `Workbench`, keycard/part pickups and a `Wastes_Broodmother` dummy. Pickups sit on the ground (tune the x/z in `SuperWeaponSources`).
+- [ ] Railgun: the hatch without `WastesKeycard` says it is locked; take the keycard in the Wastes, return, and the Railgun arrives in the Backpack. Same for Minigun with `FoundryKeycard`. A second player can take the keycard too; the hatch does nothing once you hold the weapon.
+- [ ] Tesla: pull levers 3, 1, 4, 2 to get the weapon; a wrong lever shows "The breakers trip" and restarts.
+- [ ] Boss: with two players, hit the Broodmother (2500 HP); both who did >= 15% get the Daybreaker, a bystander does not. It returns after 10 minutes.
+- [ ] Crafting: collect PlasmaCore, 2 CoolantCell, FocusLens; the workbench says what is missing until all are held, then gives the Plasma Cannon and consumes the parts.
+- [ ] Dead Zone dummy (`MonsterId = DeadZone_Juggernaut`, 2000 HP): each super weapon does 100% of its raw damage; Legendary weapons barely scratch it.
+- [ ] Railgun shot lined up through 3 dummies hurts all (75%, 56%); a wall in between stops it. Tesla arcs to nearby dummies. Daybreaker does 2.5x to a dummy with `NightMonster = true`. Plasma cannon blast hits all in 14 studs once.
+- [ ] Build real bunker interiors, a real substation room and the real boss model; replace placeholder sounds (`rbxassetid://0`), tool models (`LootTemplates/Super_<Id>`), ammo supply (no ammo pickups exist yet).
+- [ ] Exploit tries: fire the prompts from far away or while downed (nothing happens); no errors in Output.
+
+## Monster AI
+
+Server-side, throttled monster controller. Pure logic: `Shared/MonsterBrain.luau`. Settings: `Configs/Monsters/MonsterAiConfig.luau`. Runner: `Systems/MonsterAiService.luau` (started from `Main.server.luau`). hp/resistance/armour stay in `CombatBalanceConfig.MONSTERS` (not duplicated).
+
+### Config fields
+- Global: `TICK_RATE` (5-10 updates/monster/s), `SCHEDULER_HZ`, `ACTIVE_RADIUS`, `REPATH_INTERVAL`, `REPATH_MOVE_DISTANCE`, `WAYPOINT_REACHED`, `HOME_REACHED`, `IDLE_MIN/MAX`, `WANDER_TIMEOUT`, `ATTACK_HYSTERESIS`, `MAX_UPDATES_PER_FRAME`, `NOISE_DECAY`, loudness presets, `PATH_AGENT`.
+- Per monster id (same ids as `MONSTERS`): `walkSpeed`, `chaseSpeed`, `sightRange`, `sightAngle`, `hearingRange`, `attackRange`, `attackDamage`, `attackCooldown`, `giveUpDistance`, `loseSightTime`, `wanderRadius`.
+
+### State machine
+Idle -> Wander -> Idle; Idle/Wander/Return -> Chase when a living, non-downed player is seen (cone + range + raycast) or heard; Chase <-> Attack by `attackRange` (with hysteresis); attacks respect `attackCooldown`; Chase/Attack -> GiveUp when the target is past `giveUpDistance`, unseen for `loseSightTime`, dead or downed; GiveUp -> Return (walk home) -> Idle.
+
+### Throttling and activity radius
+One Heartbeat loop runs at `SCHEDULER_HZ`; each monster is updated every `period` frames (staggered by index), giving about `TICK_RATE` updates/s, capped by `MAX_UPDATES_PER_FRAME`. Monsters farther than `ACTIVE_RADIUS` from every living player are dormant: they stop and cost nothing. Sight raycasts are only done for players inside `sightRange`. Paths are recomputed at most every `REPATH_INTERVAL` and only if the target moved `REPATH_MOVE_DISTANCE`.
+
+### API
+- `MonsterAiService.start()` (idempotent).
+- `register(model, monsterId)`: needs a Humanoid and HumanoidRootPart/PrimaryPart. Sets MaxHealth/Health from `MONSTERS[id].hp`, WalkSpeed, and the `MonsterId` attribute. Returns false for unknown ids.
+- `unregister(model)`; also automatic on death or Destroying.
+- `reportNoise(position, loudness?, sourcePlayer?)`: audible within `hearingRange * loudness` for `NOISE_DECAY` s. `WeaponService` calls it on every shot.
+- Chase uses `PathfindingService:CreatePath` + `ComputeAsync` inside `pcall`, falling back to `Humanoid:MoveTo` straight at the target. Attacks call `HealthService.damage(player, attackDamage, model.Name)`.
+
+### How a spawner registers a monster
+```lua
+local model = template:Clone()
+model:PivotTo(CFrame.new(spawnPos))
+model.Parent = workspace
+MonsterAiService.register(model, "Suburbs_Runner")
+```
+Alternative: set the `MonsterId` attribute and add the `Monster` CollectionService tag; the service registers it. Set `PrimaryPart`/anchoring so the model can walk (not Anchored).
+
+### Tests
+`tests/MonsterAi.spec.luau` (16 tests: pure logic and config). The service itself is not covered by tests.
+
+### [HUMAN] Studio play-test checklist
+- [ ] Pathfinding: a monster chases you around walls, through gaps and up jumps; no stuck loops; straight-line fallback works when the path is blocked.
+- [ ] Chase/attack/give-up: it chases at `chaseSpeed`, hits only inside `attackRange` at the `attackCooldown` rate, damages armour first via HealthService, ignores downed players, and gives up beyond `giveUpDistance` or after `loseSightTime`, then walks home and wanders.
+- [ ] Sound aggro: a gunshot outside sight but inside `hearingRange` pulls the monster; a far shot does not.
+- [ ] Sight: no detection behind the monster or through walls.
+- [ ] Dormancy: beyond `ACTIVE_RADIUS` monsters stand still; they wake when you approach.
+- [ ] Performance: spawn about 100 monsters; check MicroProfiler / Script Performance for MonsterAiService and the server Heartbeat; tune `TICK_RATE`, `MAX_UPDATES_PER_FRAME`, `ACTIVE_RADIUS`.
+- [ ] Death/Destroy: killing or deleting a monster leaves no errors and no leaked updates.
+
+## Monster spawner
+
+Zone-based spawner: `SpawnConfig` (data), `SpawnRules` (pure logic, no Roblox APIs), `MonsterSpawnerService` (Roblox glue, started from `Main.server.luau` after `MonsterAiService.start()`).
+
+### Config fields (`Configs/Monsters/SpawnConfig.luau`)
+- Global: `MAX_PER_PLAYER` (8), `MAX_PER_SERVER` (80), `MIN_SPAWN_DISTANCE` (45), `MAX_SPAWN_DISTANCE` (110), `DESPAWN_DISTANCE` (260), `SPAWN_ATTEMPTS`, `PHASE_ORDER`.
+- Per zone in `ZONES`: `monsters` (`{id, phases, weight}`), `interval` (s), `batch`, `levelMin`/`levelMax`, `nightCountMult`, `nightLevelMult`.
+- Every id must exist in `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
+
+### Rules
+- Downtown, Suburbs: night only. Industrial: dusk and night. Wastes: Ghoul, Stalker, Howler and Mutant Hound in all phases, Night Wraith at dusk/night only; more and higher-level at night. DeadZone: Juggernaut, Wraith and Hive Mother always (Hiveling only from the Hive Mother). Gate: none.
+- Caps per player and per server are never exceeded. Candidate points are generated on the 45-110 stud ring around the target player (`SpawnRules.ringCandidates`, then raycast to the ground and kept only if `ZoneService.getZoneAt` says they are in the player's zone), so the hit rate does not depend on zone size. A point must be no closer than the minimum to any player and not visible to any player; in co-op it is credited to the target player (`pickSpawnPoint(..., targetIndex)`) even when other players' rings overlap.
+- Night-only types despawn on dawn/day; any monster despawns beyond `DESPAWN_DISTANCE` of every player.
+- Spawned models get attributes `NightMonster` (true for night-only types), `MonsterLevel`, `SpawnZone`, `OwnerUserId`.
+- Rate and level rise from Downtown to DeadZone. `levelStats` gives +15% hp and +10% damage per level above 1 (my choice, tune freely).
+
+### API
+- `SpawnRules`: `canSpawn`, `isNightOnly`, `spawnPlan`, `ringCandidates`, `pickSpawnPoint`, `shouldDespawn`, `levelStats`.
+- `MonsterSpawnerService.start()` (idempotent).
+
+### Adding templates
+Put a model in `ServerStorage/MonsterTemplates/` named after the roster entry's `model.template` (e.g. `Brute`, not `Industrial_Brute`) (needs a Humanoid and PrimaryPart/HumanoidRootPart). Without one, a block placeholder rig is built. Add new ids to SpawnConfig, `CombatBalanceConfig.MONSTERS` and `MonsterAiConfig.MONSTERS`.
+
+### Tests
+`tests/MonsterSpawner.spec.luau` (24 tests) covers the rules above. `output/test-run.txt` lists every test by name. It was run on the real Luau VM (luau-web WASM) through `output/luau_run.mjs`, which also compiles every file under `src/` (so the services are syntax-checked). It is not Lune, and `--!strict` is not type-checked. `MonsterSpawnerService` and the `Main.server.luau` call were compiled but **not executed** (they need Roblox).
+
+### [HUMAN] Studio play-test checklist
+- [ ] `workspace.Map.Regions` parts exist with `ZoneName` matching each zone.
+- [ ] Downtown by day: no monsters; at night: weak monsters appear out of sight.
+- [ ] Industrial spawns at dusk; Suburbs does not.
+- [ ] Wastes spawns by day, visibly more and stronger at night.
+- [ ] DeadZone elites always spawn.
+- [ ] Per-player (8) and server (80) caps hold with several players.
+- [ ] Night-only monsters vanish at dawn; Wastes/DeadZone ones stay.
+- [ ] Monsters far from all players despawn; leaving players' monsters are cleaned up.
+- [ ] Spawned models have the attributes and chase/attack via MonsterAiService.
+- [ ] No errors in Output; performance acceptable.
+
+## Tooling
+`aftman.toml` pins rojo 7.4.4, stylua and selene. Run `aftman install`, then:
+```
+stylua src
+selene src
+```
+
+## Rojo workflow
+1. `aftman install`
+2. `rojo serve` in the repo root.
+3. In Studio, open the Rojo plugin and click **Connect**.
+4. Edit files in `src/`. Changes sync live.
+5. To build a place file: `rojo build default.project.json -o EscapeTheCity.rbxl`
+
+## Loot containers
+
+Task 19. Data: `Configs/Loot/LootTablesConfig.luau`. Pure rules (no Roblox globals): `Shared/LootTables.luau` (`rollContainer`, `rollMonsterDrop`, `isRespawnReady`, `validate`). Server wiring: `Systems/LootService.luau`.
+
+- `LootService.start()` spawns, inside every `workspace.Map.Regions.<Zone>Region_<n>` part, the containers listed below (Crate, Locker, Car, Body) as Parts with a `ProximityPrompt`. The old weapon pickups still spawn.
+- Opening is server-side: the Triggered handler re-checks `LootRules.canPickUp` (range, alive, not downed, not already opened), rolls once, applies each item once, then hides the container. It refills after its kind's timer (`isRespawnReady` is re-checked).
+- Respawn: Crate 300 s, Locker 420 s, Car 600 s, Body 240 s.
+- Items: weapon -> Tool via `makeTool`; ammo -> player attribute `Ammo_<id>`; medkit/bandage -> `HealthService.addHealingItem` (count attribute `Item_<Name>`, not consumed yet); armour -> `HealthService.addArmour`; key -> `Key_<id>`; crafting part -> `Part_<name>` (read by `SuperWeaponService`).
+- Monster drops: `dropMonsterLoot(monsterId, position, level)`. `MonsterSpawnerService` passes the spawned level. The roster drop always applies; higher levels raise ammo quantities, add `floor((level-1)/2)` zone-table items and shift weapon tiers up. Zero tier weights stay zero.
+- Rules: Downtown weapons only Common/Uncommon; DeadZone weapons only Epic/Legendary; Super never rolls; Gate and unknown zones roll nothing.
+
+| Zone | Containers per region | Weapon tier weights | Category weights |
+|---|---|---|---|
+| Downtown | Crate = 3, Locker = 2, Car = 2, Body = 1 | Common = 75, Uncommon = 25 | weapon = 18, ammo = 30, medkit = 4, bandage = 24, armour = 4, key = 4, part = 0 |
+| Suburbs | Crate = 3, Locker = 2, Car = 2, Body = 2 | Common = 40, Uncommon = 35, Rare = 20, Epic = 5 | weapon = 20, ammo = 28, medkit = 8, bandage = 18, armour = 8, key = 5, part = 3 |
+| Industrial | Crate = 3, Locker = 2, Car = 2, Body = 2 | Common = 20, Uncommon = 30, Rare = 30, Epic = 17, Legendary = 3 | weapon = 20, ammo = 24, medkit = 12, bandage = 12, armour = 12, key = 6, part = 6 |
+| Wastes | Crate = 2, Locker = 1, Car = 3, Body = 3 | Common = 8, Uncommon = 20, Rare = 32, Epic = 28, Legendary = 12 | weapon = 22, ammo = 22, medkit = 16, bandage = 6, armour = 14, key = 6, part = 8 |
+| DeadZone | Crate = 2, Locker = 1, Car = 2, Body = 3 | Epic = 60, Legendary = 40 | weapon = 26, ammo = 20, medkit = 20, bandage = 2, armour = 18, key = 6, part = 8 |
+
+### [HUMAN] Studio checklist for loot
+- [ ] Run the place with Rojo; confirm `workspace.Loot` holds `Container_<Zone>_<Kind>` parts in every region.
+- [ ] Open a Downtown crate: only Common/Uncommon weapons ever show. Open a Dead Zone body: Epic/Legendary only.
+- [ ] Check `Ammo_*`, `Key_*`, `Part_*`, `Item_*` attributes on the Player and that armour rises in the HUD.
+- [ ] Open a container, wait its respawn time, confirm it refills; check two players cannot both take one roll.
+- [ ] Kill a high-level monster vs a low-level one: more/better drops.
+- [ ] Check containers are not buried in or floating over map blockouts, and replace the plain Parts with art if wanted.
+- [ ] Decide whether healing items should be consumed from `Item_<Name>`.
+
+## Manual steps (HUMAN)
+These need the Roblox Studio GUI and a Roblox account. They cannot be done on the Linux dev machine or by automation.
+1. Install Roblox Studio (Windows/macOS) and sign in.
+2. Create a new Baseplate place, or open `EscapeTheCity.rbxl` from `rojo build`.
+3. Install the Rojo plugin (Rojo 7.4.x, matching `aftman.toml`).
+4. Run `rojo serve`, then click Connect in the plugin.
+5. Save the place, then **File > Publish to Roblox** to create or update the experience.
+6. Set up place settings (Studio API access for DataStores, max players) as needed.
+
+## Night monsters zones 1-3
+
+Data: `Configs/Monsters/MonsterRosterConfig.luau` (model, animations, sounds, special, loot) plus stats in `CombatBalanceConfig`, `MonsterAiConfig` and `SpawnConfig`. Logic: `Shared/MonsterRoster.luau` (`validate`, `rollLoot`, `timeToKill`, `attackKind`, `knockbackVelocity`, `projectilePlan`, `pickCover`). Spec: `tests/MonsterRoster.spec.luau`, `tests/MonsterRosterWiring.spec.luau`.
+
+**All model, animation and sound asset ids are placeholders (`rbxassetid://0`).** Until real assets exist, the spawner builds a coloured block rig and plays no sounds or animations.
+
+| Monster (zone, spawns) | HP / armour | Chase speed | Attack | Special | Loot (chance) | Pistol / Rifle / Shotgun / Sniper shots to kill |
+|---|---|---|---|---|---|---|
+| Shambler (Downtown, night) | 60 / None | 10 | 8 dmg, range 5 | Slow and weak | PistolAmmo 50%, Bat 5% | 4 / 3 / 1 / 1 |
+| Runner (Suburbs, night) | 65 / Light | 20 | 12 dmg, range 5 | Fastest | PistolAmmo 50%, Knife 6% | 4 / 3 / 1 / 1 |
+| Crawler (Suburbs, night) | 75 / Light | 14 | 14 dmg, range 4.5 | Hides under `CarCover` parts, ambush radius 12 | PistolAmmo 45%, Shells 30%, Revolver 4% | 5 / 4 / 2 / 1 |
+| Brute (Industrial, dusk and night) | 220 / Light | 15 | 25 dmg, range 6.5 | Knock-back 40 | RifleAmmo 60%, Shells 40%, Shotgun 8% | 15 / 11 / 4 / 3 |
+| Spitter (Industrial, dusk and night) | 110 / Light | 12 | 10 dmg, range 28 | Acid glob (range 40, 10 dmg), puddle 4 dps for 5 s, radius 5 | RifleAmmo 50%, SniperAmmo 20%, SMG 5% | 7 / 5 / 2 / 2 |
+
+Shots to kill come from `MonsterRoster.timeToKill` (damage scaling and armour penetration, no misses or headshots). Pistol is Common, Rifle and Sniper are Rare. Ammo drops add to a player attribute `Ammo_<id>`, and `WeaponService` does not read it yet. **Ammo drops are not usable yet:** no system consumes `Ammo_<id>`, so the player attribute is only a record until `WeaponService` reads it (follow-up task).
+
+### [HUMAN] checklist (suggest a separate art task)
+- [ ] Make or upload real meshes for the 5 monsters. Save them as `ServerStorage/MonsterTemplates/<Shambler|Runner|Crawler|Brute|Spitter>`, each with a Humanoid and HumanoidRootPart.
+- [ ] Make or upload animations (idle, walk, run, attack, death, plus Crawler hide/emerge and Spitter spit) and sounds (idle, aggro, attack, hurt, death), then replace every `rbxassetid://0` in `MonsterRosterConfig`.
+- [ ] Studio play-test: Brute knock-back strength and direction, with no flinging out of the map.
+- [ ] Studio play-test: Spitter acid (line of sight, glob hit, puddle damage over time, puddle cleanup).
+- [ ] Studio play-test: Crawler hiding under tagged `CarCover` cars, and whether the ambush reads fairly.
+- [ ] Play-test the loot drops and the feel of the time to kill.
+
+## Wastes monsters (zone 4)
+
+> `Wastes_Broodmother` (task 12 boss) is deliberately separate: it is in the balance and AI configs only, not in SpawnConfig or the roster, and never gets the night buff. The night buff applies only to roster Wastes monsters.
+
+Same pattern as zones 1-3: stats in `CombatBalanceConfig`, `MonsterAiConfig`, `SpawnConfig`; assets, specials, `nightBuff` and loot in `MonsterRosterConfig`; logic in `Shared/MonsterRoster.luau`. Spec: `tests/WastesRoster.spec.luau`. Asset ids are placeholders (`rbxassetid://0`).
+
+| Monster | Spawns | HP / armour | Chase | Attack | Special | Night buff (hp / dmg / speed) | Pistol / Rifle / LMG shots to kill |
+|---|---|---|---|---|---|---|---|
+| Ghoul | all phases | 200 / Medium | 16 | 20 | basic | 1.3 / 1.25 / 1.1 | 131 / 10 / 11 |
+| Stalker | all phases | 350 / Heavy | 24 | 30 | Invisible until a player is within 14 studs or for 3 s after it attacks or is hurt; first hit from hidden does x2 | 1.35 / 1.3 / 1.15 | 260 / 20 / 22 |
+| Howler | all phases | 180 / Medium | 14 | 14 | On starting a chase it calls 2 Ghouls or Hounds within 45 studs; cooldown 20 s, max 4 alive per Howler, never past `MAX_PER_PLAYER` / `MAX_PER_SERVER` | 1.3 / 1.25 / 1.1 | 112 / 9 / 10 |
+| Mutant Hound | all phases | 150 / Medium | 26 (34 vs a seated target) | 18 | Prefers a player in a vehicle seat (within 60 studs) over a nearer one on foot | 1.3 / 1.25 / 1.12 | 93 / 7 / 8 |
+| Night Wraith | dusk and night only | 450 / Heavy | 22 | 38 | Night-only variant (despawns at dawn) | 1.25 / 1.2 / 1.1 | 358 / 27 / 30 |
+
+- **Night:** `MonsterRoster.phaseStats(id, phase)` gives base stats in every phase except `"night"`, where `nightBuff` multiplies hp, damage and speed. The spawner sets attribute `NightBuffed` on phase change (hp keeps its ratio); `MonsterAiService` reads it for speed and damage.
+- **Weapons:** all Wastes monsters have Medium or Heavy armour. A Common Pistol (penetration 1) does about 8% of raw damage (at most 10%, checked by spec). A Rare Rifle (3) and Epic LMG (4) get through. Pistol shots in the table are theoretical. Every loot table has a Rare or Epic weapon (Rifle, Sniper or LMG); `validate()` enforces it.
+- **API:** `phaseStats`, `damageFraction`, `stalkerHidden`, `revealUntil`, `ambushMultiplier`, `howlerCall`, `houndPickTarget`, `houndChaseSpeed`.
+- **Tests:** 9 new tests; two older MonsterSpawner tests were updated because the Stalker now spawns by day and `Wastes_Wraith` is the night-only variant. Run on the Luau VM only. The service code (cloak, howl spawns, hound targeting, night buff) was compiled, **not executed**.
+
+### [HUMAN] checklist
+- [ ] Make or upload meshes, animations (incl. Stalker cloak/reveal, Howler howl) and sounds, then replace the `rbxassetid://0` values. Templates go in `ServerStorage/MonsterTemplates/<Ghoul|Stalker|Howler|MutantHound|Wraith>`.
+- [ ] Studio: Stalker turns invisible far away, shows within 14 studs and after attacking, and the ambush hit feels fair.
+- [ ] Studio: Howler calls reinforcements near it, respects the 20 s cooldown, and the 8 and 80 caps hold with several players.
+- [ ] Studio: Hounds go for a player in a car or bike and keep pace with it; check that 34 studs/s is right against your vehicle speeds.
+- [ ] Studio: at night all Wastes monsters get tougher, the Wraith appears only at dusk/night, and day play is survivable with Rare weapons.
+- [ ] Tune hp, damage and drop chances by feel. Pistol-only play is intended to be hopeless here (about 100+ shots).
+
+## Dead Zone elites (zone 5)
+
+Same pattern as the Wastes. Stats in `CombatBalanceConfig`, `MonsterAiConfig`, `SpawnConfig`; assets, specials and loot in `MonsterRosterConfig` (placeholder `rbxassetid://0`); logic in `Shared/MonsterRoster.luau` and `Shared/MonsterDamage.luau`. Spec: `tests/DeadZoneRoster.spec.luau`. No night buff. All three elites spawn in every phase. `Gate_Warden` is unchanged.
+
+| Monster | HP / armour | Chase | Attack | Rule |
+|---|---|---|---|---|
+| Juggernaut | 9000 / Elite, resistance 0 | 14 | 70 + knockback 55 | Legendary does at most 10% of raw, Super 100%. **Back hit x2.5**, **vehicle ram x3** (a ram ignores the armour penalty). |
+| Wraith | 2400 / Elite, resistance 0.2 | 24 | 45 | `energyOnly`: **0 damage unless ammoType is EnergyCells** (Tesla, Plasma, Daybreaker). Railgun, Minigun and vehicles do 0. Blinks behind its target (6 s cooldown, 15-60 studs). |
+| Hive Mother | 5000 / Elite, resistance 0.3 | 11 | 40 | While hunting it spawns 3 Hivelings every 12 s, max 8 alive per mother, never past `MAX_PER_PLAYER` / `MAX_PER_SERVER`. Back hit x1.5. |
+| Hiveling | 45 / Light | 24 | 10 | Minion. SpawnConfig weight 0 (never natural). |
+
+- **Loot:** every elite drops EnergyCells and a Legendary weapon (Flamethrower or Grenade Launcher); `validate()` enforces it.
+- **API:** `MonsterDamage.apply(raw, weapon, profile, hit?)` with `hit = { back?, ram? }`, `isBackHit`, `ramRaw`, `ram`; `MonsterRoster.hiveSpawn`, `teleportPlan`. Vehicles: `WeaponService.ramMonster(driver, model, speed)` exists but no vehicle code in this repo calls it yet.
+- **Pure rules (`Shared/EliteRules.luau`):** Juggernaut `plateHp` 3000 (config): front hits and rams drain the plate pool first, back hits bypass it and take x2.5, rams x3. `EliteRules.damage` is the NPC damage path used by `WeaponService` (pool kept in the `PlateHp` model attribute). Wraith: `hurtsWraith` = EnergyCells ammo or a `UV_WEAPON_IDS` weapon (Daybreaker); `blink` clamps the landing to `teleportMaxDistance`. Hive Mother: `hiveSpawn` (cooldown, `maxLive`, spawner caps) and `timeToKill` (solo estimate incl. broods; a Legendary rifle needs about 6 min on a Juggernaut, a Plasma Cannon about 50 s). Spec: `tests/DeadZoneElites.spec.luau` (9 tests).
+- **Tests:** 10 new tests in `DeadZoneRoster.spec.luau`; older specs now filter DeadZone checks to Elites and skip the Wraith for non-energy supers. Run on the Luau VM only. The service code (back-hit detection, Hive Mother spawning, Wraith blink, ram) was compiled, **not executed**.
+
+### [HUMAN] checklist
+- [ ] Studio: Juggernaut front hits chip the `PlateHp` attribute to 0 before hp drops; back hits leave it untouched; plates do not refill (decide if they should).
+- [ ] Studio: Wraith blink never exceeds 60 studs and never lands inside walls or the void; Daybreaker hurts it.
+- [ ] Studio: Hive Mother brood respects 12 s cooldown / 8 live with 1 and with 4 players.
+- [ ] Art, animations (slam, blink, spawn) and sounds; templates in `ServerStorage/MonsterTemplates/<Juggernaut|DeadZoneWraith|HiveMother|Hiveling>`. Replace `rbxassetid://0`.
+- [ ] Studio: dummy with `MonsterId = DeadZone_Wraith`: a Rifle and a Railgun do nothing, Tesla/Plasma/Daybreaker hurt it.
+- [ ] Studio: shooting the Juggernaut from behind hurts clearly more; check the `PrimaryPart` faces forward so `LookVector` is the front.
+- [ ] Studio: Hive Mother broods stop at 8 alive and resume as you kill them; Hivelings follow the owner's despawn rules.
+- [ ] Studio: Wraith blink lands on solid ground and is not unfair at close range.
+- [ ] Wire your vehicles to `WeaponService.ramMonster` (with a per-vehicle hit cooldown) and tune `RAM_*` in `CombatBalanceConfig`.
+- [ ] Tune hp, damage and drop chances by feel; a squad with one Plasma Cannon should need minutes, not seconds.
+
+## Final boss: The Warden (Gate)
+Id `Gate_Warden` (unchanged; hp 6000 / resistance 0.6 / Elite in `CombatBalanceConfig`, movement and attack in `MonsterAiConfig`). Tuning in `Configs/Monsters/WardenConfig.luau`, pure rules in `Shared/Warden.luau`, Roblox side in `Systems/WardenService.luau` (started from `Main.server.luau`), HUD in `StarterPlayerScripts/UI/BossHud.client.luau`, spec `tests/Warden.spec.luau`.
+
+- **Arena:** `MapBuilder.buildWardenArena` makes `Map.GateArena (EntryTrigger, EntryBarriers close during the fight, open on reset or win)` in the Dead Zone before the gate (centre x=1650): floor marker, ring wall with four entrances, six cover pillars. The Warden stands there, dormant (takes no damage) until a player is within `TRIGGER_RADIUS`.
+- **HP scaling:** `maxHp = base * (1 + 0.75 * (n - 1))`, n = players in the arena when the fight starts, capped at `MAX_SCALED_PLAYERS` (6). Plates scale the same way (2500 per player). Not rescaled when players join later.
+
+| Players | Max hp | Plate pool |
+|---|---|---|
+| 1 | 6000 | 2500 |
+| 2 | 10500 | 5000 |
+| 3 | 15000 | 7500 |
+| 4 | 19500 | 10000 |
+| 5 | 24000 | 12500 |
+| 6+ | 28500 (cap) | 15000 (cap) |
+
+- **Phase 1 (hp > 66%):** armour plates. Only `Super` tier weapons hurt it; anything else does 0 to plates and hp. Plates drain first, overflow reaches hp.
+- **Phase 2 (66-33%):** summons `SUMMON_PER_WAVE` Dead Zone elites (Juggernaut, Wraith, Hive Mother; never Hivelings) every 25 s, never over `SpawnConfig.MAX_PER_PLAYER` / `MAX_PER_SERVER` or `SUMMON_MAX_LIVE`. Normal damage rules apply (Elite armour, resistance 0.6).
+- **Phase 3 (< 33%):** enrage, damage x1.5 and speed x1.4 (model attributes `EnrageDamage` / `EnrageSpeed`, read by `MonsterAiService`). No more summons (`SUMMON_IN_PHASE3`), existing ones are kept.
+- **Win:** hp 0 clears summons, opens the gate (`GateDoor` stops colliding), sets `Workspace.WardenDefeated`, fires `GameWon("WardenDefeated")` to all; a player who then touches `GateTrigger` gets `GameWon("Escaped")` and the player attribute `Escaped`. If nobody is in the arena for 20 s the fight resets.
+- **Controls per platform:**
+
+| | PC | Gamepad | Mobile |
+|---|---|---|---|
+| Ride / passenger | E on prompt | X on prompt | tap prompt |
+| Drive | W/S throttle, A/D steer | left stick | thumbstick |
+| Exit | F (or jump) | ButtonB | on-screen Exit button |
+
+- **API:** `VehicleService.start()` (called from `Main.server.luau`); pure rules in `BikeMath` (`validate`, `seatFor`, crash/ram helpers); config in `BikeConfig` (`Bicycle`, `Motorbike`, `SPAWNS`, `DEFAULT_CAR`). Server calls `WeaponService.ramMonster(driver, monster, speed)`.
+- **Remotes:** `BossState` (server -> all clients, every 0.25 s while fighting: `{ active, shown, name, hp, maxHp, plates, plateHp, maxPlates, phase }`, `{ active = false, shown = false }` hides the bar) and `GameWon` (`reason: "WardenDefeated" | "Escaped"`).
+- **API (`Shared/Warden`, pure):** `scaledHp(players)`, `platePool(players)`, `phaseFor(hp, maxHp)` -> 1/2/3, `applyHit(raw, weaponConfig, state)` (state `{hp, maxHp, plates}`, mutated, returns hp damage), `summonPlan(phase, state, counts, now, rand?)` -> elite ids, `enrageStats(phase, base)` -> `{damage, speed}`, `inArena(pos)`, `isVictory(hp)`. Roblox side: `WardenService.start()`, `WardenService.hit(...)`.
+- Weapon hits and vehicle rams on the Warden go through `WardenService.hit` (called from `WeaponService`).
+
+**[HUMAN] Studio play-test checklist** (not verifiable on this machine):
+- [ ] Rojo sync, Play: `Map.GateArena (EntryTrigger, EntryBarriers close during the fight, open on reset or win)` exists, a block-rig `Gate_Warden` stands in it, no Output errors; `BossState` and `GameWon` remotes exist.
+- [ ] Arena layout: entrances, six pillars give usable cover, barriers close on fight start and open on reset/win.
+- [ ] Walk in: the bar appears with phase text; shooting from outside the radius does nothing.
+- [ ] Phase 1: Rifle/Legendary shots show 0 and no plate loss; a Super weapon (e.g. Plasma Cannon) drains the plate bar, then hp.
+- [ ] Phase 2 at 66% hp: elites appear around it every 25 s, count stays within the caps; Phase 3 at 33%: it visibly speeds up and hits harder.
+- [ ] Kill it: banner, gate door goes see-through and passable, walking into the gate shows "YOU ESCAPED THE CITY".
+- [ ] HUD: top-centre bar, phase label, plate bar in P1 only, orange-red in P3, hidden outside the fight; victory screen layout.
+- [ ] Multiplayer scaling, 1, 2 and 4 players: bar max hp matches `scaledHp`. Leave the arena for 20 s mid-fight: it resets.
+- [ ] Art/audio: replace the block rig with `ServerStorage/MonsterTemplates/Warden`; tune hp, plates, summon interval, enrage numbers and arena size.
+
+## Vehicles: bikes
+`Bicycle` (1 seat) and `Motorbike` (2 seats). Data in `Configs/Vehicles/BikeConfig.luau`, pure rules in `Shared/BikeMath.luau` (validation, motor/steer targets, crash, ram cooldown, seats), Roblox side in `Systems/VehicleService.luau` (started from `Main.server.luau`), client in `StarterPlayerScripts/Input/BikeController.client.luau`, spec `tests/Bikes.spec.luau` (16 tests, real Luau VM).
+
+| | maxSpeed | hp | seats |
+|---|---|---|---|
+| Bicycle | 38 | 60 | 1 |
+| Motorbike | 95 | 150 | 2 |
+| `DEFAULT_CAR` (reference only, no car system yet) | 70 | 400 |
+
+- **Chassis (own build, no toolbox kit, no BodyVelocity/BodyGyro):** `Frame` -> `RearWheel` by a `HingeConstraint` Motor; `Frame` -> `Fork` by a `HingeConstraint` Servo about Y (steering, lock shrinks with speed); `Fork` -> `FrontWheel` by a free hinge; an `AlignOrientation` (PrimaryAxisParallel) keeps the frame upright while yaw stays free. Wheels are Cylinders with the axle on X. Bike faces -Z.
+- **Input:** the driver sits in a `VehicleSeat` (HeadsUpDisplay off) that only supplies `ThrottleFloat`/`SteerFloat`; Roblox default controls feed it (WASD/arrows, gamepad stick, touch thumbstick). The server turns that into a motor target speed and servo angle each tick. The driver owns the physics (`SetNetworkOwner`).
+- **Enter:** `Ride` ProximityPrompt (E / gamepad X / tap) and, on the Motorbike, `Ride as passenger`. The server re-checks distance, seat free, player alive and not already seated. Prompts hide while the seat is taken.
+- **Exit:** F, gamepad ButtonB, on-screen Exit button on touch, or jump. Client fires `RequestExitVehicle`; the server unseats and places the player beside the bike. HUD (speed, seat, bike hp, hint) comes from `VehicleState`.
+- **Crash:** a speed drop of 28 studs/s or more in one tick ejects everyone, damages riders through `HealthService.damage(..., "BikeCrash")` and the bike. Flipped for 3 s: riders ejected, bike stood up. hp 0: explosion, model removed, respawns at its spawn after 20 s. Empty bikes away from spawn go home after 90 s.
+- **Ramming:** the frame's `Touched` calls `WeaponService.ramMonster(driver, monster, speed)` with a 1.2 s cooldown per monster per bike; the bike takes 5% of the damage dealt. Below `RAM_MIN_SPEED` (25) it does nothing, so the Bicycle (38) rams weakly, the Motorbike hard. Dead Zone armour and the Warden follow the existing ram rules.
+- **Spawns:** `BikeConfig.SPAWNS`: Bicycles in Downtown and Suburbs, Motorbikes in Industrial and Wastes.
+- **Remotes:** `VehicleState` (server -> rider: `{active, kind, seat, speed, maxSpeed, hp, maxHp}` or `{active=false}`), `RequestExitVehicle` (client -> server, no arguments).
+
+**[HUMAN] Studio checklist** (nothing here was run in Studio):
+- [ ] Rojo sync, Play: four bikes appear, no Output errors, `VehicleState` / `RequestExitVehicle` exist.
+- [ ] Wheels roll the right way: W drives forward (-Z). If it goes backward flip `BikeMath.FORWARD_SIGN`.
+- [ ] The bike stays upright and steers. If it falls over or won't turn, check the `AlignOrientation` axis (`PrimaryAxis` in OneAttachment mode) and tune `Responsiveness`, `MaxTorque`, wheel friction and `motorTorque`.
+- [ ] Ride prompt works with E, gamepad X and touch; passenger prompt on the Motorbike only; two players on one bike.
+- [ ] Exit with F, ButtonB, touch Exit button and jump; player lands beside the bike, HUD hides.
+- [ ] Drive into a wall: eject, rider damage, bike damage; drive into a monster at speed: it takes ram damage once per 1.2 s.
+- [ ] Destroy a bike: respawn after 20 s; flip it: righted after 3 s; abandon it: it goes home.
+- [ ] Hound chase: Hound `vehicleChaseSpeed` is 34; the Bicycle (38) barely outruns it and the Motorbike (95) clearly does. Check it feels fair, and that a seated rider is chased at the vehicle speed.
+- [ ] Passenger: on the Motorbike a second player boards, is carried, ejected on crash, and can exit alone.
+- [ ] Mobile and console devices: thumbstick/stick control feel, button sizes.
+- [ ] Art, sounds, tune speeds, hp, crash and ram numbers. Bikes are block placeholders.
+
+## Vehicles: cars and trucks
+`Car` and `ArmouredTruck`, both with 4 seats (seat 1 driver in a `VehicleSeat`, seats 2-4 passengers in `Seat`s). Data in `Configs/Vehicles/CarConfig.luau`, pure rules in `Shared/CarMath.luau` (no Roblox APIs), Roblox side in `ServerScriptService/Systems/CarService.luau` (started from `Main.server.luau`), HUD in `Input/BikeController.client.luau`, spec `tests/Cars.spec.luau` (24 tests, real Luau VM).
+
+### Configs
+| | maxSpeed | hp | seats | ramMultiplier | ram self-damage reduction | tank / burn per s |
+|---|---|---|---|---|---|---|
+| Car | 70 | 400 | 4 | 1 | 0 | 100 / 1.5 |
+| ArmouredTruck | 48 | 1400 | 4 | 2.5 | 80% | 160 / 3 |
+
+Shared constants (`CarConfig`): `RAM_COOLDOWN`, `RAM_SELF_DAMAGE`, `MONSTER_DAMAGE_FACTOR` (0.6), `OCCUPANT_DAMAGE_FACTOR` (0), `EXPLODE_RADIUS` (28), `EXPLODE_DAMAGE` (120), `EXPLODE_EDGE_FRACTION` (0.25), `RESPAWN_SECONDS` (30), `ABANDON_SECONDS`. `CarConfig.SPAWNS` places Cars in Suburbs/Industrial and trucks in Industrial/Wastes. `CarMath.validateAll()` must return `{}`.
+
+### API
+- `CarMath`: `validate`, `validateAll`, `fuelEnabled`, `fullTank`, `burnFuel(fuel, throttle, cfg, dt)`, `targetSpeed(current, throttle, cfg, dt, fuel)`, `steerAngle`, `motorAngularVelocity`, `seatNames`, `freeSeat`, `canShootFromSeat`, `seatNameFromPart`, `canShootFromPart`, `canEnter`, `applyDamage`, `monsterDamage`, `occupantDamage`, `ramDamage`, `ramSelfDamage`, `ramReady`, `explosionDamage(distance)`, `isFlipped`.
+- `CarService`: `start()`, `spawnCar(kind, cframe)`, `damageCar(car, amount)`.
+- `MonsterAiService.setVehicleHitHandler(fn)`: `CarService.start` registers it (hook avoids a circular require).
+- Remotes: `VehicleState` (server -> occupant: `active, kind, seat, speed, maxSpeed, hp, maxHp, fuel, maxFuel, fuelEnabled, canShoot`) and `RequestExitVehicle`. Model attributes: `CarKind`, `Hp`, `MaxHp`, `Fuel`, `MaxFuel`.
+
+### Fuel (optional)
+Each kind has `fuel = {enabled, tankSize, burnPerSecond}`. Burn is `burnPerSecond * |throttle| * dt`. With fuel enabled and an empty tank, `targetSpeed` is 0 (the vehicle coasts to a stop). Set `fuel.enabled = false` and fuel is never burnt and never stops the vehicle. Both are asserted in `Cars.spec`.
+
+### Network ownership rule
+When the driver seat gets an occupant, `CarService` calls `body:SetNetworkOwner(driver)`, so the driver simulates the physics locally. When the seat empties (exit, death, eject, explosion) it calls `body:SetNetworkOwner(nil)` (server owned). Passengers never own the vehicle.
+
+### Monster damage and explosions
+- A melee monster hitting a player seated in a car damages the vehicle by `CarMath.monsterDamage` (attack x 0.6). The player takes `CarMath.occupantDamage` (attack x 0 by default). Spitter acid still hits the player directly.
+- Ramming: the body's `Touched` calls `WeaponService.ramMonster(driver, monster, speed * ramMultiplier)`, once per `RAM_COOLDOWN` per monster, ignored below `RAM_MIN_SPEED`. The vehicle takes `ramSelfDamage` back (truck 80% less).
+- At 0 hp: everyone is ejected, a real `Explosion` goes off, and splash damage uses `CarMath.explosionDamage` (full at the centre, 25% at the edge, 0 outside) through `HealthService` for players and `TakeDamage` for monsters. The vehicle respawns after 30 s.
+- Window shooting: `WeaponService.onFire` allows a seated player to fire only from a passenger seat; the driver is refused before ammo is spent. Server raycasts ignore the shooter's own vehicle.
+
+### Tests
+`node output/luau_run.mjs /tmp/lw "$PWD" <specs...>` runs them on the real Luau VM; the output is in `output/test-run.txt`. See `output/SUMMARY-task17.md`.
+
+### [HUMAN] Studio play-test checklist (nothing here was run in Studio)
+- [ ] Rojo sync, Play: cars and trucks appear at their spawns, no Output errors.
+- [ ] Driving feel: W drives forward (flip `CarMath` forward sign if not), steering lock shrinks with speed, no flipping on turns. Tune `motorTorque`, `acceleration`, wheel friction. Truck feels slow and heavy, Car balanced.
+- [ ] Four players fit: driver on Drive prompt, three on Passenger prompts; exit with F / ButtonB / touch / jump.
+- [ ] Fuel: the HUD bar drops while driving, an empty tank stops the vehicle; with `fuel.enabled = false` it never drops.
+- [ ] Truck ramming: ram a monster at speed. The truck hits harder than the Car and loses little hp; under `RAM_MIN_SPEED` nothing happens.
+- [ ] Monster hits: monsters attacking a seated player lower the vehicle hp, not the player's.
+- [ ] Explosion: destroy a vehicle; occupants are ejected, nearby players and monsters take falloff damage, the vehicle respawns after 30 s.
+- [ ] Network ownership, 2-player test: the driver sees smooth physics; the second player's view stays smooth as a passenger. Check in Output/`GetNetworkOwner()` that the driver owns the body when seated and it is server owned (nil) after exit, and that ownership hands over when a new driver sits.
+- [ ] Window shooting: a passenger can fire at monsters, bullets don't hit the own vehicle, the driver can't fire.
+- [ ] Hound/monster chase at vehicle speed, flip recovery, abandoned vehicle goes home.
+- [ ] Art, sounds, tune hp/speed/fuel numbers. Vehicles are block placeholders.
+
+## Vehicle spawns, keys and fuel
+All world vehicles come from `Configs/Vehicles/VehicleSpawnConfig.luau` via `Systems/VehicleSpawnerService.luau` (started last in `Main.server.luau`, `start()` is idempotent). `VehicleService`/`CarService` no longer spawn anything themselves. Pure rules: `Shared/VehicleSpawnRules.luau`; spec `tests/VehicleSpawn.spec.luau`.
+
+- **Spawns:** each zone has slots and a weighted table (outer zones: better/tougher kinds; the Gate has none). `MAX_VEHICLES_PER_SERVER` (24) is checked against live bikes + cars before every spawn.
+- **Abandoned / destroyed:** every `RESPAWN_CHECK_INTERVAL` s a vehicle empty for `ABANDON_SECONDS` with no player within `ABANDON_MIN_PLAYER_DIST` is despawned (no explosion). A destroyed vehicle also frees its slot (the old per-service respawn and teleport-home are gone). Free slots refill with a fresh roll after `RESPAWN_DELAY`.
+- **Keys:** a locked vehicle has the model attribute `RequiredKey = <id>`. `Systems/VehicleAccess.luau` refuses the Ride/Drive/Passenger prompts without the player attribute `Key_<id>` (notice via `SuperWeaponNotice`) and stands up anyone who sits some other way (walking into a seat). Keys are yellow pickups at random House/Garage spots; the prompt checks alive, not downed, in range (as `SuperWeaponService`).
+- **Fuel:** red jerry cans refuel the car the player sits in or stands next to (14 studs), clamped to `tankSize`, then vanish and return after `FUEL_PICKUP.respawnSeconds`. Bikes use no fuel.
+
+### [HUMAN] Studio checklist
+- [ ] Play: vehicles appear in every zone ring except the Gate, never more than 24 (`#CollectionService:GetTagged("Car")` + `"Bike"`).
+- [ ] A locked vehicle (attribute `RequiredKey`): prompt and walking into the seat both refuse without the key, with a notice; after taking the key pickup it works.
+- [ ] Key and jerry-can spots sit inside real houses/garages (not in walls/underground); move the x/z in the config if not.
+- [ ] Leave a vehicle > 2 min away from all players: it disappears and another spawns in a free slot after ~30 s. Blow one up: same.
+- [ ] Jerry can: fills a half-empty car, a full tank is refused, fuel never exceeds `MaxFuel`; the can respawns.
+
+## Inventory and hotbar
+
+Limited slots force a choice about what to carry. The server owns the state; the client only displays it and sends requests.
+
+**Config** (`Configs/Inventory/InventoryConfig.luau`): `HOTBAR_SLOTS = 4` (weapons only), `BACKPACK_SLOTS = 8` (ammo, healing items, crafting parts), and a max stack size per ammo id, healing item and part (anything else stacks to 1).
+
+**Rules** (`Shared/InventoryRules.luau`, pure, no Roblox globals, tested in `tests/Inventory.spec.luau`): `canAdd`/`add`, `swapIn`, `move`, `drop`, `consume`, count helpers and `ammoLabel(mag, reserve)`. A weapon added to a full hotbar returns `status = "full"` with a `swapSlot` and changes nothing; `swapIn` then replaces it and returns the displaced weapon. Items stack up to the max and return `partial`/`full` when the backpack is out of room. Tier colours come from `WeaponTiers.colorOf`.
+
+**Server** (`Systems/InventoryService.luau`): `LootService` and `SuperWeaponService` grant weapons/items only through `addWeapon`/`addItem`; a Tool that reaches a Backpack without a hotbar slot is destroyed. The backpack is mirrored into `Item_<Name>`, `Ammo_<id>` and `Part_<name>` attributes so HealthService and SuperWeaponService keep working. A full hotbar refuses the pickup or swaps with the held weapon (the old one drops as a pickup); `LootService.start()` runs a 0.5 s loop (`refreshPromptText`) that sets the weapon pickup prompt ActionText to "Swap" when the nearest player (within 40 studs) has a full hotbar, otherwise "Take". The loop is Roblox-only and has not been run.
+
+**Remotes:** `EquipSlot(slot)`, `MoveSlot(area, from, to)`, `DropSlot(area, slot, qty?)` (client -> server, type-checked, one per 0.15 s per player per remote) and `InventoryChanged(snapshot)` (server -> client).
+
+**HUD** (`StarterPlayerScripts/UI/InventoryHud.client.luau`): disables the CoreGui Backpack; tier-coloured hotbar slots with the equipped one outlined; backpack panel (Tab or on-screen "Bag" button) with stack counts and Drop buttons; the single ammo counter (name, mag / reserve, "Carried N"). `WeaponController` publishes `HudWeaponId`, `HudMag`, `HudReserve`, `HudReloading` as client attributes for it.
+
+**Mobile layout:** all sizes are Scale with `UIAspectRatioConstraint`s; the only pixel values are `UISizeConstraint` minimums of 44 px for tap targets. The hotbar sits bottom-centre between the thumbstick and jump button, the Bag button on the right edge. Nothing needs hover or a keyboard (keys 1-3 and Tab are extras).
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] `rojo serve`, Play: the default Roblox backpack bar is gone and the custom hotbar shows.
+- [ ] Pick up weapons: slots fill 1-4 in tier colours; a 5th pickup shows "Swap", swaps, and the old weapon appears on the ground.
+- [ ] Keys 1-3 / click equip a slot (4 and 5 heal); the equipped slot is outlined and the Tool is in hand.
+- [ ] Tab and the Bag button open/close the panel; Drop works on backpack and hotbar slots; items stack to their max.
+- [ ] Ammo counter shows mag / reserve and Carried; fire and reload update it; there is no second ammo label.
+- [ ] Loot a crate with a full backpack: the overflow drops at your feet, nothing is lost. Die and respawn: hotbar weapons return.
+- [ ] Healing items and super weapon crafting still work (attributes mirror the backpack).
+- [ ] Device emulator (Test > Device) with a phone (e.g. iPhone SE, Pixel) and a tablet, portrait and landscape: nothing overlaps the thumbstick or jump button, slots and buttons are comfortable to tap (>= 44 px), the panel fits the screen.
+- [ ] On a real phone: tap to equip, Bag opens, Drop works, no hover or keyboard needed.
+- [ ] Two players: each sees only their own inventory; spamming the remotes does not lag the server.
+
+## Zone gates and escape-room puzzles
+
+Each zone boundary has one barrier. A gate is only passable after its puzzle is solved; the zone behind it is enforced on the server, so walking, driving or riding a bike through the hologram does not help.
+
+| Gate | Boundary | Kind | Puzzle | Opens for |
+|---|---|---|---|---|
+| DowntownSuburbs "Police Checkpoint" | Downtown / Suburbs (z = -300) | Keycard | take `PoliceKeycard` from the police station locker (120, -90), swipe at the reader | that player |
+| SuburbsIndustrial "Suburb Lockdown Gate" | Suburbs / Industrial (z = 700) | Code | 4 notes `CodeNote_1..4` in Suburbs houses each show one digit (random code per server start); type the code on the keypad | that player |
+| IndustrialWastes "Industrial Blast Door" | Industrial / Wastes (z = 1100) | Power | collect 3 `Part_Fuse_n` (900,300), (600,850), (300,-900), insert them at the fuse panel, then throw the `GridSubstation` main switch (850, -850); switch before all fuses = no power | everyone (`GateOpen_IndustrialWastes`) |
+| WastesDeadZone "Collapsed Bridge" | Wastes / DeadZone (z = -1500) | Bridge | take `ControlRoomKey` (-400, -1250), hold the `BridgeControlRoom` lever (400, -1300) for 5 s (server re-checks); locked until the power gate is open: the deck lowers | everyone (`GateOpen_WastesDeadZone`) |
+
+- **Data:** `Configs/Zones/ZoneGatesConfig.luau` (exactly 4 gates, range 14, rate 0.5 s, 5 wrong codes -> 15 s lockout, push-back margin 20). **Pure rules:** `Shared/GateRules.luau` (`validate`, `isValidCode`, `codeMatches`, `noteText`, `canInteract`, `codeAttempt`, `checkZone`, `highestAllowedZone`, `pushBack`). **Service:** `Systems/ZoneGateService.luau`, started from `Main.server.luau`. **UI:** `UI/GateKeypad.client.luau` (display and input only); messages reuse the `SuperWeaponNotice` HUD.
+- **Remotes:** `OpenGateKeypad` (server to client), `SubmitGateCode` (client to server, 4-digit string only), `SuperWeaponNotice` for hints. Workspace attributes `GateOpen_<id>` for world gates; per-player `Gate_<id>` and `Key_<Name>`.
+- **Bunkers:** the existing super weapon bunkers (Railgun, Minigun, Tesla) are the super-weapon puzzles; this task did not change them.
+- **State:** items are player attributes `Key_<Name>` (same pattern as the super weapon keycards; they do not clash with `SuperWeaponSources.KEYS`); Player-scope gates set `Gate_<GateId>`; World-scope gates are server memory (not saved yet).
+- **Enforcement:** `ZoneService.ZoneChanged:Connect(...)` in `ZoneGateService.start()` calls `enforce`, which re-reads the zone from the character's position, and if a closed gate lies between the centre and that zone puts the player back on the same ray inside the highest allowed ring. A seated player moves with their vehicle (`PivotTo`, velocities zeroed; Car/Bike tagged model), otherwise they are stood up and teleported.
+- **Server checks:** every prompt and `SubmitGateCode` check alive, not `Downed`, distance to the control (<= 14) and a 0.5 s rate limit. `SubmitGateCode(gateId, code)` drops anything that is not a string of exactly 4 ASCII digits before touching state. Wrong codes are counted per player and gate.
+- **Super weapon bunkers** (`SuperWeaponService`, `SuperWeaponSources`) are unchanged: Railgun needs `WastesKeycard`, Minigun `FoundryKeycard`, Tesla the breaker order. The Wastes/Industrial bunkers sit behind these gates by zone, so they are reached in order.
+- **Known limits:** `ZoneGatesConfig` lives in ReplicatedStorage, so a cheater can read the code (move it to ServerStorage before launch). Player-scope barriers are a non-colliding hologram; only the zone push-back stops the player (a short flicker inside the zone is possible, one `CHECK_INTERVAL` = 0.35 s). Gate progress is not saved. Spawn/respawn is in Downtown so gates never trap a player.
+- **Tests:** `tests/ZoneGates.spec.luau` (25 tests; 291 PASS over 20 specs); `node output/luau_run.mjs /tmp/lw "$PWD" <specs>`; results in `output/test-run.txt`.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Rojo sync, Play: `workspace.Map.ZoneGates` has 4 barriers, 4 controls, 3 key pickups and 4 notes; nothing floats or sits in a wall (move x/z in `ZoneGatesConfig`).
+- [ ] Walk into Suburbs without the keycard: you are put back with the hint. Take the keycard, swipe, walk through. A second player still needs their own keycard.
+- [ ] Drive a car and ride a bike into a locked zone: vehicle and passengers are moved back, no flipping or stuck seat.
+- [ ] Keypad: opens from the prompt, digits only, closes. Wrong codes say "Wrong code", the 5th locks it for 15 s. Exploit try: `SubmitGateCode:FireServer("x", 12)` / `"12345"` / from far away / while downed does nothing.
+- [ ] Substation: switch without the fuse shows the hint; with the fuse the blast door opens for all players; bridge deck lowers and can be driven over.
+- [ ] Mobile keypad tap targets >= 44 px, fits phone portrait.
+- [ ] Art: real checkpoint, keypad, substation room, control room, bridge model; barrier heights across the whole ring road width.
+
+## Safehouses and checkpoints
+
+One safehouse per zone (Downtown, Suburbs, Industrial, Wastes, DeadZone). A safehouse **is** the existing `Map.Checkpoints/Checkpoint_<Zone>` marker, so there is still only one respawn system (`HealthService`). Safehouses give a respawn point, a monster-free circle, a per-player stash and (4 of 5) a barter trader.
+
+- **Data:** `Configs/Zones/SafehouseConfig.luau` (5 houses at x = mid-ring, z = 60, radius 40; `UNLOCK_RADIUS` 18, `INTERACT_RANGE` 22, `RATE_SECONDS` 0.4, `STASH_SLOTS` 16, `SPAWN_MARGIN` 6). **Pure rules:** `Shared/SafehouseRules.luau` (`validate`, `blocksSpawn`, `filterSpawnPoints`, `protects`, `pushOut`, `reached`, `unlock`, `respawnName`, `canUse`, stash and trader helpers). **Service:** `Systems/SafehouseService.luau` (started from `Main.server.luau`). **UI:** `UI/SafehouseHud.client.luau`.
+- **Unlock:** a living player within 18 studs of the marker unlocks that house (player attribute `SafehouseUnlocked`, comma list) and `LastCheckpoint` is set to it, also when re-visiting an unlocked one. The old touch handler in `HealthService` was removed, so only one thing sets `LastCheckpoint`.
+- **Respawn:** `HealthService.placeAtRespawn` asks `SafehouseRules.respawnName`: `LastCheckpoint` if it is unlocked, else the most recently unlocked house, else `DowntownSpawn`.
+- **Monsters:** `MonsterSpawnerService` drops candidate points inside radius + margin (`SafehouseRules.filterSpawnPoints`, plus a check in `spawnMonster` that also covers `spawnAt`). `MonsterAiService` treats a player inside a radius as not alive/not visible (`SafehouseRules.protects`), re-checks before every attack, and pushes a monster that ends up inside back to the edge (`pushOut`). There is no physical wall.
+- **Stash / trader:** prompts on `Map.Safehouses/Stash_<Zone>` and `Trader_<Zone>` fire `OpenSafehouse`. Stash is per player, shared by all houses, backpack items only (no weapons), in server memory (not saved). Trader barters ammo/healing items (no currency exists).
+- **Remotes (all 6 in `NAMES`):** `OpenSafehouse`, `SafehouseNotice` (unlock banner), `StashChanged` (server to client); `StashDeposit(backpackSlot, qty)`, `StashWithdraw(stashSlot, qty)`, `TraderTrade(offerIndex)` (client to server). The server checks: character alive, not Downed, inside an unlocked house (radius + `INTERACT_RANGE`), whole-number slot/qty in range, one request per 0.4 s per player, then what the stash/backpack can hold. Refusal messages reuse `SuperWeaponNotice`.
+- **Tests:** `tests/Safehouses.spec.luau` (25 tests); `output/test-run.txt` has all 21 specs on the real Luau VM, 0 failed (the run output has no per-file compile lines, so "every `src` file compiled" is not confirmed). The services and UI were compiled, **not executed**.
+- **Known limits:** unlocks and stash are lost when the player leaves (saving belongs to the DataStore task); the trader is barter-only; there is no pure `trade` function (the server applies trades through `InventoryService`, tests cover `canTrade` only); `SafehouseConfig` is readable by clients; the props are greybox parts.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Rojo sync, Play: `workspace.Map.Safehouses` has 5 stash chests and 4 traders next to the green markers, not inside walls or floating.
+- [ ] Walk to each marker: "unlocked" notice, `SafehouseUnlocked` and `LastCheckpoint` attributes update. Die: you respawn at the last unlocked one; a fresh player respawns at DowntownSpawn.
+- [ ] At night stand inside each circle: no monster spawns in it, none walks in, none hits you; step out and they attack again. Check a ranged Spitter and a Wraith blink near the edge.
+- [ ] Stash: open, store a stack, take it back; fill the stash and the backpack, nothing is lost or duplicated. Trade each offer; refused when short of items or the backpack is full.
+- [ ] Exploits: fire `StashDeposit/StashWithdraw/TraderTrade` from far away, from a locked house, while downed, with bad/huge/non-number args and spammed: nothing happens.
+- [ ] Phone UI: panel fits, rows >= 44 px. Art: real safehouse buildings, lights and a visible boundary.
+
+## Saving progress
+
+Design for the DataStore save (task 23). This section is the contract: what lives in the save record and what is rebuilt on every join. The code (`SaveConfig`, `SaveRules`, `SaveService`) follows it. **Nothing here has run in Roblox Studio and no live DataStore was used.**
+
+A run is one life in the world from join to leave. Progress is what lets a returning player continue where the story left off; loadout is what makes each run a fresh scramble.
+
+| State | Where it lives now | Saved? | Notes |
+|---|---|---|---|
+| Unlocked safehouses | Player attribute `SafehouseUnlocked` (comma list, `SafehouseService`) | **Persists** | Saved as a list of zone names. Restored before the first respawn, so `SafehouseRules.respawnName` works on join. |
+| Last checkpoint | Player attribute `LastCheckpoint` | **Persists** | Only kept if that house is also in the unlocked list; otherwise falls back to the most recently unlocked house, then `DowntownSpawn`. |
+| Zone gates opened (player-scope: Police Checkpoint, Suburb Lockdown Gate) | Player attribute `Gate_<id>` | **Persists** | List of gate ids. |
+| Zone gates opened (world-scope: Industrial Blast Door, Collapsed Bridge) | Workspace attribute `GateOpen_<id>` and server memory | **Persists per player** | A player who opened or passed it gets `Gate_<id>` on join, which `ZoneGateService.isGateOpen` already honours. The world flag itself is not saved, so a new server starts closed until someone who opened it joins. |
+| Zones reached / best zone | Derived from the gates and `ZoneService` | **Persists** | `bestZone` = highest zone index entered (stat, never lowers). Unlocked zones are the gates above; there is no separate zone list. |
+| Stash (safehouse chests) | Server memory in `SafehouseService` (16 slots, backpack items only, no weapons) | **Persists** | List of `{id, count}`; validated against `InventoryConfig` stack limits on load. |
+| Owned super weapons | Player attributes `Super_<WeaponId>` | **Persists** | List of weapon ids. On join the Tool is re-granted through `InventoryService`/`LootService.makeTool` (a super weapon is never lost: if the hotbar has no free slot it stays owned and saved, but is not held until a slot is free; it is not moved to the stash). |
+| Keycards (`Key_<Name>`) and crafting parts (`Part_<Name>`) | Player attributes | **Resets** | One-time pickups for a run. Gates and weapons they unlocked stay unlocked, so the key has no further use. |
+| Super weapon puzzle progress (breaker order, boss damage share) | Server memory | **Resets** | |
+| Lifetime stats: kills, deaths, escapes, best zone, play time | Not tracked yet (`Escaped` attribute is set by `WardenService`) | **Persists** | Counters only increase; `SaveService` increments them from server events, never from client values. |
+| Carried hotbar weapons and backpack (ammo, healing items) | `InventoryService` | **Resets** | Fresh start each join; an escape-room survival run is about what you find. Only the stash and super weapons carry over. |
+| Ammo in hand (magazine, reserve, reloading) | `WeaponState`, `Ammo_<id>` attributes | **Resets** | |
+| Health, armour, downed state | `HealthService` attributes | **Resets** | Join with full health and no armour. |
+| Vehicles, fuel, vehicle keys | `CarService`, `VehicleSpawnerService` | **Resets** | Vehicles are world objects respawned by the spawner. |
+| Day/night clock | `DayNightService` | **Resets** | Server-wide, not a player property. |
+| Monsters, loot containers, boss state | Server | **Resets** | The Warden respawns each server start. |
+| Session lock, save version, last save time | Save record only | Persists (internal) | Not game state; used by `SaveService` (see below). |
+
+### Save record (data shape)
+One key per player, `Player_<UserId>`, in the store `EscapeTheCityProgress`. One plain table, no Instances:
+
+```lua
+{
+  version = 1,                       -- SaveConfig.SCHEMA_VERSION
+  lock = { jobId = "...", time = 0 },-- nil when released
+  safehouses = { "Suburbs", ... },   -- unlocked safehouse zone names
+  lastCheckpoint = "DowntownSpawn",
+  gates = { "PoliceCheckpoint", ... },
+  stash = { { id = "Bandage", count = 3 }, ... }, -- max 16 slots
+  superWeapons = { "<WeaponId>", ... },
+  stats = { kills, deaths, escapes, bestZone, playTime },
+}
+```
+
+Every field is validated and clamped on load by `SaveRules.sanitize`: unknown safehouse, gate, super weapon and item ids are dropped, stash counts are clamped to the stack limit, the stash to 16 slots, and stats to `0..MAX_STAT`. A missing, older, or corrupt record becomes defaults (`migrate` returns `new`, `ok`, `migrated`, `future` or `corrupt`). A record written by a **newer** version loads as a read-only default profile and is never overwritten. Per-run state (hotbar, backpack, ammo, health, armour, keys, vehicles) is not in the record at all.
+
+### Lock and retry behaviour
+- All reads and writes use `UpdateAsync` only (never `SetAsync`), so the transform sees the stored record and can refuse to write. The transforms live in `SaveRules` and return `(record or nil, reason)`; `nil` cancels the write.
+- **Join:** `acquireLock` takes the lock if it is empty, ours, or stale (older than 30 min); a fresh lock from another `JobId` returns `locked`. If it is still locked after all retries, the player is kicked with a message. Any other load failure means that session never saves, so a failed load cannot overwrite stored progress.
+- **Save:** `saveTransform` refuses with `lost lock` unless the stored lock is ours, and with `future version` for newer records. A `lost lock` stops saving for that session and is not retried. Each save refreshes the lock time.
+- **Release:** the final save on `PlayerRemoving` clears the lock in the same write; `releaseLock` clears it only if it is ours.
+- **Retries:** `withRetry(fn, 5, wait)` waits 1, 2, 4, 8 s (cap 16 s) between tries, then gives up and returns the last error. The in-memory profile is kept and the next autosave (every 120 s) tries again.
+- **Shutdown:** `BindToClose` saves every player and waits at most 25 s.
+- Kills, deaths, escapes and best zone are counted on the server only (`SaveService.addStat`, `noteZone`); `playTime` is accumulated by `SaveService`.
+- `SaveConfig` and `SaveRules` use no Roblox services, so they run in the Luau test harness (`tests/SaveData.spec.luau`) against a fake `UpdateAsync` store.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Use a **test place only** (not the live experience). In Game Settings > Security turn on *Enable Studio Access to API Services*. Turn it off again afterwards.
+- [ ] Studio with API access on: unlock a safehouse, open a gate, store a stash item, earn a super weapon, leave and rejoin: all return; hotbar, backpack, health and ammo do not.
+- [ ] Join the same account from two servers: the second refuses while the first holds the lock; after the first leaves it works.
+- [ ] Shut the server down (`BindToClose`) and confirm the save landed. 
+- [ ] Throttling: simulate DataStore errors (API access off, or many rapid saves) and confirm retries with growing waits, then a clear warning, with no data loss and no overwrite of the stored record.
+- [ ] Check that a super weapon with a full hotbar stays owned and appears after a slot frees; check kills from splash, pierce and chain hits count.
+
+## HUD
+Each HUD element has exactly one owner script (all under `StarterPlayer/StarterPlayerScripts/UI`). `ZoneHud` adds only what was missing; it does not duplicate health, ammo, the clock or the boss bar. Rules (pure, no Roblox services): `Shared/HudRules.luau` (`dangerLevel`, `zoneBanner`, `compassHeading`, `exitHint`); spec `tests/Hud.spec.luau`.
+
+| Element | Script | Source of data | Screen position |
+|---|---|---|---|
+| Health + armour bars, downed/healing status | `HealthHud` | Humanoid.Health, player attr `Armour`/`Downed` | bottom-left |
+| Ammo counter (the only one), weapon name, hotbar | `InventoryHud` | player attrs `HudWeaponId/HudMag/HudReserve` | bottom-centre |
+| Clock: `Day/Dusk - night in m:ss`, `Night: survive! Dawn in m:ss` | `DayNightHud` | Workspace attrs `DayPhase`, `NightStartsAt` | top-right (y 8) |
+| Phase banner (Dusk falls...) | `DayNightHud` | `Remotes.PhaseChanged` | 20% height |
+| Zone-name banner on entering | `ZoneHud` | `Remotes.ZoneChanged(zone, old)` | 30% height |
+| Danger pill (1-5, "Zone - Danger: High (4/5)") | `ZoneHud` | zone + Workspace attr `DayPhase` | top-right (y 46) |
+| Compass + exit direction/distance marker | `ZoneHud` | camera look vector, character position | top-right (y 78) |
+| Boss (Warden) health, plates, phase | `BossHud` | `Remotes.BossState` | top-centre |
+
+- **Danger:** base = ring number (Downtown 1 ... Dead Zone 5, Gate 5); night +1 (max 5); the night-only zones (Downtown/Suburbs/Industrial) are -1 by day/dawn (min 1). Wastes and Dead Zone never go below 4.
+- **Compass:** -Z is north (0°), +X east. The exit marker shows the Gate (+X wall, z = 0) within ±90° of where you look.
+- **Changes to existing HUDs:** the clock moved from top-centre to top-right (it overlapped the boss bar) and now names the phase ("Day - night in", "Dusk - night in"). `ZoneHud` hides the default Roblox player list (`SetCoreGuiEnabled`), because the top-right stack uses that space.
+- **Not done:** no minimap (compass only); no per-zone art.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Rojo sync, press Play: `ZoneHud` loads without Output errors and no old HUD vanished.
+- [ ] Walk Downtown to Suburbs and on: the zone banner shows once per entry and fades after ~3.5 s; it does not repeat when staying in the zone.
+- [ ] Danger pill changes at dusk/night (use `Workspace:SetAttribute("DayPhase", "night")` in the server console) and when crossing zones.
+- [ ] Compass turns with the camera; the exit marker points toward the +X Gate and the distance falls as you approach.
+- [ ] Nothing overlaps at 1280x720, a phone-size emulator and 4K: clock/pill/compass top-right, boss bar top-centre while the Warden fights, health bottom-left, hotbar/ammo bottom-centre.
+- [ ] Spawn the Warden: the boss bar is not covered by the clock; the zone banner and the Warden banner (40%) are readable.
+- [ ] Respawn after death: the pill and compass still show the right zone (late-join uses the `Zone` player attribute).
+- [ ] Hiding the default player list is acceptable (or move the stack).
+
+## Audio and atmosphere
+Zone music, day/night ambience, howls, monster warnings, vehicle engines, gun sounds, and per-zone fog/colour (Dead Zone = dark red).
+
+- **One config for all sound ids:** `Configs/Atmosphere/AtmosphereConfig.luau` (music per zone day/night, ambience beds, howls, monster sounds, vehicle engines, weapon sounds) plus the per-zone fog/colour numbers. `MonsterRosterConfig` and every `Configs/Weapons/*Config` take their `sounds` from it. **Every id is still the silent placeholder `rbxassetid://0`**: no real audio was added (none could be chosen or uploaded here). The code skips placeholder ids, so it runs silently without errors until real ids are pasted in.
+- **Pure rules:** `Shared/AtmosphereRules.luau` (fog/colour per zone and phase, music and ambience choice, howl timing, warning level and cooldown, engine pitch, fade step, id validation).
+- **Client:** `StarterPlayerScripts/Audio/AtmosphereController.client.luau` reacts to the player's `Zone` attribute / `Remotes.ZoneChanged` and the Workspace `DayPhase` attribute / `Remotes.PhaseChanged`. It crossfades music and ambience, schedules howls (night, or always in Wastes/Dead Zone), plays a warning stinger when a monster (model with attribute `MonsterId`, in `Workspace` or the `Workspace.Monsters` folder the spawner uses) comes within its `warnRadius`, pitches vehicle engines by speed (H = horn, big speed drop = crash sound), and blends fog and a `ColorCorrectionEffect` per zone. It never sets the time of day; only `DayNightService` does.
+- **Server:** `Systems/AtmosphereSounds.luau` attaches a looping 3D `Sound` (`AtmosphereLoop`) to each spawned monster (`MonsterSpawnerService`) and to each bike/car/truck (`VehicleService`, `CarService`; tagged `VehicleEngine`). `MonsterSpawnerService` now also sets the `MonsterId` attribute.
+- **Dead Zone:** fog colour is red-dominant and dark (tested by day, dusk and night), thicker than every other zone.
+- **Known limits:** fog is set on the client each frame, but the server also writes `Lighting` fog during dusk/dawn, so a slight flicker is possible there (not tested; fix would be to give `DayNightService` the zone fog). Day/night amount on the client is stepped by phase (dusk/dawn = 0.5), not smooth. No reverb, no footsteps, no gun sounds for other players beyond the existing `WeaponFired` path.
+- **Tests:** `tests/Atmosphere.spec.luau` (29 tests); `output/test-run.txt` has all 24 specs, 0 failed, 102 src files compiled on the real Luau VM (`node output/luau_run.mjs /tmp/lw "$PWD" <specs>`). The controller and server helper were compiled but **not run** (they need Roblox).
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Upload or choose real audio and replace the `rbxassetid://0` values in `AtmosphereConfig` (music, ambience, howls, monsters, vehicles, weapons). Check licences.
+- [ ] Rojo sync, Play: no Output errors from `AtmosphereController`; a `ZoneColorCorrection` effect appears in Lighting.
+- [ ] Cross each zone border by day and by night, and across dusk and dawn: the music and ambience crossfade audibly, with no hard cut or overlap.
+- [ ] Walk Downtown to Dead Zone: fog thickens and turns dark red, music crossfades at each ring, no cut or overlap.
+- [ ] Day: city ambience in Downtown/Suburbs/Industrial. Night: night bed and distant howls. Wastes/Dead Zone: howls by day too.
+- [ ] Dead Zone fog looks red and dark, thicker than other zones, by day and at night.
+- [ ] Hear a monster growl or its warning stinger before it is in sight (behind a building, in fog). Then approach: the warning stinger plays once, then not again for about 12 s.
+- [ ] Spawned monsters have an audible 3D growl that fades with distance; vehicles have an engine loop whose pitch rises with speed.
+- [ ] Vehicles: engine pitch rises with speed, H plays the horn, and a hard collision plays the crash sound.
+- [ ] Each weapon fires, reloads and hits with its own sound; levels are balanced against music.
+- [ ] Check the dusk/dawn fog for flicker (server and client both write fog) and the look on low graphics settings.
+
+## Main menu, tutorial and onboarding
+
+First minutes in Downtown: a title screen, then three guided steps (find a weapon, survive one night, find a bike), with control tooltips for keyboard/mouse, touch and gamepad. **None of the UI or the server service has run in Roblox Studio.**
+
+| Piece | File | Role |
+|---|---|---|
+| Data | `Configs/Tutorial/TutorialConfig.luau` | step titles and hints, title-screen text, every tooltip per scheme |
+| Rules (pure, no Roblox globals) | `Shared/TutorialRules.luau` | `apply(state, event)`, `skip`, `view`, `schemeFor`, `tooltip`, `tooltipList` |
+| Server | `Systems/TutorialService.luau` | polls pickups, `Workspace.DayPhase`, deaths and bike seats; sends `Remotes.TutorialUpdate`; takes `RequestSkipTutorial`/`TutorialSkip`/`TutorialStart`; started last in `Main.server.luau` |
+| Client | `UI/TitleScreen.client.luau` | Play, Controls page, Skip tutorial |
+| Client | `UI/TutorialHud.client.luau` | step panel with the relevant controls, skip button, "done" banner |
+| Client module | `UI/ControlTooltips.luau` | detects the active scheme (follows the last input type) and draws tooltip rows |
+
+- **Steps:** weapon = any Tool with a `WeaponId` in the Backpack or hand. Night = `DayPhase` reaches `night`, then `dawn`/`day` without dying in between (a downing or death resets that night). Bike = seated in a vehicle model with a `BikeKind` attribute. Events for later steps are ignored until their turn.
+- **Saving:** `tutorialDone` (boolean) is in the save record (`SaveRules`). Records without the field load as `false` (schema version unchanged; tested). Completion or skip calls `SaveService.markDirty` and saves at once. A returning player with `tutorialDone` gets no panel and no Skip button.
+- **Controls added so that every tooltip is true:** previously only mouse and keyboard were bound. Now: fire = mouse 1 / tap / R2; reload = R / on-screen button / L1 (X is the default prompt key); bandage = 4 / button / D-pad down; medkit = 5 / button / D-pad up; bag = Tab / Bag button / Y; equip = 1-3 or click / tap slot / D-pad left-right (cycles); exit bike = F / Exit button / B.
+- **Known limits:** keys 4 and 5 are bandage and medkit, so the keyboard equips slots 1-3 only (slot 4 by click, tap or D-pad); this removed the old key-4 overlap. `TutorialService` always keeps a tutorial bicycle at the marker. Touch "tap to fire" shoots at any unhandled tap.
+- **Tests:** `tests/Tutorial.spec.luau` (28 tests): steps, night/death rules, skip, tooltips for every action and scheme, keys vs. controller bindings (the bound-key list is written by hand in the spec, since the VM cannot read controller scripts), old-save loading and `tutorialDone` round trip.
+
+### Config fields, remotes and attributes
+- **`TutorialConfig`:** `STEPS` (ordered FindWeapon, SurviveNight, FindBike; each has id, title, hint, optional `marker` x/z near DowntownSpawn; SurviveNight has none), `DONE_TITLE`, `DONE_HINT`, `POLL_SECONDS` (1), `HINT_SECONDS` (8), `SKIP_ALLOWED`, `TITLE` (title-screen text), `SCHEMES` (KeyboardMouse, Touch, Gamepad), `ACTIONS`, `TOOLTIPS` (text per scheme and action).
+- **Remotes** (`Remotes/init.luau`): `TutorialUpdate` (server to client, current state), `RequestSkipTutorial` and `TutorialSkip` (client to server, skip; saved at once), `TutorialStart` (client to server, re-sends state; rate-limited to once a second, payload ignored).
+- **Player attribute `TutorialStep`:** `FindWeapon`, `SurviveNight`, `FindBike` or `Done`. Read by `TutorialHud` for the waypoint.
+- **Spawns:** while any player is on FindWeapon or FindBike the service keeps one Common Pistol pickup (`LootService.spawnFixedPickup`) and one Bicycle (`VehicleSpawnerService.spawnTutorialBike`) at the step markers.
+- **Save:** `SaveConfig.DEFAULT_TUTORIAL_DONE = false`.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Rojo sync, Play: title screen shows over the world; Play closes it; Controls shows the list for the device and Back returns.
+- [ ] Skip tutorial (title and panel): the panel disappears; rejoin, panel stays gone (needs a live DataStore, API access on in Studio).
+- [ ] Pick up a weapon: step 1 -> 2. Set `Workspace:SetAttribute("DayPhase","night")` then `"dawn"` in the server console: step 3. Sit on a bicycle: "You are ready" banner.
+- [ ] Get downed during the night: the night restarts.
+- [ ] Device emulator (phone, tablet) and a gamepad: tooltips switch with the last input; touch Reload/Bandage/Medkit buttons appear and do not overlap the thumbstick, jump or hotbar; tap-to-fire works and does not fire when tapping UI.
+- [ ] Gamepad: R2 fires, L1 reloads, D-pad left/right cycles weapons, up/down heals, Y opens bag, B leaves the bike.
+- [ ] PC: all tooltips show R reload, 4/5 heal, Tab bag, F exit bike; they switch to touch/gamepad text when you use that input.
+- [ ] Gamepad: title screen opens with a button selected (SelectedObject) and A presses it.
+- [ ] Touch emulator: title buttons are large enough to tap.
+- [ ] The tutorial pistol and bicycle appear at the markers, `TutorialStep` changes in the Player's attributes, and the waypoint beam points at the marker.
+- [ ] Other HUDs stay hidden until Play or Skip, then appear.
+- [ ] Panel does not overlap the zone banner, hotbar or compass at 1280x720 and on a phone.
+- [ ] Two players: each has their own progress.
