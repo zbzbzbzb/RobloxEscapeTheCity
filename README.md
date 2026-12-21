@@ -79,7 +79,7 @@ Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s
 - **HUD:** `UI/HealthHud.client.luau` (bars, heal progress, downed text; keys 4 = Bandage, 5 = Medkit; Downed banner with bleed-out countdown).
 - **Checkpoints:** `MapBuilder` makes one `Checkpoint_<Zone>` safehouse marker per zone (Downtown to DeadZone) in `Map.Checkpoints`, tagged `Checkpoint`. `SafehouseService` unlocks a safehouse when you get near it and sets `LastCheckpoint`; on respawn `HealthService` moves the character to the last unlocked safehouse (`SafehouseRules.respawnName`), or to `DowntownSpawn` if none. See 'Safehouses and checkpoints'.
 
-**Loot is kept on death (`LOOT_ON_DEATH = "keep"`).** Why: there is no inventory system yet, so dropping has nothing to drop; the map is huge and the core loop is pushing outwards, so losing a legendary gun to a far-away corpse would punish players harshly; and a respawn at the last safehouse already costs time and distance. Armour is worn gear and resets to 0 on respawn. Revisit when inventory exists (`"drop"` is not implemented). Healing items are not consumed yet for the same reason: the server validates and applies them, but there is no stock to decrement.
+**Loot is kept on death (`LOOT_ON_DEATH = "keep"`).** Why: there is no inventory system yet, so dropping has nothing to drop; the map is huge and the core loop is pushing outwards, so losing a legendary gun to a far-away corpse would punish players harshly; and a respawn at the last safehouse already costs time and distance. Armour is worn gear and resets to 0 on respawn. Revisit when inventory exists (`"drop"` is not implemented). Healing items are consumed: `useHealingItem` refuses the heal when `InventoryService.countOf` is 0, and a completed heal removes one item via `InventoryService.consume`. A cancelled heal consumes nothing.
 
 Healing: `UseHealingItem` is accepted only if the name is whitelisted in `HEALING_ITEMS`, the player is alive and not downed, no heal is in progress (busy), the cooldown has passed and health is below max. Any damage (even fully absorbed by armour) cancels a heal in progress.
 
@@ -96,7 +96,7 @@ Remotes (`ReplicatedStorage/Remotes`, all in `NAMES`):
 | `PlayerDowned` | server -> all clients | `userId, downed: bool` |
 | `ReviveRequest` | client -> server | `target: Player`; server runs the `REVIVE_SECONDS` timer and re-checks range/state |
 
-Server API: `HealthService.damage(player, amount, source?)`, `useHealingItem(player, itemName)`, `addArmour(player, amount)`, `revive(target, rescuer?)`. Requests are rate-limited to one per `REQUEST_MIN_INTERVAL`. Checkpoint parts carry a `CheckpointName` attribute.
+Server API: `HealthService.damage(player, amount, source?)`, `useHealingItem(player, itemName)`, `addArmour(player, amount)`, `revive(target, rescuer?)`. Healing needs at least one item and consumes one when the heal completes. Requests are rate-limited to one per `REQUEST_MIN_INTERVAL`. Checkpoint parts carry a `CheckpointName` attribute.
 
 Attributes on Player: `Armour` (number), `Downed` (bool), `Healing` (item name or nil), `LastCheckpoint` (checkpoint part name or nil).
 
@@ -430,7 +430,7 @@ Task 19. Data: `Configs/Loot/LootTablesConfig.luau`. Pure rules (no Roblox globa
 - `LootService.start()` spawns, inside every `workspace.Map.Regions.<Zone>Region_<n>` part, the containers listed below (Crate, Locker, Car, Body) as Parts with a `ProximityPrompt`. The old weapon pickups still spawn.
 - Opening is server-side: the Triggered handler re-checks `LootRules.canPickUp` (range, alive, not downed, not already opened), rolls once, applies each item once, then hides the container. It refills after its kind's timer (`isRespawnReady` is re-checked).
 - Respawn: Crate 300 s, Locker 420 s, Car 600 s, Body 240 s.
-- Items: weapon -> Tool via `makeTool`; ammo -> player attribute `Ammo_<id>`; medkit/bandage -> `HealthService.addHealingItem` (count attribute `Item_<Name>`, not consumed yet); armour -> `HealthService.addArmour`; key -> `Key_<id>`; crafting part -> `Part_<name>` (read by `SuperWeaponService`).
+- Items: weapon -> Tool via `makeTool`; ammo -> player attribute `Ammo_<id>`; medkit/bandage -> `HealthService.addHealingItem` (count attribute `Item_<Name>`; a completed heal consumes one item and healing with 0 is refused); armour -> `HealthService.addArmour`; key -> `Key_<id>`; crafting part -> `Part_<name>` (read by `SuperWeaponService`).
 - Monster drops: `dropMonsterLoot(monsterId, position, level)`. `MonsterSpawnerService` passes the spawned level. The roster drop always applies; higher levels raise ammo quantities, add `floor((level-1)/2)` zone-table items and shift weapon tiers up. Zero tier weights stay zero.
 - Rules: Downtown weapons only Common/Uncommon; DeadZone weapons only Epic/Legendary; Super never rolls; Gate and unknown zones roll nothing.
 
@@ -449,7 +449,6 @@ Task 19. Data: `Configs/Loot/LootTablesConfig.luau`. Pure rules (no Roblox globa
 - [ ] Open a container, wait its respawn time, confirm it refills; check two players cannot both take one roll.
 - [ ] Kill a high-level monster vs a low-level one: more/better drops.
 - [ ] Check containers are not buried in or floating over map blockouts, and replace the plain Parts with art if wanted.
-- [ ] Decide whether healing items should be consumed from `Item_<Name>`.
 
 ## Manual steps (HUMAN)
 These need the Roblox Studio GUI and a Roblox account. They cannot be done on the Linux dev machine or by automation.

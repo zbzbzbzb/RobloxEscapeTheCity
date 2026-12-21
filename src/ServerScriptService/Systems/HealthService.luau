@@ -11,6 +11,8 @@ local Remotes = require(ReplicatedStorage.Remotes)
 local Config = require(ReplicatedStorage.Shared.HealthConfig)
 local HealthMath = require(ReplicatedStorage.Shared.HealthMath)
 local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
+-- No require cycle: InventoryService requires only ReplicatedStorage modules (not HealthService).
+local InventoryService = require(script.Parent.InventoryService)
 
 local DOWNED = Config.DOWNED
 
@@ -156,7 +158,7 @@ function HealthService.addArmour(player: Player, amount: number)
 end
 
 -- Loot hands out healing items as a count attribute "Item_<Name>" (whitelisted by HealthConfig.HEALING_ITEMS).
--- useHealingItem does not consume it yet; this is the single place that writes it.
+-- useHealingItem checks it (InventoryService.countOf) and consumes one on completion; this is the single place that writes it.
 function HealthService.addHealingItem(player: Player, itemName: string, qty: number): boolean
 	if Config.HEALING_ITEMS[itemName] == nil or qty <= 0 then
 		return false
@@ -281,6 +283,9 @@ function HealthService.useHealingItem(player: Player, itemName: any): boolean
 	if state.humanoid.Health >= Config.MAX_HEALTH then
 		return false
 	end
+	if InventoryService.countOf(player, itemName) < 1 then
+		return false -- none in the backpack
+	end
 	state.healToken += 1
 	local token = state.healToken
 	state.healing = itemName
@@ -295,6 +300,9 @@ function HealthService.useHealingItem(player: Player, itemName: any): boolean
 		player:SetAttribute("Healing", nil)
 		if state.humanoid.Health <= 0 or state.downed then
 			return
+		end
+		if InventoryService.consume(player, itemName, 1) < 1 then
+			return -- item was dropped or traded during the heal: no effect
 		end
 		local newHealth = HealthMath.heal(state.humanoid.Health, Config.MAX_HEALTH, item.heal)
 		state.adjusting = true
