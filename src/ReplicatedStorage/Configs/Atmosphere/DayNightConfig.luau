@@ -11,8 +11,8 @@ export type LightingValues = {
 }
 
 local Config = {
-	DAY_SECONDS = 480, -- full daylight
-	NIGHT_SECONDS = 300, -- full night
+	DAY_SECONDS = 300, -- full daylight
+	NIGHT_SECONDS = 480, -- full night
 	DUSK_SECONDS = 30, -- short transition day -> night
 	DAWN_SECONDS = 30, -- short transition night -> day
 
