@@ -329,7 +329,7 @@ end)
 test("slice layout differs from full layout and both keep zone borders surfaced", function()
 	local L = layouts()
 	assert(#L.slice.layout.roads < #L.full.layout.roads)
-	for _, border in ipairs({ 300, 700 }) do -- crossings of the +X arterial with the rings: continuous at the border
+	for _, border in ipairs({ 150, 350 }) do -- crossings of the +X arterial with the rings: continuous at the border
 		for _, key in ipairs({ "full", "slice" }) do
 			local found = false
 			for _, r in ipairs(L[key].layout.roads) do

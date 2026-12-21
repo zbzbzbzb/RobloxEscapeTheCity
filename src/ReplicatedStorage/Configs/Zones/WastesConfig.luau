@@ -3,7 +3,7 @@
 return {
 	name = "Wastes",
 	order = 4,
-	innerHalfSize = 1100,
-	outerHalfSize = 1500,
+	innerHalfSize = 550,
+	outerHalfSize = 750,
 	color = Color3.fromRGB(90,110,60),
 }

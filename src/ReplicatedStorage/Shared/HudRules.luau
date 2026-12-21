@@ -3,13 +3,15 @@
 -- Health/armour, ammo, the night countdown and the boss bar live in their own HUD scripts; not here.
 -- Zone names/order mirror Configs/Zones/*Config (tests/Hud.spec.luau checks they agree).
 
+local ZoneMap = require(script.Parent.ZoneMap)
+
 local HudRules = {}
 
 export type Danger = { level: number, label: string, color: { number } }
 export type Banner = { title: string, subtitle: string, color: { number } }
 export type ExitHint = { bearing: number, cardinal: string, distance: number, text: string }
 
-HudRules.GATE_X = 1800 -- the Gate opening is in the +X wall at z = 0 (ZoneMap.WALL_INNER)
+HudRules.GATE_X = ZoneMap.WALL_INNER -- the Gate opening is in the +X wall at z = 0
 HudRules.GATE_Z = 0
 
 local ZONES: { [string]: { title: string, order: number, color: { number } } } = {

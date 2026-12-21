@@ -30,7 +30,8 @@ local function test(name, fn)
 	end
 end
 
-local WALL_INNER, WALL_OUTER, GATE_WIDTH, W = 1800, 1830, 40, 24
+local ZM = require("../src/ReplicatedStorage/Shared/ZoneMap")
+local WALL_INNER, WALL_OUTER, GATE_WIDTH, W = ZM.WALL_INNER, ZM.WALL_OUTER, ZM.GATE_WIDTH, ZM.ROAD_WIDTH -- derived, not typed
 local SEED = Art.seed
 
 local function roads()

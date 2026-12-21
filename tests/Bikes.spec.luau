@@ -116,9 +116,5 @@ test("canEnter distance, isFlipped, exit sides differ", function()
 	check(B.exitOffset("Driver").x ~= B.exitOffset("Passenger").x, "sides")
 end)
 
-test("spawns reference real kinds", function()
-	for _, s in Cfg.SPAWNS do check(Cfg[s.kind] ~= nil, s.kind) end
-end)
-
 print(passed .. " passed, " .. failed .. " failed")
 if failed > 0 then error("failures") end

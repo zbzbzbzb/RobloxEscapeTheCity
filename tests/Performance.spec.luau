@@ -168,12 +168,12 @@ end)
 -- ===== AI throttle =====
 test("aiHz: falls with distance and is 0 past the last tier", function()
 	local last = math.huge
-	for _, d in ipairs({ 0, 30, 60, 61, 120, 121, 220 }) do
+	for _, d in ipairs({ 0, 30, 60, 61, 120, 121, Cfg.AI_TIERS[#Cfg.AI_TIERS].maxDistance }) do
 		local hz = Perf.aiHz(d)
 		assert(hz > 0 and hz <= last, d)
 		last = hz
 	end
-	eq(Perf.aiHz(221), 0)
+	eq(Perf.aiHz(Cfg.AI_TIERS[#Cfg.AI_TIERS].maxDistance + 1), 0)
 	eq(Perf.aiHz(math.huge), 0)
 	eq(Perf.aiHz(-1), 0)
 	eq(Perf.aiHz(0 / 0), 0)
@@ -181,7 +181,7 @@ test("aiHz: falls with distance and is 0 past the last tier", function()
 end)
 test("aiPeriod: dormant is nil, nearer is shorter", function()
 	eq(Perf.aiPeriod(500), nil)
-	assert(Perf.aiPeriod(10) < Perf.aiPeriod(100) and Perf.aiPeriod(100) < Perf.aiPeriod(200))
+	assert(Perf.aiPeriod(10) < Perf.aiPeriod(100) and Perf.aiPeriod(100) < Perf.aiPeriod(170))
 end)
 test("pathBudgetLeft: stops at the per-frame limit", function()
 	eq(Perf.pathBudgetLeft(0, 3), true)

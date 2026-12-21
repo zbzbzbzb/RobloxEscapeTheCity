@@ -46,10 +46,6 @@ test("validate rejects bad seats, hp, nan, ram, fuel and non-tables", function()
 	check(#M.validate(nil) > 0, "nil")
 end)
 
-test("spawns reference real kinds", function()
-	for _, s in Cfg.SPAWNS do check(Cfg[s.kind] ~= nil and type(s.zone) == "string", s.kind) end
-end)
-
 test("targetSpeed: gradual, capped, reverse slower, coasts to 0", function()
 	local s = M.targetSpeed(0, 1, CAR, 0.1)
 	check(s > 0 and s < CAR.maxSpeed, "step")

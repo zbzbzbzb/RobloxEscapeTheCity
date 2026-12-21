@@ -51,14 +51,6 @@ local BikeConfig = {
 		motorTorque = 22000,
 		bodyColor = { 190, 40, 40 },
 	},
-
-	-- World spawns: kind, zone (position = ring middle on the +Z side, clear of the +X gate road), offset from the zone mid-line.
-	SPAWNS = {
-		{ kind = "Bicycle", zone = "Downtown", x = -40, z = 40 },
-		{ kind = "Bicycle", zone = "Suburbs", x = 0, z = 0 },
-		{ kind = "Motorbike", zone = "Industrial", x = 0, z = 0 },
-		{ kind = "Motorbike", zone = "Wastes", x = 0, z = 0 },
-	},
 }
 
 return BikeConfig

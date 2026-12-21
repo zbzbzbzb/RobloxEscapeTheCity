@@ -5,7 +5,7 @@ return {
 	-- Global settings.
 	TICK_RATE = 8, -- AI updates per monster per second (must be 5-10)
 	SCHEDULER_HZ = 30, -- how often the server scheduler runs; monsters are spread across these frames
-	ACTIVE_RADIUS = 220, -- only monsters within this distance of a player run AI
+	ACTIVE_RADIUS = 180, -- only monsters within this distance of a player run AI
 	REPATH_INTERVAL = 0.75, -- min seconds between PathfindingService calls per monster
 	REPATH_MOVE_DISTANCE = 8, -- also repath only if the target moved this far since the last path
 	WAYPOINT_REACHED = 3, -- studs; a waypoint counts as reached inside this distance
@@ -57,27 +57,27 @@ return {
 		},
 		Wastes_MutantHound = {
 			walkSpeed = 12, chaseSpeed = 26, sightRange = 110, sightAngle = 120, hearingRange = 100,
-			attackRange = 5, attackDamage = 10, attackCooldown = 0.9, giveUpDistance = 200, loseSightTime = 8, wanderRadius = 60,
+			attackRange = 5, attackDamage = 10, attackCooldown = 0.9, giveUpDistance = 180, loseSightTime = 8, wanderRadius = 60,
 		},
 		Wastes_Wraith = {
 			walkSpeed = 10, chaseSpeed = 22, sightRange = 110, sightAngle = 140, hearingRange = 90,
-			attackRange = 6, attackDamage = 20, attackCooldown = 1.0, giveUpDistance = 190, loseSightTime = 9, wanderRadius = 50,
+			attackRange = 6, attackDamage = 20, attackCooldown = 1.0, giveUpDistance = 180, loseSightTime = 9, wanderRadius = 50,
 		},
 		Wastes_Broodmother = {
 			walkSpeed = 8, chaseSpeed = 18, sightRange = 110, sightAngle = 150, hearingRange = 90,
-			attackRange = 9, attackDamage = 45, attackCooldown = 2.0, giveUpDistance = 220, loseSightTime = 12, wanderRadius = 40,
+			attackRange = 9, attackDamage = 45, attackCooldown = 2.0, giveUpDistance = 180, loseSightTime = 12, wanderRadius = 40,
 		},
 		DeadZone_Juggernaut = {
 			walkSpeed = 7, chaseSpeed = 14, sightRange = 120, sightAngle = 110, hearingRange = 90,
-			attackRange = 9, attackDamage = 30, attackCooldown = 2.2, knockback = 55, giveUpDistance = 220, loseSightTime = 10, wanderRadius = 35,
+			attackRange = 9, attackDamage = 30, attackCooldown = 2.2, knockback = 55, giveUpDistance = 180, loseSightTime = 10, wanderRadius = 35,
 		},
 		DeadZone_Wraith = {
 			walkSpeed = 12, chaseSpeed = 24, sightRange = 140, sightAngle = 150, hearingRange = 110,
-			attackRange = 6, attackDamage = 20, attackCooldown = 1.0, giveUpDistance = 240, loseSightTime = 10, wanderRadius = 50,
+			attackRange = 6, attackDamage = 20, attackCooldown = 1.0, giveUpDistance = 180, loseSightTime = 10, wanderRadius = 50,
 		},
 		DeadZone_HiveMother = {
 			walkSpeed = 6, chaseSpeed = 11, sightRange = 130, sightAngle = 160, hearingRange = 110,
-			attackRange = 8, attackDamage = 18, attackCooldown = 1.8, giveUpDistance = 230, loseSightTime = 12, wanderRadius = 25,
+			attackRange = 8, attackDamage = 18, attackCooldown = 1.8, giveUpDistance = 180, loseSightTime = 12, wanderRadius = 25,
 		},
 		DeadZone_Hiveling = {
 			walkSpeed = 12, chaseSpeed = 24, sightRange = 90, sightAngle = 140, hearingRange = 80,
@@ -85,7 +85,7 @@ return {
 		},
 		Gate_Warden = {
 			walkSpeed = 9, chaseSpeed = 20, sightRange = 160, sightAngle = 180, hearingRange = 120,
-			attackRange = 10, attackDamage = 60, attackCooldown = 1.6, giveUpDistance = 300, loseSightTime = 15, wanderRadius = 30,
+			attackRange = 10, attackDamage = 60, attackCooldown = 1.6, giveUpDistance = 180, loseSightTime = 15, wanderRadius = 30,
 		},
 	},
 }

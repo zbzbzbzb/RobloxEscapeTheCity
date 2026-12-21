@@ -5,6 +5,9 @@ local Workspace = game:GetService("Workspace")
 local CollectionService = game:GetService("CollectionService")
 
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
+local MapLayout = require(ReplicatedStorage.Shared.MapLayout)
+local BuildingLayout = require(ReplicatedStorage.Shared.BuildingLayout)
+local FixedPositions = require(ReplicatedStorage.Shared.FixedPositions)
 local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
 local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local PerfRules = require(ReplicatedStorage.Shared.PerfRules)
@@ -31,7 +34,6 @@ local MapBuilder = {}
 local SEED = ArtConfig.seed
 local GROUND_THICKNESS = 4
 local WALL_HEIGHT = 80
-local ROAD_CLEARANCE = 20
 local BUILDINGS_PER_ZONE = { Downtown = 14, Suburbs = 24, Industrial = 16, Wastes = 10, DeadZone = 8 }
 
 local function makePart(name: string, size: Vector3, position: Vector3, color: Color3, parent: Instance, material: Enum.Material?): Part
@@ -114,7 +116,7 @@ local function buildRoads(map: Instance, layout: any)
 	end
 end
 
-local LAMP_SPACING = 120
+local LAMP_SPACING = 60
 local LAMP_HEIGHT = 16
 
 local function makeLamp(name: string, x: number, z: number, parent: Instance, zone: string?)
@@ -161,73 +163,60 @@ local function buildStreetLights(map: Instance, roads: { ZoneMap.Road })
 	end
 end
 
-local function nearRoad(x: number, z: number, halfX: number, halfZ: number, roads: { ZoneMap.Road }): boolean
-	for _, road in roads do
-		if
-			math.abs(x - road.cx) < road.sx / 2 + halfX + ROAD_CLEARANCE
-			and math.abs(z - road.cz) < road.sz / 2 + halfZ + ROAD_CLEARANCE
-		then
-			return true
-		end
-	end
-	return false
-end
-
 local function buildBlockouts(map: Instance, roads: { ZoneMap.Road }): { [string]: { any } }
 	local recorded: { [string]: { any } } = {}
 	local folder = makeContainer("Folder", "Blockouts", map)
 	local rng = Random.new(SEED)
-	for _, cfg in zoneConfigs() do
+	local counts: { [string]: number } = {}
+	local cfgs = zoneConfigs()
+	for _, cfg in cfgs do
+		counts[cfg.name] = PerfRules.buildingCount(cfg.name, BUILDINGS_PER_ZONE[cfg.name] or 8) -- fewer in low-detail zones
+	end
+	-- Pure placement (Shared/BuildingLayout): off roads and off every fixed position, arena and barrier (FixedPositions).
+	local layout = BuildingLayout.place(cfgs, roads, counts, {
+		int = function(a: number, b: number) return rng:NextInteger(a, b) end,
+		num = function(a: number, b: number) return rng:NextNumber(a, b) end,
+	}, FixedPositions.avoidRects())
+	for _, cfg in cfgs do
 		local look = Random.new(ArtRules.zoneSeed(SEED, cfg.order)) -- separate stream: look never shifts the layout
-		local boxes = ZoneMap.getRingBoxes(cfg.name)
-		local wanted = PerfRules.buildingCount(cfg.name, BUILDINGS_PER_ZONE[cfg.name] or 8) -- fewer in low-detail zones
-		local placed, attempts = 0, 0
-		while placed < wanted and attempts < wanted * 30 do
-			attempts += 1
-			local box = boxes[rng:NextInteger(1, #boxes)]
-			local sx, sz = rng:NextInteger(16, 50), rng:NextInteger(16, 50)
-			local height = rng:NextInteger(12, 60)
-			local x = box.cx + rng:NextNumber(-1, 1) * math.max(box.sx / 2 - sx / 2 - 4, 0)
-			local z = box.cz + rng:NextNumber(-1, 1) * math.max(box.sz / 2 - sz / 2 - 4, 0)
-			if not nearRoad(x, z, sx / 2, sz / 2, roads) then
-				placed += 1
-				local pick = ArtRules.pickBuilding(artFor(cfg.name), look)
-				local building = makePart(
-					("%sBuilding_%d"):format(cfg.name, placed),
-					Vector3.new(sx, height, sz),
-					Vector3.new(x, height / 2, z),
-					rgb(pick.wall.color),
-					folder,
-					pick.wall.material
-				)
-				applyLod(building, cfg.name)
-				local roof = makePart(
-					("%sRoof_%d"):format(cfg.name, placed),
-					Vector3.new(sx + 1, 1, sz + 1),
-					Vector3.new(x, height + 0.5, z),
-					rgb(pick.roof.color),
-					folder,
-					pick.roof.material
-				)
-				applyLod(roof, cfg.name)
-				recorded[cfg.name] = recorded[cfg.name] or {}
-				table.insert(recorded[cfg.name], {
-					name = building.Name,
-					x = x,
-					z = z,
-					sx = sx,
-					sy = height,
-					sz = sz,
-					wall = { material = pick.wall.material, color = pick.wall.color },
-					roof = { material = pick.roof.material, color = pick.roof.color },
-				})
-			end
+		for placed, b in layout[cfg.name] or {} do
+			local x, z, sx, sz, height = b.x, b.z, b.sx, b.sz, b.sy
+			local pick = ArtRules.pickBuilding(artFor(cfg.name), look)
+			local building = makePart(
+				("%sBuilding_%d"):format(cfg.name, placed),
+				Vector3.new(sx, height, sz),
+				Vector3.new(x, height / 2, z),
+				rgb(pick.wall.color),
+				folder,
+				pick.wall.material
+			)
+			applyLod(building, cfg.name)
+			local roof = makePart(
+				("%sRoof_%d"):format(cfg.name, placed),
+				Vector3.new(sx + 1, 1, sz + 1),
+				Vector3.new(x, height + 0.5, z),
+				rgb(pick.roof.color),
+				folder,
+				pick.roof.material
+			)
+			applyLod(roof, cfg.name)
+			recorded[cfg.name] = recorded[cfg.name] or {}
+			table.insert(recorded[cfg.name], {
+				name = building.Name,
+				x = x,
+				z = z,
+				sx = sx,
+				sy = height,
+				sz = sz,
+				wall = { material = pick.wall.material, color = pick.wall.color },
+				roof = { material = pick.roof.material, color = pick.roof.color },
+			})
 		end
 	end
 	return recorded
 end
 
-local SPAWN_XZ = { x = 40, z = 40, sx = 12, sz = 12 } -- keep in step with buildSpawn
+local SPAWN_XZ = { x = MapLayout.spawn().x, z = MapLayout.spawn().z, sx = 12, sz = 12 } -- keep in step with buildSpawn
 
 local function protectedAreas(): { any }
 	local sources: any = {
@@ -389,8 +378,9 @@ local function buildWardenArena(map: Instance, layout: any)
 			makePart("ArenaWallX", Vector3.new(half - gap / 2 + 30, 14, 4), Vector3.new(cx + sign * (gap / 2 + (half - gap / 2 + 30) / 2), 7, side * r), color, arena)
 		end
 	end
-	for i, off in { { -50, -50 }, { -50, 50 }, { 50, -50 }, { 50, 50 }, { 0, -70 }, { 0, 70 } } do
-		makePart("ArenaCover_" .. i, Vector3.new(10, 12, 10), Vector3.new(cx + off[1], 6, off[2]), color, arena)
+	-- Cover spots are fractions of the arena radius (the cover blocks themselves stay player-sized).
+	for i, off in { { -0.45, -0.45 }, { -0.45, 0.45 }, { 0.45, -0.45 }, { 0.45, 0.45 }, { 0, -0.64 }, { 0, 0.64 } } do
+		makePart("ArenaCover_" .. i, Vector3.new(10, 12, 10), Vector3.new(cx + off[1] * r, 6, off[2] * r), color, arena)
 	end
 	-- Entry trigger + entry barriers across the 4 entrances; WardenService closes them (CanCollide on)
 	-- while the fight runs and opens them on reset / victory.
@@ -434,7 +424,8 @@ local function buildSpawn(map: Instance)
 	spawn.Name = "DowntownSpawn"
 	spawn.Anchored = true
 	spawn.Size = Vector3.new(12, 1, 12)
-	spawn.Position = Vector3.new(40, 0.5, 40) -- Downtown, clear of the arterial roads
+	local at = MapLayout.spawn()
+	spawn.Position = Vector3.new(at.x, 0.5, at.z) -- Downtown, clear of the arterial roads
 	spawn.Neutral = true
 	spawn.Parent = map
 end
@@ -444,11 +435,11 @@ end
 local function buildCheckpoints(map: Instance)
 	local folder = makeContainer("Folder", "Checkpoints", map)
 	for _, cfg in zoneConfigs() do
-		local mid = (cfg.innerHalfSize + cfg.outerHalfSize) / 2
+		local at = MapLayout.safehouse(cfg.name)
 		local marker = makePart(
 			"Checkpoint_" .. cfg.name,
 			Vector3.new(14, 1, 14),
-			Vector3.new(mid, 0.5, 60),
+			Vector3.new(at.x, 0.5, at.z),
 			Color3.fromRGB(80, 200, 120),
 			folder
 		)

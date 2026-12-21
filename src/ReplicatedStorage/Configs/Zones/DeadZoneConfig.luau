@@ -3,7 +3,7 @@
 return {
 	name = "DeadZone",
 	order = 5,
-	innerHalfSize = 1500,
-	outerHalfSize = 1800,
+	innerHalfSize = 750,
+	outerHalfSize = 900,
 	color = Color3.fromRGB(120,50,50),
 }

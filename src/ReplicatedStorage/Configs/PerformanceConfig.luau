@@ -6,7 +6,7 @@ return {
 	-- The project file must match these two numbers; tests/Performance.spec.luau reads both through the spec runner.
 	STREAMING = {
 		ENABLED = true,
-		TARGET_RADIUS = 1024,
+		TARGET_RADIUS = 512,
 		MIN_RADIUS = 256,
 	},
 
@@ -17,8 +17,8 @@ return {
 		POOL_MAX_PER_ID = 12, -- idle models kept per monster id; extra ones are destroyed
 		POOL_MAX_TOTAL = 40,
 		-- Idle monsters this far from EVERY player are returned to the pool (SpawnConfig.DESPAWN_DISTANCE still
-		-- removes any monster farther than 260).
-		IDLE_DESPAWN_DISTANCE = 170,
+		-- removes any monster farther than 200).
+		IDLE_DESPAWN_DISTANCE = 130,
 		IDLE_STATES = { Idle = true, Wander = true, Return = true },
 		IDLE_SECONDS = 20, -- must have been idle this long (not hurt, not chasing)
 	},
@@ -28,7 +28,7 @@ return {
 	AI_TIERS = {
 		{ maxDistance = 60, hz = 10 },
 		{ maxDistance = 120, hz = 5 },
-		{ maxDistance = 220, hz = 2 },
+		{ maxDistance = 180, hz = 2 },
 	},
 	AI_SCHEDULER_HZ = 30, -- scheduler frames per second; a tier period is SCHEDULER_HZ / hz frames
 	AI_MAX_UPDATES_PER_FRAME = 10,

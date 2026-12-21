@@ -20,14 +20,14 @@ Zones are concentric squares, measured as half-size in studs (max of |x|, |z|):
 
 | Zone | Half-size range |
 |---|---|
-| Downtown | 0-300 |
-| Suburbs | 300-700 |
-| Industrial | 700-1100 |
-| Wastes | 1100-1500 |
-| DeadZone | 1500-1800 |
-| Wall | 1800-1830 (Gate: 40-stud opening in the +X wall, centred on z=0) |
+| Downtown | 0-150 |
+| Suburbs | 150-350 |
+| Industrial | 350-550 |
+| Wastes | 550-750 |
+| DeadZone | 750-900 |
+| Wall | 900-930 (Gate: 40-stud opening in the +X wall, centred on z=0) |
 
-Four 24-stud arterial roads run from the centre to the wall (the +X one passes through the Gate), and a ring road lies on each zone boundary. `Map.Regions` holds invisible `<Zone>Region_<n>` parts with a `ZoneName` attribute for spawning and UI. `default.project.json` enables StreamingEnabled (target radius 1024, min radius 256); `Wall`, `Gate` use Persistent streaming.
+Four 24-stud arterial roads run from the centre to the wall (the +X one passes through the Gate), and a ring road lies on each zone boundary. `Map.Regions` holds invisible `<Zone>Region_<n>` parts with a `ZoneName` attribute for spawning and UI. `default.project.json` enables StreamingEnabled (target radius 512, min radius 256); `Wall`, `Gate` use Persistent streaming.
 
 **[HUMAN]** Open the place in Studio (Rojo connected), press Play, and check the map visually (zones, roads, gate opening, spawn) and its performance (streaming, memory, frame rate with several players). This can't be done on the Linux dev machine.
 
@@ -1059,7 +1059,7 @@ A first-playable mode that limits the existing game to Downtown and Suburbs, so 
 All numbers are in `src/ReplicatedStorage/Configs/PerformanceConfig.luau`. The logic is pure (no Roblox globals) in `Shared/PerfRules.luau` and `Shared/RemoteGuardRules.luau`; the services are thin.
 
 ### Performance
-- **StreamingEnabled** is on in `default.project.json` (target radius 1024, min radius 256). A script cannot set it at run time, so the project file is the source. The numbers repeat `PerformanceConfig.STREAMING`, and `output/test-run.txt` has a check that they match. `Wall`, `Gate` and the arena stay Persistent.
+- **StreamingEnabled** is on in `default.project.json` (target radius 512, min radius 256). A script cannot set it at run time, so the project file is the source. The numbers repeat `PerformanceConfig.STREAMING`, and `output/test-run.txt` has a check that they match. `Wall`, `Gate` and the arena stay Persistent.
 - **Monster caps** (`MonsterSpawnerService`): a global cap (60) and per-zone caps (Downtown 10, Suburbs 14, Industrial 16, Wastes 24, DeadZone 14, Gate 8). They apply to every spawn: natural, Howler calls, Hive Mother broods and Warden summons. They sit on top of the SpawnConfig per-player and server caps, so the lowest limit wins.
 - **Pooling**: a monster that is despawned while alive (far away, night over, owner left) goes to `ServerStorage/MonsterPool` instead of being destroyed. The next spawn of the same id reuses it. Dead monsters are destroyed (a dead Humanoid cannot be revived). The pool has per-id and total limits.
 - **Idle despawn**: a monster that has been Idle/Wander/Return for 20 s, is unhurt, and is more than 170 studs from every player is pooled. The old 260-stud rule still applies to any monster.
@@ -1191,3 +1191,83 @@ The counts come from `MapDetailRules.generate` with the default seed and limits,
 - [ ] Street lamps still stand beside the roads and switch on at dusk.
 - [ ] Zone gates still open and close, and the +X Gate road is level through the opening.
 - [ ] StreamingEnabled: fly or drive outwards. Roads stream in and out with no gaps or flicker at the streaming edge, and the `Wall` and `Gate` stay loaded.
+
+## Map size (halved, task 35)
+The map is half the old width and depth: half-sizes 150 / 350 / 550 / 750 / 900, `ZoneMap.WALL_INNER` = 900 (taken from the Dead Zone config), wall 30 thick, roads 24 wide, Gate opening 40. Fixed positions are not typed: `Shared/MapLayout` works them out from the zone sizes (ring fraction), `Shared/FixedPositions` lists them all, and `Shared/BuildingLayout` keeps buildings off them. Resize by editing the zone configs only.
+
+Re-tuned distances (see `output/SUMMARY-task35.md`): monster spawn 45-90, despawn 200, idle despawn 130, AI active radius 180, give-up max 180, streaming radius 512, vehicle abandon 100, lamp spacing 60, `ROAD_CLEARANCE` 20 (unchanged, player-sized). Spawns are refused near players and inside safehouse radii. The save record is unchanged (version 1): it holds no position, only safehouse and checkpoint names, so an old save respawns at the named safehouse of the new map (`SafehouseRules.respawnName` -> `Checkpoint_<Zone>`, else the spawn); `tests/MapDistances.spec` and `tests/MapLayout.spec` check those points are valid.
+
+Positions (generated from the configs by `FixedPositions.list()`; Warden arena: centre x = 830, radius 60):
+
+**Spawn and safehouses**
+
+| Name | Zone | x | z |
+|---|---|---|---|
+| Spawn | Downtown | 37 | 37 |
+| Safehouse_Downtown | Downtown | 75 | -60 |
+| Safehouse_Suburbs | Suburbs | 250 | -60 |
+| Safehouse_Industrial | Industrial | 450 | -60 |
+| Safehouse_Wastes | Wastes | 650 | -60 |
+| Safehouse_DeadZone | DeadZone | -825 | -60 |
+
+**Vehicle slots**
+
+| Name | Zone | x | z |
+|---|---|---|---|
+| VehicleSlot_Downtown_1 | Downtown | -49 | 60 |
+| VehicleSlot_Downtown_2 | Downtown | 75 | -90 |
+| VehicleSlot_Downtown_3 | Downtown | -100 | -75 |
+| VehicleSlot_Downtown_4 | Downtown | 30 | 109 |
+| VehicleSlot_Suburbs_1 | Suburbs | -176 | 200 |
+| VehicleSlot_Suburbs_2 | Suburbs | 226 | -174 |
+| VehicleSlot_Suburbs_3 | Suburbs | -250 | -226 |
+| VehicleSlot_Suburbs_4 | Suburbs | 276 | 300 |
+| VehicleSlot_Industrial_1 | Industrial | -400 | 426 |
+| VehicleSlot_Industrial_2 | Industrial | 450 | -400 |
+| VehicleSlot_Industrial_3 | Industrial | -476 | -438 |
+| VehicleSlot_Industrial_4 | Industrial | 438 | 500 |
+| VehicleSlot_Wastes_1 | Wastes | -626 | 610 |
+| VehicleSlot_Wastes_2 | Wastes | 600 | -676 |
+| VehicleSlot_Wastes_3 | Wastes | -650 | -600 |
+| VehicleSlot_Wastes_4 | Wastes | 642 | 700 |
+| VehicleSlot_DeadZone_1 | DeadZone | -799 | 825 |
+| VehicleSlot_DeadZone_2 | DeadZone | 825 | -799 |
+| VehicleSlot_DeadZone_3 | DeadZone | -825 | -768 |
+
+**Keycards and keys**
+
+| Name | Zone | x | z |
+|---|---|---|---|
+| KeySpot_FactoryGarageKey_1 | Industrial | -390 | 442 |
+| KeySpot_FactoryGarageKey_2 | Industrial | 460 | -384 |
+| KeySpot_FactoryGarageKey_3 | Industrial | -464 | -454 |
+| KeySpot_DeadZoneBunkerKey_1 | DeadZone | -810 | 810 |
+| KeySpot_DeadZoneBunkerKey_2 | DeadZone | 810 | -810 |
+| KeySpot_DeadZoneBunkerKey_3 | DeadZone | -820 | -783 |
+| KeySpot_WastesDepotKey_1 | Wastes | -616 | 666 |
+| KeySpot_WastesDepotKey_2 | Wastes | 590 | -658 |
+| KeySpot_WastesDepotKey_3 | Wastes | -680 | -616 |
+| KeySpot_SuburbsHouseKey_1 | Suburbs | -174 | 184 |
+| KeySpot_SuburbsHouseKey_2 | Suburbs | 236 | -320 |
+| KeySpot_SuburbsHouseKey_3 | Suburbs | -260 | -210 |
+| KeySpot_SuburbsHouseKey_4 | Suburbs | 288 | 284 |
+| KeySpot_DowntownGarageKey_1 | Downtown | -45 | 90 |
+| KeySpot_DowntownGarageKey_2 | Downtown | 64 | -120 |
+| KeySpot_DowntownGarageKey_3 | Downtown | -90 | -105 |
+| DowntownSuburbs.keyPickup | Downtown | 60 | -45 |
+| IndustrialWastes.keyPickup | Industrial | 450 | 438 |
+| WastesDeadZone.keyPickup | Wastes | -628 | -626 |
+| SuperKey_FoundryKeycard | Industrial | -400 | -376 |
+| SuperKey_WastesKeycard | Wastes | 600 | -576 |
+
+Review fix: `tests/MapLayout.spec` now also checks that no two fixed positions overlap (footprint half sizes; the tutorial bike's own slot and a gate's own parts excepted). Downtown slot 2 moved off the Downtown safehouse (75, -60) and its stash/trader props, Wastes slot 1 off the Railgun bunker, and key spots and one fuel spot were nudged off vehicle slots and parts.
+
+The Suburbs-Industrial gate uses a 4-digit code (notes in Suburbs), the Industrial-Wastes gate uses fuses and a lever, and Wastes-DeadZone a bridge; see `ZoneGatesConfig`.
+
+### [HUMAN] Studio checklist (map size)
+- [ ] Walk Downtown to Suburbs using the keycard route: find the keycard, open the reader at the gate barrier, and pass through without getting stuck.
+- [ ] Toggle the vertical slice switch on and off; zones, gates and spawn are valid in both.
+- [ ] Load an old save (made before this change): the player appears at a valid spot (not in a building, wall or outside the map) and gates opened earlier stay open.
+- [ ] Gate barriers line up with the roads (24 wide) and the Gate opening (40 wide); no gaps beside a barrier.
+- [ ] Monsters never appear next to you or inside a safehouse; the map feels full at night and streaming (512) shows no pop-in at the edges.
+- [ ] Warden arena fits in the Dead Zone ring by the Gate; lamps (spacing 60) and buildings don't overlap roads or fixed items.
