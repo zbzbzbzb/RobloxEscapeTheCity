@@ -852,6 +852,91 @@ Zone music, day/night ambience, howls, monster warnings, vehicle engines, gun so
 - **Server:** `Systems/AtmosphereSounds.luau` attaches a looping 3D `Sound` (`AtmosphereLoop`) to each spawned monster (`MonsterSpawnerService`) and to each bike/car/truck (`VehicleService`, `CarService`; tagged `VehicleEngine`). `MonsterSpawnerService` now also sets the `MonsterId` attribute.
 - **Dead Zone:** fog colour is red-dominant and dark (tested by day, dusk and night), thicker than every other zone.
 - **Known limits:** fog is set on the client each frame, but the server also writes `Lighting` fog during dusk/dawn, so a slight flicker is possible there (not tested; fix would be to give `DayNightService` the zone fog). Day/night amount on the client is stepped by phase (dusk/dawn = 0.5), not smooth. No reverb, no footsteps, no gun sounds for other players beyond the existing `WeaponFired` path.
+
+### Lighting, sky and fog per zone and time of day (task 34)
+Extends the existing system. There is no new module or service, no Sky object and no asset ids. **Nothing here has been seen in Studio.** Only the maths specs and the Luau compile were run, on a machine with no Roblox.
+
+**Config knobs** (all numbers live in the two Atmosphere configs):
+- `Configs/Atmosphere/DayNightConfig.luau`: `DAY_LIGHTING`, `DUSK_LIGHTING`, `NIGHT_LIGHTING`; `PHASE_FX` (Atmosphere, Bloom, SunRays and contrast per day/dusk/night/dawn); `EXPOSURE` (ExposureCompensation per phase); `RANGES` (min/max per property); night floors `MIN_NIGHT_BRIGHTNESS`, `MIN_NIGHT_AMBIENT`, `MIN_NIGHT_OUTDOOR_AMBIENT`, `MIN_FOG_END`, `MIN_CC_BRIGHTNESS`.
+- `Configs/Atmosphere/AtmosphereConfig.luau` `ZONES`: per-zone mood (fog, tint, ambient tint, haze/density, contrast, bloom and sun-ray scale, atmosphere colour) plus a `phases` table with day/dusk/night overrides. Dawn uses the dusk override.
+
+**Code:**
+- `Shared/DayNightMath`: `phaseTarget`/`targetAtTime` give the global look and ease day, dusk, night, dawn, day.
+- `Shared/AtmosphereRules`: `zoneMood(zone, phase)` and `lookAt(zone, phase, k)` blend per zone and clamp into `RANGES` and above the night floors.
+- `DayNightService` writes the global look in its existing 0.25s step and sets `CycleStartedAt`.
+- `AtmosphereController` has one Heartbeat connection. ColorCorrection, Bloom and SunRays are made once at startup. Dusk and dawn retarget in its existing 0.5s block, not every frame.
+- Specs: `tests/Atmosphere.spec.luau` covers every zone x day/dusk/night/dawn at several blend points (fields, `RANGES`, night floors, zone moods, continuity). Run `node output/luau_run.mjs /tmp/lw "$PWD" <specs>`; the result is in `output/test-run.txt`.
+
+### [HUMAN] Lighting checklist (not verifiable on this machine)
+Test each zone at each time of day on **Low** (Graphics Quality 1-3) and **High** (8-10). Jump phases by setting `DayNightConfig` seconds short. For every box check all of these:
+(a) mood matches the zone; (b) at night, monsters, loot and the road are readable; (c) no flicker, banding or fog popping; (d) frame rate holds on a phone or low-end device (no new dips from the effects).
+
+**Downtown** (clear, neutral, safe-feeling)
+- [ ] Downtown / day / low: mood, no flicker, FPS holds.
+- [ ] Downtown / day / high: mood, no flicker, FPS holds.
+- [ ] Downtown / dusk / low: mood, no flicker, FPS holds.
+- [ ] Downtown / dusk / high: mood, no flicker, FPS holds.
+- [ ] Downtown / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Downtown / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Downtown / dawn / low: mood, no flicker, FPS holds.
+- [ ] Downtown / dawn / high: mood, no flicker, FPS holds.
+
+**Suburbs** (quiet and misty (grey, soft, thick low haze))
+- [ ] Suburbs / day / low: mood, no flicker, FPS holds.
+- [ ] Suburbs / day / high: mood, no flicker, FPS holds.
+- [ ] Suburbs / dusk / low: mood, no flicker, FPS holds.
+- [ ] Suburbs / dusk / high: mood, no flicker, FPS holds.
+- [ ] Suburbs / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Suburbs / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Suburbs / dawn / low: mood, no flicker, FPS holds.
+- [ ] Suburbs / dawn / high: mood, no flicker, FPS holds.
+
+**Industrial** (hazy and orange (warm smog))
+- [ ] Industrial / day / low: mood, no flicker, FPS holds.
+- [ ] Industrial / day / high: mood, no flicker, FPS holds.
+- [ ] Industrial / dusk / low: mood, no flicker, FPS holds.
+- [ ] Industrial / dusk / high: mood, no flicker, FPS holds.
+- [ ] Industrial / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Industrial / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Industrial / dawn / low: mood, no flicker, FPS holds.
+- [ ] Industrial / dawn / high: mood, no flicker, FPS holds.
+
+**Wastes** (cold blue-grey, drained colour)
+- [ ] Wastes / day / low: mood, no flicker, FPS holds.
+- [ ] Wastes / day / high: mood, no flicker, FPS holds.
+- [ ] Wastes / dusk / low: mood, no flicker, FPS holds.
+- [ ] Wastes / dusk / high: mood, no flicker, FPS holds.
+- [ ] Wastes / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Wastes / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Wastes / dawn / low: mood, no flicker, FPS holds.
+- [ ] Wastes / dawn / high: mood, no flicker, FPS holds.
+
+**DeadZone** (dark and red (red fog, harsh contrast))
+- [ ] DeadZone / day / low: mood, no flicker, FPS holds.
+- [ ] DeadZone / day / high: mood, no flicker, FPS holds.
+- [ ] DeadZone / dusk / low: mood, no flicker, FPS holds.
+- [ ] DeadZone / dusk / high: mood, no flicker, FPS holds.
+- [ ] DeadZone / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] DeadZone / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] DeadZone / dawn / low: mood, no flicker, FPS holds.
+- [ ] DeadZone / dawn / high: mood, no flicker, FPS holds.
+
+**Gate** (dim red-brown, ominous)
+- [ ] Gate / day / low: mood, no flicker, FPS holds.
+- [ ] Gate / day / high: mood, no flicker, FPS holds.
+- [ ] Gate / dusk / low: mood, no flicker, FPS holds.
+- [ ] Gate / dusk / high: mood, no flicker, FPS holds.
+- [ ] Gate / night / low: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Gate / night / high: mood, no flicker, FPS holds. Night: monsters, loot and road visible.
+- [ ] Gate / dawn / low: mood, no flicker, FPS holds.
+- [ ] Gate / dawn / high: mood, no flicker, FPS holds.
+
+General checks:
+- [ ] Cross each zone boundary by day and by night: the change blends over about 3 s with no snap.
+- [ ] Dusk and dawn ramp smoothly on the client, with no jump when the phase changes.
+- [ ] Sun rays are gone at night. Lamps and muzzle flashes glow, and Bloom/SunRays do not wash out the screen on Low.
+- [ ] Explorer shows exactly one `ZoneColorCorrection`, `ZoneBloom`, `ZoneSunRays` and one Atmosphere under Lighting, and no Sky.
+- [ ] If a night cell is too dark, raise the `MIN_NIGHT_*` floors in `DayNightConfig`.
 - **Tests:** `tests/Atmosphere.spec.luau` (29 tests); `output/test-run.txt` has all 24 specs, 0 failed, 102 src files compiled on the real Luau VM (`node output/luau_run.mjs /tmp/lw "$PWD" <specs>`). The controller and server helper were compiled but **not run** (they need Roblox).
 
 ### [HUMAN] Studio checklist (none of this has run in Roblox)
@@ -1088,3 +1173,21 @@ The counts come from `MapDetailRules.generate` with the default seed and limits,
 - [ ] Low-end phone: FPS stays acceptable in Downtown and Suburbs (the busiest zones), memory does not climb after a long walk, and the Wastes and Dead Zone are lighter than Downtown.
 - [ ] Streaming: with StreamingEnabled, details stream in and out without gaps or errors, and `ModelStreamingMode` is unchanged.
 - [ ] Vertical slice: with the switch on, only Downtown and Suburbs get details. With it off, every zone does, and the same seed gives the same layout in both.
+
+## Roads without z-fighting (task 35)
+
+- `MapArtRules.roadLayout(roads, bands)` is a pure function that returns the final `roads`, `pavements`, `kerbs` and `markings` as rectangles `{kind, road, zone, minX, maxX, minZ, maxZ, yTop, thickness}`. It is the only source: `MapBuilder.buildRoads` builds the road rectangles, and the detail pass (`MapDetailRules`, via `options.layout`) builds pavements, kerbs and markings from the same list. No part is raised by an offset to hide a fight.
+- Ownership: ring roads are laid first (N and S whole, W and E between them), so a ring owns every crossing and every ring corner. The arterials then claim the centre in order (Gate, West, North, South) and stop flush at what is already taken. Roads stay level (top 0.4) and edge to edge, with no gaps.
+- Pavements and kerbs run beside each road piece, stop at the edge of any crossing road, and are cut by each other (kerb wins). Markings (top 0.46, bottom 0.4) sit on one road piece and end 5 studs before its ends, so they never cross a junction.
+- Tests: `tests/MapArt.spec.luau` builds the full map and the slice. It checks that there are no overlaps among road, pavement, kerb and marking pieces, at the same height and at any height. It also checks that the road surface has no gaps at 1-stud samples along and across every road, with the same top height, through the centre, crossings, corners and zone borders. `ZoneMap` now uses `require(script.Parent...)` so the specs can load it, and `luau_run.mjs` gives the MapArt spec a `Color3` stub.
+- Known small cosmetic limit: at outer ring corners the pavement strip has a square notch, because the two sides' strips are not extended into the corner.
+
+**[HUMAN] Studio check** (not run on this machine):
+- [ ] Centre (0, 0): look close up and from far away (fly the camera out about 500 studs). The four arterials meet in one flat surface and nothing flickers. Drive a car and a bike across it.
+- [ ] A ring crossing (for example x = 300, z = 0, where the +X arterial meets the Downtown ring): look close up and from far away. There is no flicker on the road or on the pavements and kerbs beside it, and the pavements stop at the road edge. Drive a car and a bike across it from both directions. There should be no bump.
+- [ ] A ring corner (for example x = 300, z = -300): look close up and from far away. There is no flicker and no gap, and the kerbs meet cleanly. Drive a car and a bike around the corner.
+- [ ] Warden arena (x = 1650, z = 0): the arena floor is cut around the +X Gate road. Look at where the road enters and leaves the floor, close up and from far away: no flicker, no bump; drive a car and a bike through the arena.
+- [ ] Slice switch: repeat the three checks with the vertical slice off and on (`VerticalSliceConfig.ENABLED`). Roads stay connected in both.
+- [ ] Street lamps still stand beside the roads and switch on at dusk.
+- [ ] Zone gates still open and close, and the +X Gate road is level through the opening.
+- [ ] StreamingEnabled: fly or drive outwards. Roads stream in and out with no gaps or flicker at the streaming edge, and the `Wall` and `Gate` stay loaded.

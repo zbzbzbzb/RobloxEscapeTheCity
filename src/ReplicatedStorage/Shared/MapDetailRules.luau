@@ -20,6 +20,8 @@
 -- Rules: every part of a prop must be clear of roads and protected areas, or the whole prop is dropped. Only
 -- Pavement, Kerb and Marking parts may touch roads: Marking lies flat (<= 0.1 high) inside a road; Pavement and Kerb sit
 -- beside it. Free-standing props must also stay off buildings. Parts are capped at `limit` per zone.
+local ArtRules = require(script.Parent.MapArtRules)
+
 local MapDetailRules = {}
 
 MapDetailRules.DEFAULT_MARGIN = 8 -- studs of clearance around every protected point
@@ -249,6 +251,7 @@ local function newCtx(zone: string, seed: number, buildings: { any }, roads: { a
 		seed = seed,
 		buildings = buildings,
 		roads = roads,
+		layout = options.layout,
 		protected = protected,
 		limit = limit,
 		art = art,
@@ -463,35 +466,36 @@ local function props(ctx: any): { [string]: { any } }
 		end
 	end
 	local pave = art.pavement
-	local PW = 5
+	-- Pavement, kerb and marking rectangles come from MapArtRules.roadLayout (already cut at every crossing), so these
+	-- parts never overlap a road or each other. options.layout is built once by MapBuilder; specs may omit it.
+	local layout = ctx.layout or ArtRules.roadLayout(ctx.roads, nil)
+	local function inside(r: any): boolean
+		return inZone((r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2)
+	end
+	local function dims(r: any): (number, number, number, number)
+		return r.maxX - r.minX, r.maxZ - r.minZ, (r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2
+	end
 	if want("Pavement") then
-		local chunk = 20
-		walkRoads(chunk, 0.5 + (PW - 0.5) / 2, function(x, z, alongX, _, _)
-			local size = if alongX then { chunk, 0.5, PW - 0.5 } else { PW - 0.5, 0.5, chunk }
-			emit("Pavement", { part(ctx, { group = "Pavement", sub = "Slab", size = size, pos = { x, 0.25, z }, color = pave.color, material = pave.material, flat = true }) })
-		end)
+		for _, r in layout.pavements do
+			if inside(r) then
+				local sx, sz, x, z = dims(r)
+				emit("Pavement", { part(ctx, { group = "Pavement", sub = "Slab", size = { sx, r.thickness, sz }, pos = { x, r.thickness / 2, z }, color = pave.color, material = pave.material, flat = true }) })
+			end
+		end
 	end
 	if want("Kerb") then
-		local chunk = 20
-		walkRoads(chunk, 0.25, function(x, z, alongX, _, _)
-			local size = if alongX then { chunk, 0.7, 0.5 } else { 0.5, 0.7, chunk }
-			emit("Kerb", { part(ctx, { group = "Kerb", sub = "Stone", size = size, pos = { x, 0.35, z }, color = shade(pave.color, 0.8), material = pave.material, flat = true }) })
-		end)
+		for _, r in layout.kerbs do
+			if inside(r) then
+				local sx, sz, x, z = dims(r)
+				emit("Kerb", { part(ctx, { group = "Kerb", sub = "Stone", size = { sx, r.thickness, sz }, pos = { x, r.thickness / 2, z }, color = shade(pave.color, 0.8), material = pave.material, flat = true }) })
+			end
+		end
 	end
 	if want("Marking") then
-		for _, r in ctx.roads do
-			local alongX = r.sx >= r.sz
-			local len = if alongX then r.sx else r.sz
-			local c = if alongX then r.cx else r.cz
-			local t = c - len / 2 + 8
-			local colour = if r.kind == "Arterial" then { 235, 200, 60 } else { 235, 235, 225 }
-			while t < c + len / 2 - 8 do
-				local x, z = if alongX then t else r.cx, if alongX then r.cz else t
-				if inZone(x, z) then
-					local size = if alongX then { 6, 0.06, 0.4 } else { 0.4, 0.06, 6 }
-					emit("Marking", { part(ctx, { group = "Marking", sub = "Dash", size = size, pos = { x, 0.43, z }, color = colour, materialName = "Concrete", flat = true }) })
-				end
-				t += 16
+		for _, r in layout.markings do
+			if inside(r) then
+				local sx, sz, x, z = dims(r)
+				emit("Marking", { part(ctx, { group = "Marking", sub = "Dash", size = { sx, r.thickness, sz }, pos = { x, r.yTop - r.thickness / 2, z }, color = r.color, materialName = "Concrete", flat = true }) })
 			end
 		end
 	end

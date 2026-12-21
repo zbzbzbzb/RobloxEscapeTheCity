@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Atmosphere"):WaitForChild("AtmosphereConfig"))
 local Rules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AtmosphereRules"))
+local DayNightMath = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DayNightMath"))
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
 local Vehicles = ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Vehicles")
 local CarConfig = require(Vehicles:WaitForChild("CarConfig"))
@@ -28,52 +29,94 @@ local function isReal(id: any): boolean
 	return type(id) == "string" and id ~= "" and id ~= Config.PLACEHOLDER
 end
 
-local function rgb(c: { number }): Color3
-	return Color3.fromRGB(math.round(c[1]), math.round(c[2]), math.round(c[3]))
-end
-
--- ===== Fog and colour (client-local; blended smoothly) =====
+-- ===== Lighting look (client-local; blended smoothly) =====
+-- Fog, ambient, Atmosphere, ColorCorrection, Bloom and SunRays for the current zone and phase. The target look is
+-- computed by Rules.safeLook only when the zone or phase changes; the per-frame step just blends a flat number array.
+-- The three effects are created once, here, never in the per-frame function. All numbers live in the Atmosphere configs.
 local cc = Instance.new("ColorCorrectionEffect")
 cc.Name = "ZoneColorCorrection"
 cc.Parent = Lighting
 
-local fogColor: { number }? = nil
-local fogStart, fogEnd = 0, 0
-local ccTint: { number } = { 255, 255, 255 }
-local ccSat, ccBright = 0, 0
+local bloom = Instance.new("BloomEffect")
+bloom.Name = "ZoneBloom"
+bloom.Parent = Lighting
+
+local sunRays = Instance.new("SunRaysEffect")
+sunRays.Name = "ZoneSunRays"
+sunRays.Parent = Lighting
+
+-- The server creates the Atmosphere; wait briefly, and make one only if it never arrives.
+local atmosphere: Atmosphere = Lighting:FindFirstChildOfClass("Atmosphere") or Lighting:WaitForChild("Atmosphere", 5) :: any
+if not atmosphere then
+	atmosphere = Instance.new("Atmosphere")
+	atmosphere.Parent = Lighting
+end
+
+local I = Rules.LOOK_INDEX
+local current: { number }? = nil
+local target: { number } = {}
+local settled = false -- true once the blend reached the target and it was written; no property writes until retarget
+
+-- Progress (0..1) through the current phase, from the server's cycle start; 0 if unknown.
+local function phaseProgress(): number
+	local started = Workspace:GetAttribute("CycleStartedAt")
+	if type(started) ~= "number" then
+		return 0
+	end
+	local p, into, len = DayNightMath.locate(Workspace:GetServerTimeNow() - started)
+	if p ~= phase or len <= 0 then
+		return 0
+	end
+	return into / len
+end
+
+local function retarget()
+	target = Rules.packLook(Rules.lookAt(zone, phase, phaseProgress()))
+	settled = false
+	if not current then
+		current = table.clone(target)
+	end
+end
+
+local function col(v: { number }, i: number): Color3
+	return Color3.fromRGB(math.round(v[i]), math.round(v[i + 1]), math.round(v[i + 2]))
+end
 
 local function updateFog(dt: number)
-	local night = Rules.nightAmountForPhase(phase)
-	local target = Rules.fog(zone, night)
-	local corr = Rules.colorCorrection(zone, night)
-	if not fogColor then
-		fogColor, fogStart, fogEnd = target.color, target.start, target.finish
-		ccTint, ccSat, ccBright = corr.tint, corr.saturation, corr.brightness
-	else
-		local k = math.clamp(dt / Config.ZONE_BLEND_SECONDS, 0, 1)
-		local fc = fogColor
-		fogColor = {
-			fc[1] + (target.color[1] - fc[1]) * k,
-			fc[2] + (target.color[2] - fc[2]) * k,
-			fc[3] + (target.color[3] - fc[3]) * k,
-		}
-		fogStart += (target.start - fogStart) * k
-		fogEnd += (target.finish - fogEnd) * k
-		ccTint = {
-			ccTint[1] + (corr.tint[1] - ccTint[1]) * k,
-			ccTint[2] + (corr.tint[2] - ccTint[2]) * k,
-			ccTint[3] + (corr.tint[3] - ccTint[3]) * k,
-		}
-		ccSat += (corr.saturation - ccSat) * k
-		ccBright += (corr.brightness - ccBright) * k
+	local cur = current
+	if not cur or settled then
+		return
 	end
-	-- Client-local fog. The server also writes fog while dusk/dawn change it; this runs every frame so it wins locally.
-	Lighting.FogColor = rgb(fogColor :: { number })
-	Lighting.FogStart = fogStart
-	Lighting.FogEnd = fogEnd
-	cc.TintColor = rgb(ccTint)
-	cc.Saturation = ccSat
-	cc.Brightness = ccBright
+	local worst = Rules.blendPacked(cur, target, math.clamp(dt / Config.ZONE_BLEND_SECONDS, 0, 1))
+	if worst < Config.BLEND_SETTLED_EPSILON then
+		for i = 1, #target do
+			cur[i] = target[i]
+		end
+		settled = true
+	end
+	Lighting.ExposureCompensation = cur[I.exposure]
+	-- Client-local, zone-tinted on top of the server's global phase look; this runs every frame so it wins locally.
+	Lighting.Ambient = col(cur, I.ambient)
+	Lighting.OutdoorAmbient = col(cur, I.outdoorAmbient)
+	Lighting.Brightness = cur[I.brightness]
+	Lighting.FogColor = col(cur, I.fogColor)
+	Lighting.FogStart = cur[I.fogStart]
+	Lighting.FogEnd = cur[I.fogEnd]
+	cc.TintColor = col(cur, I.ccTint)
+	cc.Saturation = cur[I.ccSaturation]
+	cc.Brightness = cur[I.ccBrightness]
+	cc.Contrast = cur[I.ccContrast]
+	atmosphere.Density = cur[I.density]
+	atmosphere.Offset = cur[I.offset]
+	atmosphere.Color = col(cur, I.atmoColor)
+	atmosphere.Decay = col(cur, I.decay)
+	atmosphere.Glare = cur[I.glare]
+	atmosphere.Haze = cur[I.haze]
+	bloom.Intensity = cur[I.bloomIntensity]
+	bloom.Size = cur[I.bloomSize]
+	bloom.Threshold = cur[I.bloomThreshold]
+	sunRays.Intensity = cur[I.sunRaysIntensity]
+	sunRays.Spread = cur[I.sunRaysSpread]
 end
 
 -- ===== Music and ambience (two-slot crossfade) =====
@@ -271,6 +314,7 @@ end
 
 local function onChange()
 	readState()
+	retarget()
 	refreshSounds()
 end
 
@@ -279,12 +323,14 @@ Workspace:GetAttributeChangedSignal("DayPhase"):Connect(onChange)
 Remotes.ZoneChanged.OnClientEvent:Connect(function(newZone: any)
 	if type(newZone) == "string" then
 		zone = newZone
+		retarget()
 		refreshSounds()
 	end
 end)
 Remotes.PhaseChanged.OnClientEvent:Connect(function(newPhase: any)
 	if type(newPhase) == "string" then
 		phase = newPhase
+		retarget()
 		refreshSounds()
 	end
 end)
@@ -299,6 +345,9 @@ RunService.Heartbeat:Connect(function(dt)
 	if sinceSlow >= 0.5 then
 		sinceSlow = 0
 		local now = os.clock()
+		if phase == "dusk" or phase == "dawn" then
+			retarget() -- follow the server's smooth ramp; the per-frame blend eases between these steps
+		end
 		stepHowls(now)
 		stepWarnings(now)
 		stepEngines()

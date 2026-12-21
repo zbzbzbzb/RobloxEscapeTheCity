@@ -1,13 +1,12 @@
 --!strict
 -- Pure maths for the concentric-square zone layout. No Instances are created here.
-local Configs = script.Parent.Parent.Configs.Zones
 
 local ZONE_CONFIGS = {
-	require(Configs.DowntownConfig),
-	require(Configs.SuburbsConfig),
-	require(Configs.IndustrialConfig),
-	require(Configs.WastesConfig),
-	require(Configs.DeadZoneConfig),
+	require(script.Parent.Parent.Configs.Zones.DowntownConfig),
+	require(script.Parent.Parent.Configs.Zones.SuburbsConfig),
+	require(script.Parent.Parent.Configs.Zones.IndustrialConfig),
+	require(script.Parent.Parent.Configs.Zones.WastesConfig),
+	require(script.Parent.Parent.Configs.Zones.DeadZoneConfig),
 }
 
 local WALL_INNER = 1800

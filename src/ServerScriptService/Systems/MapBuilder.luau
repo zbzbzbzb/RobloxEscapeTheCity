@@ -31,7 +31,6 @@ local MapBuilder = {}
 local SEED = ArtConfig.seed
 local GROUND_THICKNESS = 4
 local WALL_HEIGHT = 80
-local ROAD_THICKNESS = 0.4
 local ROAD_CLEARANCE = 20
 local BUILDINGS_PER_ZONE = { Downtown = 14, Suburbs = 24, Industrial = 16, Wastes = 10, DeadZone = 8 }
 
@@ -95,32 +94,23 @@ local function zoneBands(): { any }
 	return bands
 end
 
-local function buildRoads(map: Instance, roads: { ZoneMap.Road })
-	-- Pavements and kerbs now come from the detail pass (MapDetailRules), so none are built here (no z-fighting).
+-- Builds exactly the road rectangles of MapArtRules.roadLayout: no two overlap, all tops at ROAD_THICKNESS.
+-- Pavements, kerbs and markings come from the same layout via the detail pass.
+local function buildRoads(map: Instance, layout: any)
 	local folder = makeContainer("Folder", "Roads", map)
-	local bands = zoneBands()
-	for _, road in roads do
-		local alongX = road.sx >= road.sz
-		local pieces
-		local ringZone = ArtRules.ringZone(road.name)
-		if ringZone then
-			pieces = { { zone = ringZone, c = if alongX then road.cx else road.cz, len = if alongX then road.sx else road.sz } }
-		else
-			pieces = ArtRules.splitByZone(road, bands)
-		end
-		local width = if alongX then road.sz else road.sx
-		local fixedC = if alongX then road.cz else road.cx
-		for i, piece in pieces do
-			local art = artFor(piece.zone)
-			local function box(across: number, w: number): (Vector3, Vector3)
-				local size = if alongX then Vector3.new(piece.len, ROAD_THICKNESS, w) else Vector3.new(w, ROAD_THICKNESS, piece.len)
-				local pos = if alongX then Vector3.new(piece.c, ROAD_THICKNESS / 2, fixedC + across) else Vector3.new(fixedC + across, ROAD_THICKNESS / 2, piece.c)
-				return size, pos
-			end
-			local size, pos = box(0, width)
-			local part = makePart(("%s_%d"):format(road.name, i), size, pos, rgb(art.road.color), folder, art.road.material)
-			part.CastShadow = false
-		end
+	local counts: { [string]: number } = {}
+	for _, r in layout.roads do
+		counts[r.road] = (counts[r.road] or 0) + 1
+		local art = artFor(r.zone)
+		local part = makePart(
+			("%s_%d"):format(r.road, counts[r.road]),
+			Vector3.new(r.maxX - r.minX, r.thickness, r.maxZ - r.minZ),
+			Vector3.new((r.minX + r.maxX) / 2, r.yTop - r.thickness / 2, (r.minZ + r.maxZ) / 2),
+			rgb(art.road.color),
+			folder,
+			art.road.material
+		)
+		part.CastShadow = false
 	end
 end
 
@@ -306,7 +296,7 @@ local function detailPart(def: any, parent: Instance, zone: string)
 end
 
 -- One Details folder per built zone, capped by PerformanceConfig.detailPartLimits. Returns the part count per zone.
-local function buildDetails(map: Instance, roads: { ZoneMap.Road }, buildings: { [string]: { any } }): { [string]: number }
+local function buildDetails(map: Instance, roads: { ZoneMap.Road }, buildings: { [string]: { any } }, layout: any): { [string]: number }
 	local counts: { [string]: number } = {}
 	local protected = protectedAreas()
 	local detailRoot = makeContainer("Folder", "Details", map) -- Map.Details.<Zone>
@@ -316,6 +306,7 @@ local function buildDetails(map: Instance, roads: { ZoneMap.Road }, buildings: {
 		local result = DetailRules.generate(cfg.name, SEED, buildings[cfg.name] or {}, roads, protected, limit, {
 			art = artFor(cfg.name),
 			bounds = { inner = cfg.innerHalfSize, outer = cfg.outerHalfSize },
+			layout = layout,
 			castShadow = PerfRules.lodSettings(cfg.name).castShadow,
 		})
 		local folder = makeContainer("Folder", cfg.name, detailRoot)
@@ -373,12 +364,22 @@ end
 
 -- Warden arena in the Dead Zone before the gate: a ring of low barrier walls (with 4 entrances), cover pillars
 -- inside, and a floor marker. Greybox only; cover is spread so players can break line of sight from the Warden.
-local function buildWardenArena(map: Instance)
+local function buildWardenArena(map: Instance, layout: any)
 	local WardenConfig = require(ReplicatedStorage.Configs.Monsters.WardenConfig)
 	local arena = makeContainer("Model", "GateArena", map, true)
 	local cx, r = WardenConfig.ARENA_CENTER_X, WardenConfig.ARENA_RADIUS
-	local floor = makePart("ArenaFloor", Vector3.new(2 * r, 0.4, 2 * r), Vector3.new(cx, 0.2, 0), Color3.fromRGB(60, 30, 30), arena, Enum.Material.Slate)
-	floor.CanCollide = false
+	-- Floor pieces come from MapArtRules.arenaFloor: cut around the Gate road so nothing shares its top face.
+	for i, f in ArtRules.arenaFloor(cx, r, layout) do
+		local floor = makePart(
+			"ArenaFloor_" .. i,
+			Vector3.new(f.maxX - f.minX, f.thickness, f.maxZ - f.minZ),
+			Vector3.new((f.minX + f.maxX) / 2, f.yTop - f.thickness / 2, (f.minZ + f.maxZ) / 2),
+			Color3.fromRGB(60, 30, 30),
+			arena,
+			Enum.Material.Slate
+		)
+		floor.CanCollide = false
+	end
 	local color = Color3.fromRGB(80, 80, 85)
 	local seg, gap = 2 * r - 60, 30 -- each side is two walls with a 30-stud entrance in the middle
 	local half = (seg) / 2
@@ -468,14 +469,15 @@ function MapBuilder.build(): Instance?
 	local map = Instance.new("Model")
 	map.Name = "Map"
 	local roads = SliceRules.clipRoads(SliceConfig, ZoneMap.getRoadSegments(), ZoneMap.ZONE_CONFIGS, ZoneMap.ROAD_WIDTH / 2)
+	local layout = ArtRules.roadLayout(roads, zoneBands())
 	buildGround(map)
-	buildRoads(map, roads)
+	buildRoads(map, layout)
 	buildStreetLights(map, roads)
 	local buildings = buildBlockouts(map, roads)
-	buildDetails(map, roads, buildings)
+	buildDetails(map, roads, buildings, layout)
 	if SliceRules.buildsOuterWorld(SliceConfig) then
 		buildWallAndGate(map)
-		buildWardenArena(map)
+		buildWardenArena(map, layout)
 	end
 	buildRegions(map)
 	buildSpawn(map)
