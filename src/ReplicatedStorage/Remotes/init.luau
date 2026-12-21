@@ -38,6 +38,11 @@ local NAMES = {
 	"RequestSkipTutorial",
 	"TutorialSkip",
 	"TutorialStart",
+	"PartyInvite",
+	"PartyRespond",
+	"PartyLeave",
+	"PartyUpdate",
+	"PartyJoin",
 }
 
 local container = script

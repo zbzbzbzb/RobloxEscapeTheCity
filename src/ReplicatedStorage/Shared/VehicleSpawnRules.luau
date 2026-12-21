@@ -247,6 +247,18 @@ function Rules.hasKey(attrs: any, keyId: string?): boolean
 	return attrs["Key_" .. keyId] == true
 end
 
+-- Key gate for one seat. Driver: needs the key. Passenger: needs the key OR a keyed party member already
+-- aboard (`keyedPartyAboard`). A solo player without the key is always refused.
+function Rules.canRide(attrs: any, keyId: string?, isDriver: boolean, keyedPartyAboard: boolean): boolean
+	if type(keyId) ~= "string" or keyId == "" then
+		return true
+	end
+	if Rules.hasKey(attrs, keyId) then
+		return true
+	end
+	return isDriver == false and keyedPartyAboard == true
+end
+
 -- New fuel after adding `amount`, clamped to [0, tankSize]. Bad amount adds nothing.
 function Rules.refuel(fuel: number, amount: number, tankSize: number): number
 	if not num(tankSize) or tankSize <= 0 then
