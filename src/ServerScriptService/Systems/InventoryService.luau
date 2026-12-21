@@ -19,6 +19,8 @@ local HealthConfig = require(ReplicatedStorage.Shared.HealthConfig)
 local InventoryRules = require(ReplicatedStorage.Shared.InventoryRules)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local SuperWeaponSources = require(ReplicatedStorage.Configs.Weapons.SuperWeaponSources)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local MIN_REQUEST_INTERVAL = 0.15 -- seconds between requests per player per remote
 local DROP_FORWARD = 4 -- studs in front of the player
@@ -430,9 +432,9 @@ function InventoryService.start()
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)
 	end
-	Remotes.EquipSlot.OnServerEvent:Connect(onEquipSlot)
-	Remotes.MoveSlot.OnServerEvent:Connect(onMoveSlot)
-	Remotes.DropSlot.OnServerEvent:Connect(onDropSlot)
+	RemoteGuard.connect(Remotes.EquipSlot, { GuardRules.isInt(1, 64) }, onEquipSlot)
+	RemoteGuard.connect(Remotes.MoveSlot, { GuardRules.isString(16), GuardRules.isInt(1, 64), GuardRules.isInt(1, 64) }, onMoveSlot)
+	RemoteGuard.connect(Remotes.DropSlot, { GuardRules.isString(16), GuardRules.isInt(1, 64), GuardRules.optional(GuardRules.isInt(1, 9999)) }, onDropSlot)
 end
 
 return InventoryService

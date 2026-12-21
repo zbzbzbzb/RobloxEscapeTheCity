@@ -14,6 +14,8 @@ local Config = require(ReplicatedStorage.Configs.Tutorial.TutorialConfig)
 local SaveService = require(script.Parent.SaveService)
 local LootService = require(script.Parent.LootService)
 local VehicleSpawnerService = require(script.Parent.VehicleSpawnerService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local TutorialService = {}
 
@@ -211,9 +213,9 @@ function TutorialService.start()
 	end
 	started = true
 	SaveService.registerHook("tutorial", applySave, exportSave)
-	Remotes.RequestSkipTutorial.OnServerEvent:Connect(onSkip)
-	Remotes.TutorialSkip.OnServerEvent:Connect(onSkip)
-	Remotes.TutorialStart.OnServerEvent:Connect(onStart)
+	RemoteGuard.connect(Remotes.RequestSkipTutorial, {}, onSkip)
+	RemoteGuard.connect(Remotes.TutorialSkip, {}, onSkip)
+	RemoteGuard.connect(Remotes.TutorialStart, {}, onStart)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	for _, p in Players:GetPlayers() do
 		onPlayerAdded(p)

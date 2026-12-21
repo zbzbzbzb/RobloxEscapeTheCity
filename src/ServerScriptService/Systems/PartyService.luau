@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Remotes = require(ReplicatedStorage.Remotes)
 local PartyRules = require(ReplicatedStorage.Shared.PartyRules)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local PartyService = {}
 
@@ -55,7 +57,7 @@ function PartyService.start()
 		return
 	end
 	started = true
-	Remotes.PartyInvite.OnServerEvent:Connect(function(player: Player, target: any)
+	RemoteGuard.connect(Remotes.PartyInvite, { RemoteGuard.isPlayer }, function(player: Player, target: any)
 		if typeof(target) ~= "Instance" or not target:IsA("Player") or target.Parent ~= Players then
 			return
 		end
@@ -67,7 +69,7 @@ function PartyService.start()
 		Remotes.PartyUpdate:FireClient(target, nil, nil, "invited", player.UserId)
 		broadcast({ player.UserId })
 	end)
-	Remotes.PartyRespond.OnServerEvent:Connect(function(player: Player, accept: any)
+	RemoteGuard.connect(Remotes.PartyRespond, { GuardRules.isBool }, function(player: Player, accept: any)
 		if type(accept) ~= "boolean" then
 			return
 		end
@@ -82,9 +84,9 @@ function PartyService.start()
 		end
 		broadcast(memberIds(player))
 	end)
-	Remotes.PartyLeave.OnServerEvent:Connect(leave)
+	RemoteGuard.connect(Remotes.PartyLeave, {}, leave)
 	-- Teleport next to a living, not-downed teammate in this server (cooldown in PartyRules).
-	Remotes.PartyJoin.OnServerEvent:Connect(function(player: Player, target: any)
+	RemoteGuard.connect(Remotes.PartyJoin, { RemoteGuard.isPlayer }, function(player: Player, target: any)
 		if typeof(target) ~= "Instance" or not target:IsA("Player") or target.Parent ~= Players then
 			return
 		end

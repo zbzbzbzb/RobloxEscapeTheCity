@@ -19,6 +19,8 @@ local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local ZoneService = require(script.Parent.ZoneService)
 local SaveService = require(script.Parent.SaveService)
 local SaveRules = require(ReplicatedStorage.Shared.SaveRules)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local started = false
 local worldOpen: { [string]: boolean } = {}
@@ -526,7 +528,13 @@ function ZoneGateService.start()
 	ZoneService.ZoneChanged:Connect(function(player: Player, newZone: string, _old: string?)
 		ZoneGateService.enforce(player, newZone)
 	end)
-	Remotes.SubmitGateCode.OnServerEvent:Connect(onSubmitCode)
+	-- The keypad position is the object the call names, so RemoteGuard checks reach before onSubmitCode runs.
+	RemoteGuard.connect(Remotes.SubmitGateCode, { GuardRules.isString(16), GuardRules.isString(8) }, onSubmitCode, {
+		target = function(_: Player, args: { any }): Vector3?
+			local part = controls[args[1] :: string]
+			return if part then part.Position else nil
+		end,
+	})
 	Players.PlayerRemoving:Connect(function(player)
 		takenKeys[player] = nil
 		lastAction[player] = nil

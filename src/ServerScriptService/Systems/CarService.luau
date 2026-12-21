@@ -22,6 +22,8 @@ local MonsterAiService = require(script.Parent.MonsterAiService)
 local VehicleAccess = require(script.Parent.VehicleAccess)
 local AtmosphereSounds = require(script.Parent.AtmosphereSounds)
 local Rules = require(ReplicatedStorage.Shared.VehicleSpawnRules)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local CarService = {}
 
@@ -687,7 +689,7 @@ function CarService.start()
 	end
 	MonsterAiService.setVehicleHitHandler(onMonsterHit)
 	-- Exit requests are handled by whichever service owns the seat (VehicleService ignores a seat it does not know).
-	Remotes.RequestExitVehicle.OnServerEvent:Connect(function(player: Player)
+	RemoteGuard.connect(Remotes.RequestExitVehicle, {}, function(player: Player)
 		exitPlayer(player)
 	end)
 	local acc, push = 0, 0

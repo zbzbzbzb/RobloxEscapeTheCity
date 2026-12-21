@@ -1,6 +1,6 @@
 --!strict
--- Server monster AI runner. One Heartbeat loop; each registered monster is updated ~TICK_RATE times/s,
--- staggered across frames, and only when a living player is within ACTIVE_RADIUS.
+-- Server monster AI runner. One Heartbeat loop; each registered monster is updated at a rate that falls with its distance
+-- to the nearest living player (PerformanceConfig.AI_TIERS), staggered across frames; far monsters are dormant.
 -- Decisions are made by Shared/MonsterBrain (pure); this file gathers facts and carries out actions.
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -18,6 +18,8 @@ local EliteRules = require(ReplicatedStorage.Shared.EliteRules)
 local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterConfig)
 local HealthService = require(script.Parent.HealthService)
 local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
+local PerfRules = require(ReplicatedStorage.Shared.PerfRules)
+local PerfConfig = require(ReplicatedStorage.Configs.PerformanceConfig)
 
 type Monster = {
 	model: Model,
@@ -197,11 +199,18 @@ local function stopMoving(m: Monster)
 end
 
 -- Path to a point; pcall guards the engine call. Falls back to a straight MoveTo.
+local pathsUsed = 0 -- ComputeAsync calls this frame (reset each tick)
+
 local function moveToward(m: Monster, dest: Vector3, now: number)
 	local needNew = m.waypoints == nil
 		or m.lastPathTarget == nil
 		or (dest - m.lastPathTarget).Magnitude > AiConfig.REPATH_MOVE_DISTANCE
-	if needNew and now - m.lastPathAt >= AiConfig.REPATH_INTERVAL then
+	if
+		needNew
+		and now - m.lastPathAt >= AiConfig.REPATH_INTERVAL
+		and PerfRules.pathBudgetLeft(pathsUsed, PerfConfig.AI_MAX_PATHS_PER_FRAME)
+	then
+		pathsUsed += 1
 		m.lastPathAt = now
 		m.lastPathTarget = dest
 		local path = PathfindingService:CreatePath(AiConfig.PATH_AGENT)
@@ -513,23 +522,43 @@ local function frameUpdate()
 	if count == 0 then
 		return
 	end
-	local period = MonsterBrain.updatePeriod(AiConfig.SCHEDULER_HZ, AiConfig.TICK_RATE)
-	local due = MonsterBrain.dueIndices(count, frame, period, AiConfig.MAX_UPDATES_PER_FRAME)
-	if #due == 0 then
-		return
-	end
-	local players = collectPlayers()
+	-- Throttle by distance (PerformanceConfig.AI_TIERS): near monsters update often, far ones rarely, and monsters
+	-- beyond the last tier are dormant. A per-frame budget keeps a crowd from spiking one frame.
 	local positions = {}
-	for _, e in players do
-		if e.alive then
-			table.insert(positions, e.pos)
+	for _, p in Players:GetPlayers() do
+		local ch = p.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+		if hum and hum.Health > 0 and hrp and hrp:IsA("BasePart") then
+			table.insert(positions, hrp.Position)
 		end
 	end
-	-- Snapshot the monsters first: updating may unregister (shifts indices).
 	local batch: { Monster } = {}
-	for _, idx in due do
-		batch[#batch + 1] = monsters[idx]
+	local dormant: { Monster } = {}
+	for i = 1, count do
+		local m = monsters[i]
+		local nearest = math.huge
+		for _, pp in positions do
+			nearest = math.min(nearest, (m.root.Position - pp).Magnitude)
+		end
+		if PerfRules.aiPeriod(nearest) == nil then
+			if m.active then
+				table.insert(dormant, m)
+			end
+		elseif PerfRules.aiDue(nearest, i, frame) and #batch < PerfConfig.AI_MAX_UPDATES_PER_FRAME then
+			table.insert(batch, m)
+		end
 	end
+	for _, m in dormant do
+		m.active = false -- dormant: stop moving, no AI cost
+		stopMoving(m)
+	end
+	if #batch == 0 then
+		return
+	end
+	pathsUsed = 0
+	local players = collectPlayers()
+	-- `batch` is a snapshot: updating may unregister (shifts indices).
 	for _, m in batch do
 		if byModel[m.model] == nil then
 			continue
@@ -538,13 +567,8 @@ local function frameUpdate()
 			MonsterAiService.unregister(m.model)
 			continue
 		end
-		if MonsterBrain.shouldBeActive(v3(m.root.Position), positions, AiConfig.ACTIVE_RADIUS) then
-			m.active = true
-			updateMonster(m, players, now)
-		elseif m.active then
-			m.active = false -- dormant: stop moving, no AI cost
-			stopMoving(m)
-		end
+		m.active = true
+		updateMonster(m, players, now)
 	end
 end
 
@@ -553,7 +577,7 @@ function MonsterAiService.start()
 		return
 	end
 	started = true
-	local step = 1 / AiConfig.SCHEDULER_HZ
+	local step = 1 / PerfConfig.AI_SCHEDULER_HZ
 	RunService.Heartbeat:Connect(function(dt)
 		accumulator += dt
 		if accumulator < step then

@@ -22,6 +22,8 @@ local HealthService = require(script.Parent.HealthService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
 local MonsterAiConfig = require(ReplicatedStorage.Configs.Monsters.MonsterAiConfig)
 local WardenService = require(script.Parent.WardenService)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 -- Slice guard: in vertical-slice mode Main never starts WardenService / SuperWeaponService, so these are no-ops
 -- (not a Warden, no hit, no boss damage record) instead of touching services that were never set up.
@@ -509,8 +511,18 @@ function WeaponService.start()
 		return
 	end
 	started = true
-	Remotes.RequestFireWeapon.OnServerEvent:Connect(onFire)
-	Remotes.RequestReloadWeapon.OnServerEvent:Connect(onReload)
+	-- Damage is computed in onFire from the server's own config and ray casts; the client sends only an aim.
+	RemoteGuard.connect(Remotes.RequestFireWeapon, {
+		GuardRules.isString(32),
+		RemoteGuard.isVector3,
+		RemoteGuard.isVector3,
+		GuardRules.optional(RemoteGuard.isModel),
+	}, onFire, {
+		target = function(_: Player, args: { any }): Vector3?
+			return RemoteGuard.modelPosition(args[4])
+		end,
+	})
+	RemoteGuard.connect(Remotes.RequestReloadWeapon, { GuardRules.isString(32) }, onReload)
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
 	end)

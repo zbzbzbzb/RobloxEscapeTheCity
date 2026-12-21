@@ -968,3 +968,34 @@ A first-playable mode that limits the existing game to Downtown and Suburbs, so 
   - Do the 4 guns feel different? Do the 2 monsters?
   - Do the bike and car make the Suburbs trip better than walking?
   - Would you keep playing past the sealed gate? What should the next zone add?
+
+## Performance and anti-exploit
+
+All numbers are in `src/ReplicatedStorage/Configs/PerformanceConfig.luau`. The logic is pure (no Roblox globals) in `Shared/PerfRules.luau` and `Shared/RemoteGuardRules.luau`; the services are thin.
+
+### Performance
+- **StreamingEnabled** is on in `default.project.json` (target radius 1024, min radius 256). A script cannot set it at run time, so the project file is the source. The numbers repeat `PerformanceConfig.STREAMING`, and `output/test-run.txt` has a check that they match. `Wall`, `Gate` and the arena stay Persistent.
+- **Monster caps** (`MonsterSpawnerService`): a global cap (60) and per-zone caps (Downtown 10, Suburbs 14, Industrial 16, Wastes 24, DeadZone 14, Gate 8). They apply to every spawn: natural, Howler calls, Hive Mother broods and Warden summons. They sit on top of the SpawnConfig per-player and server caps, so the lowest limit wins.
+- **Pooling**: a monster that is despawned while alive (far away, night over, owner left) goes to `ServerStorage/MonsterPool` instead of being destroyed. The next spawn of the same id reuses it. Dead monsters are destroyed (a dead Humanoid cannot be revived). The pool has per-id and total limits.
+- **Idle despawn**: a monster that has been Idle/Wander/Return for 20 s, is unhurt, and is more than 170 studs from every player is pooled. The old 260-stud rule still applies to any monster.
+- **AI throttle** (`MonsterAiService`): update rate depends on the distance to the nearest living player: 10 Hz under 60 studs, 5 Hz under 120, 2 Hz under 220, dormant beyond. Updates are staggered over scheduler frames and capped per frame.
+- **Low-detail far zones** (`MapBuilder`): Wastes and DeadZone are "low": a quarter of the street lamps, no lamp poles, no PointLights, no shadows, no touch events, 60% of the buildings. Industrial is "medium" (half the lamps, no shadows). Ground never casts shadows. Monster placeholder rigs are two parts.
+
+### Anti-exploit
+- `Systems/RemoteGuard.luau` is the only file that calls `OnServerEvent`. Every client-to-server remote goes through `RemoteGuard.connect(remote, validators, handler, options)`, which gives a per-player token-bucket rate limit, a validator per argument (extra arguments are refused) and, where the call names a world object, a reach check against the player's character. A player who keeps tripping the limit is muted for 15 s.
+- Reach checks: `RequestFireWeapon` (target model, 650 studs), `ReviveRequest` (target player, 14), `SubmitGateCode` (the keypad, 20). Stash and trader calls check the player stands in an unlocked safehouse (`gate()`), and the handlers keep their own checks as a second layer.
+- The server computes damage (WeaponDamage from the server config and its own ray casts), loot (LootService), prices and trades (safehouse config) and slot contents. The client sends ids, slot numbers and an aim point only. There is no currency in the game yet; when it arrives it must be changed only on the server.
+- Check: `grep -rn OnServerEvent src` shows only `RemoteGuard.luau`.
+
+### Tests
+`tests/Performance.spec.luau` (caps, pool, idle despawn, AI tiers, LOD, rate limits, validators, reach). Run all specs with `node output/luau_run.mjs <dir with luau-web> . <specs>`; the output is in `output/test-run.txt`.
+
+### [HUMAN] checklist (nothing here was run in Studio or on a device)
+- [ ] Studio: Workspace shows StreamingEnabled = true after opening via Rojo. Walk Downtown to the Dead Zone; parts stream in and out, no falling through ground, the Gate and wall are always there.
+- [ ] Studio: stress the caps. Use the Server view, spawn at night in the Wastes, and watch `Workspace.Monsters` stay at or below 60 (24 in the Wastes). `MonsterSpawnerService.getCounts()` and `getZoneCounts()` can be printed from the command bar.
+- [ ] Studio: run far from monsters for 30 s; idle ones move to `ServerStorage.MonsterPool`, and come back (same model) on the next spawn.
+- [ ] Studio: stand near a monster, then far away; far monsters react later and stop at 220 studs. Combat near you still feels responsive.
+- [ ] Studio, 2 clients (Test > Clients and Servers): from the command bar fire each remote in a loop (`for i=1,200 do Remotes.EquipSlot:FireServer(1) end`) and with wrong types, huge numbers and NaN. Server stays smooth, nothing breaks, no errors in Output.
+- [ ] Studio: fire `RequestFireWeapon` with a target 700+ studs away, `ReviveRequest` from across the map, `SubmitGateCode` from far away. All are refused.
+- [ ] Low-end phone (for example a 3 GB RAM Android, and an older iPhone): join, set graphics quality to 1, and play Downtown -> Suburbs -> Wastes for 15 min. Record the average FPS (MicroProfiler or the Roblox performance stats), memory, and any crash or long streaming stall. Target 30 FPS or better and no memory kills. If it is too heavy, lower `STREAMING.TARGET_RADIUS` (and the project file), `GLOBAL_CAP`, and the `AI_TIERS` first.
+- [ ] Phone: lamps are off in the far zones at night (by design); check the Wastes still feel dark and readable.

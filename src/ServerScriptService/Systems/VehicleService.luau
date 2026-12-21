@@ -19,6 +19,8 @@ local HealthService = require(script.Parent.HealthService)
 local WeaponService = require(script.Parent.WeaponService)
 local VehicleAccess = require(script.Parent.VehicleAccess)
 local AtmosphereSounds = require(script.Parent.AtmosphereSounds)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 
 local VehicleService = {}
 
@@ -531,7 +533,7 @@ function VehicleService.start()
 		warn("[VehicleService] bike config problems: " .. table.concat(errs, "; "))
 		return
 	end
-	Remotes.RequestExitVehicle.OnServerEvent:Connect(function(player: Player)
+	RemoteGuard.connect(Remotes.RequestExitVehicle, {}, function(player: Player)
 		exitPlayer(player)
 	end)
 	local acc, push = 0, 0
