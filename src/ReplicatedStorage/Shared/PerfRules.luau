@@ -163,4 +163,18 @@ function PerfRules.buildingCount(zone: any, base: number): number
 	return math.max(1, math.floor(base * PerfRules.lodSettings(zone).buildingMult + 0.5))
 end
 
+-- Max detail parts for a zone (PerformanceConfig.detailPartLimits). A zone with no entry gets the smallest limit.
+function PerfRules.detailLimit(zone: any): number
+	local limits = (Config :: any).detailPartLimits
+	local v = if type(zone) == "string" then limits[zone] else nil
+	if v then
+		return v
+	end
+	local lowest = math.huge
+	for _, n in limits do
+		lowest = math.min(lowest, n)
+	end
+	return lowest
+end
+
 return PerfRules

@@ -242,6 +242,27 @@ test("LOD: buildingCount scales down in far zones but never to 0 for a positive 
 	eq(Perf.buildingCount("DeadZone", 0), 0)
 end)
 
+-- ===== detail part limits =====
+test("detail limits: every zone has one and medium/low LOD zones get fewer than high", function()
+	local high = math.huge
+	local highMax = 0
+	for zone, level in pairs(Cfg.LOD.ZONE_LEVELS) do
+		local n = Cfg.detailPartLimits[zone]
+		assert(n and n > 0, zone .. " has no detail limit")
+		assert(Perf.detailLimit(zone) == n)
+		if level == "high" then
+			highMax = math.max(highMax, n)
+		end
+	end
+	for zone, level in pairs(Cfg.LOD.ZONE_LEVELS) do
+		if level ~= "high" then
+			assert(Cfg.detailPartLimits[zone] < highMax, zone .. " limit not below high")
+		end
+	end
+	assert(Cfg.detailPartLimits.Wastes <= Cfg.detailPartLimits.Industrial)
+	assert(Perf.detailLimit("Nowhere") == 300)
+end)
+
 -- ===== RemoteGuardRules =====
 test("bucket: allows a burst, then refuses, then refills over time", function()
 	local l = { burst = 3, perSecond = 1 }

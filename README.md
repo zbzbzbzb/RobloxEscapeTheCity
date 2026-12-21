@@ -1050,3 +1050,41 @@ Every ground, road, pavement, building wall, roof and the outer wall uses a buil
 - [ ] Restart the server twice: building colours are the same both times.
 - [ ] LOD and streaming still behave: distant buildings and roofs drop out via `applyLod`, and with StreamingEnabled parts stream in and out without missing roofs or pavement.
 - [ ] Compare two separate runs (screenshots from the same spot): the map is identical, including building colours and materials.
+
+## Map detail (buildings and streets made from parts)
+
+Windows, doors, roof edges, awnings and signs (Downtown), pitched roofs and porches (Suburbs), pavements, kerbs, road markings, bins, benches, fences, trees and wrecked cars are built from basic parts. Industrial adds containers, pipes and tanks, the Wastes add dead trees and rocks, and the Dead Zone adds rubble. The rules are in `src/ReplicatedStorage/Shared/MapDetailRules.luau`. They are pure, seeded and use no Roblox globals. `MapBuilder.buildDetails` turns the result into parts under `Map.Details.<Zone>`.
+
+### Part count per zone (default seed `MapArtConfig.seed`)
+
+| Zone | LOD | Generated parts | Limit |
+|---|---|---|---|
+| Downtown | high | 1200 | 1200 |
+| Suburbs | high | 1200 | 1200 |
+| Industrial | medium | 700 | 700 |
+| Wastes | low | 350 | 350 |
+| Dead Zone | low | 300 | 300 |
+| Gate | high | not generated (no buildings) | 1200 |
+
+The counts come from `MapDetailRules.generate` with the default seed and limits, run on the real Luau VM. They use the spec's stand-in roads and grid buildings (not the real `buildBlockouts` layout, which needs Roblox's `Random`), so these are the caps reached with stand-ins. The real counts are at most the limit and are unknown until a Studio run. [HUMAN] Check it in Studio by counting the descendants of `Map.Details.<Zone>`.
+
+### Changing the seed and limits
+- Seed: `seed` in `Configs/Zones/MapArtConfig.luau`. The same seed always gives the same layout.
+- Limits: `detailPartLimits` in `Configs/PerformanceConfig.luau`. Medium and low LOD zones must stay below the high limit (`Performance.spec` and `MapDetail.spec` check this). `PerfRules.detailLimit(zone)` reads it.
+- Props are dropped whole if they touch a road, the spawn point, a safehouse, a checkpoint, a zone gate, a vehicle spawn or the wall opening. Only pavements, kerbs and flat markings may sit on or beside roads. Small props have no collision and no shadow.
+- Loot containers are random at run time, so `MapBuilder.buildDetails` registers the footprint of every detail part (small ones too) with `MapDetailRules.setLootExclusions`. `LootService.randomSpot` re-rolls up to 12 times with `MapDetailRules.pickLootSpot` (3 studs of clearance), skips that spawn if all fail, and its ground ray ignores `Map.Details`, so a box never rests on a prop. The spec tests this against the generated layout.
+- Test: `tests/MapDetail.spec.luau`.
+
+### [HUMAN] Studio and low-end phone checklist (nothing here was run in Studio or on a device)
+- [ ] Looks: each zone reads clearly (awnings and signs in Downtown, pitched roofs and porches in Suburbs, containers, pipes and tanks in Industrial, dead trees and rocks in the Wastes, rubble in the Dead Zone). Nothing floats, sinks or z-fights, and the pavements are not doubled.
+- [ ] Wedge roofs slope the right way (the direction was guessed and is untested).
+- [ ] At night, some windows glow (`NightLit` tag), not all of them, and the daytime look is unchanged.
+- [ ] No blocked roads: drive a car and a bike along every arterial and ring road. No prop is on the road, and kerbs do not stop vehicles.
+- [ ] The zone gates, safehouse and checkpoint entrances, the spawn point, vehicle spawns and the wall gate opening are all clear and reachable.
+- [ ] Loot containers never spawn on or inside a prop. Walk through several runs. Industrial is the densest zone, so check there first.
+- [ ] Wrecks (`Wreck_*`, tag `Wreck`) are clearly rusted or burnt. You cannot enter or drive them, and they have no seat or wheels.
+- [ ] Small props do not block movement or bullets, and they do not cast shadows.
+- [ ] Count the parts under `Map.Details.<Zone>`. Each is at or below the table's limit.
+- [ ] Low-end phone: FPS stays acceptable in Downtown and Suburbs (the busiest zones), memory does not climb after a long walk, and the Wastes and Dead Zone are lighter than Downtown.
+- [ ] Streaming: with StreamingEnabled, details stream in and out without gaps or errors, and `ModelStreamingMode` is unchanged.
+- [ ] Vertical slice: with the switch on, only Downtown and Suburbs get details. With it off, every zone does, and the same seed gives the same layout in both.
