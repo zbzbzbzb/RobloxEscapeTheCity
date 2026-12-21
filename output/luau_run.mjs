@@ -4,7 +4,10 @@
 // Usage: node luau_run.mjs <dir containing node_modules/luau-web> <repo> Spec1 Spec2 ...
 // Each spec and its transitive requires are bundled into one chunk, with a Luau-side require/cache.
 import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
-const [lw, repo, ...specs] = process.argv.slice(2);
+let [lw, repo, ...specs] = process.argv.slice(2);
+// No args: luau-web in /tmp/lw (or $LUAU_WEB), repo = cwd, every spec under tests/.
+if (!lw) { lw = process.env.LUAU_WEB || '/tmp/lw'; repo = process.cwd(); }
+if (specs.length === 0) specs = fs.readdirSync(path.join(repo, 'tests')).filter((f) => f.endsWith('.spec.luau')).map((f) => f.replace('.spec.luau', '')).sort();
 const { LuauState } = await import(pathToFileURL(path.join(lw, 'node_modules/luau-web/src/index.js')).href);
 function norm(base, rel) { // repo-relative path without extension; keeps a trailing slash
   const p = path.posix.normalize(path.posix.join(path.posix.dirname(base), rel));

@@ -1018,3 +1018,12 @@ Use a fresh save, Test > Start, and note how long you last and what killed you. 
 - [ ] Gate / Warden. With a Super weapon solo, the fight takes about 2 minutes [124 s; 102 s with 4 players], phase 2 summons are dangerous but survivable, and a Legendary weapon alone cannot break the phase 1 plates. Change `Gate_Warden` `hp` and `resistance` in `CombatBalanceConfig`, `WardenConfig` `SUMMON_MAX_LIVE`, Warden `attackDamage` in `MonsterAiConfig`. Also try it with 2-4 players.
 - [ ] Loot. In each zone open 20 containers: Downtown gives Common/Uncommon only, each zone further out gives more Rare/Epic, the Dead Zone only Epic/Legendary, and no Super weapon ever drops (Supers come from bunkers, puzzles, crafting and the boss). Change `LootTablesConfig` `ZONES[zone].weaponTiers`.
 - [ ] Feel check. Does each zone feel clearly harder than the last? Write down every zone where you died in under 10 s or never took damage, and send the notes back so the targets in `BalanceTargetsConfig` can be adjusted.
+
+## Launch
+
+Launch kit (task 31), all in `output/`. Every playtest, upload, questionnaire, publish and analytics step is **[HUMAN]**; nothing was sent to Roblox.
+- `task31-launch-checklist.md`: runbook (private playtests, pre-publish gate, publish with MaxPlayers = 8 to match `CoopConfig.MAX_PLAYERS`, go Public, analytics).
+- `task31-description.md`: title, tagline, store description (<= 1000 characters), tags.
+- `task31-maturity-questionnaire.md`: draft answers; verify against current Roblox guidelines.
+- `task31-icon-thumbnail-brief.md`: icon and thumbnail concepts.
+- `task31-prelaunch-bugs.md`: pre-launch sweep; `SUMMARY-task31.md`: done / not done.
