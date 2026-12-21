@@ -45,7 +45,7 @@ local function recordBossDamage(model: Model, player: Player, amount: number)
 end
 local CarMath = require(ReplicatedStorage.Shared.CarMath)
 
-local STARTING_RESERVE_MAGS = 3
+local STARTING_RESERVE_MAGS = CombatBalanceConfig.STARTING_RESERVE_MAGS
 local RAY_SLACK = 3 -- studs added to the server ray
 local TARGET_RADIUS = 3 -- studs, body size used by the cone check
 local MAX_AIM_DISTANCE = 2000

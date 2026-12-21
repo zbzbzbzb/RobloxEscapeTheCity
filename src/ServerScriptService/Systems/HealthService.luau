@@ -8,7 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Remotes = require(ReplicatedStorage.Remotes)
-local Config = require(ReplicatedStorage.Shared.HealthConfig)
+local Config = require(ReplicatedStorage.Configs.Health.HealthConfig)
 local HealthMath = require(ReplicatedStorage.Shared.HealthMath)
 local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 -- No require cycle: neither InventoryService nor RemoteGuard requires HealthService.

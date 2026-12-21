@@ -5,6 +5,8 @@
 export type Rgb = { r: number, g: number, b: number }
 export type Weights = { [string]: number }
 
+local LootConfig = require(script.Parent.Parent.Configs.Loot.LootTablesConfig)
+
 local WeaponTiers = {}
 
 -- Ordered lowest to highest. Super is kept in the list but is never rolled (separate task).
@@ -29,14 +31,15 @@ WeaponTiers.TIER_COLORS = {
 } :: { [string]: Rgb }
 WeaponTiers.COLORS = WeaponTiers.TIER_COLORS -- older name
 
--- Relative weights per zone. Better tiers dominate further out. The Gate has no loot roll.
-WeaponTiers.ZONE_TIER_WEIGHTS = {
-	Downtown = { Common = 70, Uncommon = 25, Rare = 5, Epic = 0, Legendary = 0 },
-	Suburbs = { Common = 40, Uncommon = 35, Rare = 20, Epic = 5, Legendary = 0 },
-	Industrial = { Common = 20, Uncommon = 30, Rare = 30, Epic = 17, Legendary = 3 },
-	Wastes = { Common = 8, Uncommon = 20, Rare = 32, Epic = 28, Legendary = 12 },
-	DeadZone = { Common = 0, Uncommon = 5, Rare = 30, Epic = 40, Legendary = 25 },
-} :: { [string]: Weights }
+-- Relative weights per zone: derived from Configs/Loot/LootTablesConfig (the only store). Missing tiers weigh 0.
+WeaponTiers.ZONE_TIER_WEIGHTS = {} :: { [string]: Weights }
+for zone, z in pairs(LootConfig.ZONES) do
+	local w = {} :: Weights
+	for _, tier in ipairs(WeaponTiers.ROLLABLE) do
+		w[tier] = z.weaponTiers[tier] or 0
+	end
+	WeaponTiers.ZONE_TIER_WEIGHTS[zone] = w
+end
 
 -- Array form in ROLLABLE order (derived).
 WeaponTiers.ZONE_WEIGHTS = {} :: { [string]: { number } }

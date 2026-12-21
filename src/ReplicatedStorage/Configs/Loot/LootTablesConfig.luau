@@ -29,6 +29,15 @@ local Config = {
 		Body = { respawnSeconds = 240, items = { min = 1, max = 2 }, categoryBias = { ammo = 2, medkit = 0.5 } },
 	},
 
+	-- Ground pickups (LootService / LootRules).
+	PICKUPS = {
+		RESPAWN_SECONDS = 120, -- a taken pickup is replaced by a fresh roll after this long
+		PER_REGION = 4, -- pickups spawned inside each <Zone>Region_<n> part at start
+		DROP_LIFETIME_SECONDS = 120, -- a monster-dropped pickup disappears after this long
+		-- Legacy per-zone counts (unused by LootService). Gate has none (it is the final fight).
+		PER_ZONE = { Downtown = 24, Suburbs = 24, Industrial = 20, Wastes = 20, DeadZone = 16 } :: { [string]: number },
+	},
+
 	-- Monster drops: a monster's own roster loot (MonsterRoster.rollLoot) always rolls; on top of it
 	-- extra items come from its zone table. level is clamped to 1..MAX_LEVEL.
 	MONSTER_DROP = {

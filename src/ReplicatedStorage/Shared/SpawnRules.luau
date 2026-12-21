@@ -9,8 +9,8 @@ local CoopScaling = require(script.Parent.CoopScaling)
 
 local SpawnRules = {}
 
-local HP_PER_LEVEL = 0.15 -- +15% hp per level above 1
-local DAMAGE_PER_LEVEL = 0.1 -- +10% damage per level above 1
+local HP_PER_LEVEL = Spawn.HP_PER_LEVEL
+local DAMAGE_PER_LEVEL = Spawn.DAMAGE_PER_LEVEL
 
 local function isNumber(v: any): boolean
 	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge

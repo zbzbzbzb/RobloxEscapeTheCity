@@ -15,7 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Remotes = require(ReplicatedStorage.Remotes)
 local AmmoTypes = require(ReplicatedStorage.Shared.AmmoTypes)
-local HealthConfig = require(ReplicatedStorage.Shared.HealthConfig)
+local HealthConfig = require(ReplicatedStorage.Configs.Health.HealthConfig)
 local InventoryRules = require(ReplicatedStorage.Shared.InventoryRules)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local SuperWeaponSources = require(ReplicatedStorage.Configs.Weapons.SuperWeaponSources)

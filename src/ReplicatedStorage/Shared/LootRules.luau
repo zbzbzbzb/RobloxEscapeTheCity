@@ -1,12 +1,13 @@
 --!strict
 -- Pure loot rules shared by LootService and the tests. No Roblox globals.
+local Cfg = require(script.Parent.Parent.Configs.Loot.LootTablesConfig)
 local LootRules = {
 	PICKUP_RANGE = 14, -- studs; the ProximityPrompt MaxActivationDistance is 10, this adds latency slack
-	RESPAWN_SECONDS = 120, -- a taken pickup is replaced by a fresh roll after this long
-	PICKUPS_PER_REGION = 4, -- pickups spawned inside each <Zone>Region_<n> part at start
-	-- Legacy per-zone counts (unused by LootService)
-	-- Pickups per zone at server start. Gate has none (it is the final fight).
-	PICKUPS_PER_ZONE = { Downtown = 24, Suburbs = 24, Industrial = 20, Wastes = 20, DeadZone = 16 } :: { [string]: number },
+	-- Counts and timers live in Configs/Loot/LootTablesConfig.PICKUPS.
+	DROP_LIFETIME_SECONDS = Cfg.PICKUPS.DROP_LIFETIME_SECONDS,
+	RESPAWN_SECONDS = Cfg.PICKUPS.RESPAWN_SECONDS,
+	PICKUPS_PER_REGION = Cfg.PICKUPS.PER_REGION,
+	PICKUPS_PER_ZONE = Cfg.PICKUPS.PER_ZONE,
 }
 
 -- Server-side check run when a ProximityPrompt fires. Returns (true, "") or (false, reason).

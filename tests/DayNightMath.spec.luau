@@ -2,7 +2,7 @@
 -- Spec for DayNightMath. Run under Lune with Roblox-style requires, e.g. `lune run tests/DayNightMath.spec`.
 -- Requires use relative paths to the shared modules (no Roblox services needed).
 local Math = require("../src/ReplicatedStorage/Shared/DayNightMath")
-local Config = require("../src/ReplicatedStorage/Shared/DayNightConfig")
+local Config = require("../src/ReplicatedStorage/Configs/Atmosphere/DayNightConfig")
 
 local passed, failed = 0, 0
 local function test(name: string, fn: () -> ())

@@ -17,7 +17,7 @@ local SaveService = require(script.Parent.SaveService)
 local MonsterSpawnerService = require(script.Parent.MonsterSpawnerService)
 
 local BROADCAST_INTERVAL = 0.25
-local RESET_AFTER = 20 -- seconds with nobody in the arena before the fight resets
+local RESET_AFTER = Cfg.RESET_AFTER
 
 type Fight = {
 	model: Model,

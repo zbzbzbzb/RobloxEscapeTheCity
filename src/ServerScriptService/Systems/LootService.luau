@@ -9,7 +9,7 @@ local Workspace = game:GetService("Workspace")
 
 local HealthService = require(script.Parent.HealthService)
 local InventoryService = require(script.Parent.InventoryService)
-local HealthConfig = require(ReplicatedStorage.Shared.HealthConfig)
+local HealthConfig = require(ReplicatedStorage.Configs.Health.HealthConfig)
 local LootRules = require(ReplicatedStorage.Shared.LootRules)
 local LootTables = require(ReplicatedStorage.Shared.LootTables)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
@@ -413,7 +413,7 @@ function spawnDropPickup(drop: LootTables.Item, position: Vector3, i: number)
 		end
 		pickup:Destroy()
 	end)
-	task.delay(120, function()
+	task.delay(LootRules.DROP_LIFETIME_SECONDS, function()
 		if pickup.Parent then
 			pickup:Destroy()
 		end

@@ -1,6 +1,6 @@
 --!strict
 -- Pure day/night maths. No Roblox services. t = seconds into the cycle, wraps by modulo.
-local Config = require(script.Parent.DayNightConfig)
+local Config = require(script.Parent.Parent.Configs.Atmosphere.DayNightConfig)
 
 local DayNightMath = {}
 

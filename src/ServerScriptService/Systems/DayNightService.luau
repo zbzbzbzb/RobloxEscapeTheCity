@@ -8,7 +8,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Remotes = require(ReplicatedStorage.Remotes)
-local Config = require(ReplicatedStorage.Shared.DayNightConfig)
+local Config = require(ReplicatedStorage.Configs.Atmosphere.DayNightConfig)
 local DayNightMath = require(ReplicatedStorage.Shared.DayNightMath)
 
 local STREET_LIGHT_TAG = "StreetLight"

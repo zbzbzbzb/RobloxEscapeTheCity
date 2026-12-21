@@ -4,8 +4,9 @@
 
 export type Hit = { distance: number, headshot: boolean, pellets: number }
 
-local FALLOFF_START = 0.5 -- fraction of range where falloff begins
-local FALLOFF_MIN = 0.5 -- fraction of damage left at max range
+local Balance = require(script.Parent.Parent.Configs.Monsters.CombatBalanceConfig)
+local FALLOFF_START = Balance.FALLOFF_START
+local FALLOFF_MIN = Balance.FALLOFF_MIN
 
 local WeaponDamage = {}
 
@@ -39,7 +40,7 @@ function WeaponDamage.compute(config: any, hit: Hit): number
 	return math.floor(dmg * n * 100 + 0.5) / 100
 end
 
-local SPLASH_EDGE = 0.5 -- fraction of damage left at the edge of the blast
+local SPLASH_EDGE = Balance.SPLASH_EDGE
 
 -- Damage to one model at `distance` studs from the blast centre. Full at the centre, 50% at the edge, 0 outside.
 function WeaponDamage.splash(config: any, distance: number): number
