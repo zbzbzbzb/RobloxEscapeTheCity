@@ -10,6 +10,7 @@ local AmmoTypes = require(script.Parent.AmmoTypes)
 local HealthConfig = require(script.Parent.HealthConfig)
 local MonsterRoster = require(script.Parent.MonsterRoster)
 local WeaponTiers = require(script.Parent.WeaponTiers)
+local SliceRules = require(script.Parent.SliceRules)
 
 export type Rng = () -> number
 -- category: weapon | ammo | medkit | bandage | armour | key | part. tier is set for weapons only.
@@ -87,6 +88,27 @@ local function weaponsOfTier(tier: string): { string }
 		end
 	end
 	table.sort(out)
+	return out
+end
+
+-- Vertical slice: a weapon item outside the slice list becomes a random allowed weapon (rng-picked, sorted ids);
+-- nothing else changes. `slice` nil or disabled returns `items` untouched (same table).
+local function applySlice(items: { Item }, slice: any, rng: Rng): { Item }
+	if not SliceRules.isEnabled(slice) then
+		return items
+	end
+	local allowed: { string } = SliceRules.filterWeapons(slice, Config.WEAPON_IDS)
+	table.sort(allowed)
+	local out: { Item } = {}
+	for _, item in items do
+		if item.category ~= "weapon" or SliceRules.isWeaponAllowed(slice, item.item) then
+			table.insert(out, item)
+		elseif #allowed > 0 then
+			local id = allowed[math.min(#allowed, math.floor(rng() * #allowed) + 1)]
+			local cfg: any = MonsterRoster.weaponConfig(id)
+			table.insert(out, { category = "weapon", item = id, qty = 1, tier = if cfg then cfg.tier else nil })
+		end
+	end
 	return out
 end
 
@@ -178,7 +200,7 @@ function LootTables.averageWeaponTier(zone: any, level: any): number
 end
 
 -- Items from opening one container. Unknown zone, the Gate, or an unknown kind roll nothing.
-function LootTables.rollContainer(zone: any, kind: any, rng: Rng?): { Item }
+function LootTables.rollContainer(zone: any, kind: any, rng: Rng?, slice: any?): { Item }
 	local out: { Item } = {}
 	local r: Rng = rng or math.random
 	if type(kind) ~= "string" or type(zone) ~= "string" then
@@ -195,7 +217,7 @@ function LootTables.rollContainer(zone: any, kind: any, rng: Rng?): { Item }
 			table.insert(out, item)
 		end
 	end
-	return out
+	return applySlice(out, slice, r)
 end
 
 -- Containers of each kind placed per region of a zone ({} for the Gate or unknown zones).
@@ -251,7 +273,7 @@ end
 -- Monster death drops: the roster's own loot (MonsterRoster.rollLoot, quantities grown by level) plus
 -- floor((level - 1) / 2) extra items from the monster's zone table, with weapon tiers shifted up by level.
 -- Unknown monsters drop nothing. The Gate has no zone table, so only roster loot can drop there.
-function LootTables.rollMonsterDrop(monsterId: any, level: any, rng: Rng?): { Item }
+function LootTables.rollMonsterDrop(monsterId: any, level: any, rng: Rng?, slice: any?): { Item }
 	local out: { Item } = {}
 	local profile: any = if type(monsterId) == "string" then (Balance.MONSTERS :: any)[monsterId] else nil
 	if profile == nil then
@@ -279,7 +301,7 @@ function LootTables.rollMonsterDrop(monsterId: any, level: any, rng: Rng?): { It
 			end
 		end
 	end
-	return out
+	return applySlice(out, slice, r)
 end
 
 -- Error strings for a bad config; empty when valid.

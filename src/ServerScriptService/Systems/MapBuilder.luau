@@ -5,6 +5,13 @@ local Workspace = game:GetService("Workspace")
 local CollectionService = game:GetService("CollectionService")
 
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
+local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
+local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
+
+-- Vertical slice: only the allowed zones are built (all five when the slice is off).
+local function zoneConfigs(): { any }
+	return SliceRules.filterZoneConfigs(SliceConfig, ZoneMap.ZONE_CONFIGS)
+end
 
 local MapBuilder = {}
 
@@ -41,7 +48,7 @@ end
 
 local function buildGround(map: Instance)
 	local folder = makeContainer("Folder", "Ground", map)
-	for _, cfg in ZoneMap.ZONE_CONFIGS do
+	for _, cfg in zoneConfigs() do
 		for index, box in ZoneMap.getRingBoxes(cfg.name) do
 			makePart(
 				("%sGround_%d"):format(cfg.name, index),
@@ -118,7 +125,7 @@ end
 local function buildBlockouts(map: Instance, roads: { ZoneMap.Road })
 	local folder = makeContainer("Folder", "Blockouts", map)
 	local rng = Random.new(SEED)
-	for _, cfg in ZoneMap.ZONE_CONFIGS do
+	for _, cfg in zoneConfigs() do
 		local boxes = ZoneMap.getRingBoxes(cfg.name)
 		local wanted = BUILDINGS_PER_ZONE[cfg.name] or 8
 		local placed, attempts = 0, 0
@@ -219,7 +226,7 @@ end
 
 local function buildRegions(map: Instance)
 	local folder = makeContainer("Folder", "Regions", map)
-	for _, cfg in ZoneMap.ZONE_CONFIGS do
+	for _, cfg in zoneConfigs() do
 		for index, box in ZoneMap.getRingBoxes(cfg.name) do
 			local height = 200
 			local part = makePart(
@@ -252,7 +259,7 @@ end
 -- HealthService listens for the "Checkpoint" tag and records the touched one as LastCheckpoint.
 local function buildCheckpoints(map: Instance)
 	local folder = makeContainer("Folder", "Checkpoints", map)
-	for _, cfg in ZoneMap.ZONE_CONFIGS do
+	for _, cfg in zoneConfigs() do
 		local mid = (cfg.innerHalfSize + cfg.outerHalfSize) / 2
 		local marker = makePart(
 			"Checkpoint_" .. cfg.name,
@@ -277,13 +284,15 @@ function MapBuilder.build(): Instance?
 	end
 	local map = Instance.new("Model")
 	map.Name = "Map"
-	local roads = ZoneMap.getRoadSegments()
+	local roads = SliceRules.clipRoads(SliceConfig, ZoneMap.getRoadSegments(), ZoneMap.ZONE_CONFIGS, ZoneMap.ROAD_WIDTH / 2)
 	buildGround(map)
 	buildRoads(map, roads)
 	buildStreetLights(map, roads)
 	buildBlockouts(map, roads)
-	buildWallAndGate(map)
-	buildWardenArena(map)
+	if SliceRules.buildsOuterWorld(SliceConfig) then
+		buildWallAndGate(map)
+		buildWardenArena(map)
+	end
 	buildRegions(map)
 	buildSpawn(map)
 	buildCheckpoints(map)

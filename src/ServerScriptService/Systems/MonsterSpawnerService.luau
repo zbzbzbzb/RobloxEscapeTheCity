@@ -18,6 +18,8 @@ local RosterConfig = require(ReplicatedStorage.Configs.Monsters.MonsterRosterCon
 local CombatBalanceConfig = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local LootService = require(script.Parent.LootService)
 local ZoneService = require(script.Parent.ZoneService)
+local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
+local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local DayNightService = require(script.Parent.DayNightService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
 local AtmosphereSounds = require(script.Parent.AtmosphereSounds)
@@ -343,6 +345,10 @@ local function hiveStep(model: Model, t: Tracked, now: number)
 end
 
 function spawnMonster(player: Player, zone: string, id: string, level: number, pos: Vector3): Model?
+	-- Vertical slice: only the allowed monster ids, only in the allowed zones.
+	if not SliceRules.isMonsterAllowed(SliceConfig, id) or not SliceRules.isZoneAllowed(SliceConfig, zone) then
+		return nil
+	end
 	local stats = SpawnRules.levelStats(id, level)
 	if not stats then
 		return nil
@@ -421,12 +427,16 @@ local function trySpawnFor(player: Player, now: number)
 		return
 	end
 	local phase = DayNightService.getPhase()
+	if SliceRules.isEnabled(SliceConfig) and (phase ~= "night" or not SliceRules.isZoneAllowed(SliceConfig, zone)) then
+		return -- slice: monsters only at night in Downtown/Suburbs
+	end
 	local plan = SpawnRules.spawnPlan(
 		zone,
 		phase,
 		{ perPlayer = perPlayer[player] or 0, server = serverCount, players = groupSize(zone) },
 		math.random
 	)
+	plan = SliceRules.filterMonsters(SliceConfig, plan)
 	if #plan == 0 then
 		return
 	end

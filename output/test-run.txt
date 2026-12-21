@@ -1,4 +1,4 @@
-Compiling 113 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 115 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -388,6 +388,31 @@ PASS refuel adds and clamps to tankSize; bad input is safe
 PASS every locked-capable zone's keys exist with spots in House/Garage
 PASS every kind and zone referenced exists in the Bike/Car/Zones configs
 13 passed, 0 failed
+=== VerticalSlice (real Luau) ===
+PASS slice is enabled and has exactly 2 zones: Downtown and Suburbs
+PASS 3-4 allowlisted guns, each a valid existing weapon config that is not Melee
+PASS melee allowlist is only Bat, and Bat is a real Melee config
+PASS weapons outside the allowlist are rejected
+PASS exactly 2 night monster ids, present in Balance, MonsterAi and Spawn configs
+PASS each slice monster is spawned only at night in its own allowed zone
+PASS filterMonsters keeps only the slice ids from the real spawn tables
+PASS one bike kind and one car kind, both in BikeConfig/CarConfig
+PASS filtered vehicle weights for Downtown and Suburbs are non-empty and only Bicycle/Car
+PASS exactly 1 openable gate: DowntownSuburbs; every other real gate stays sealed
+PASS DowntownSuburbs is a keycard puzzle whose keycard pickup lies inside Downtown
+PASS SuburbsIndustrial is sealed and the end-of-slice message is set
+PASS Downtown/Suburbs loot never yields a weapon outside the allowlist (many rand01 values)
+PASS a tier with no allowed weapon falls back to the closest allowed one
+PASS filterWeapons works on ids and on entries with an id
+PASS ENABLED=false passes everything through unchanged
+PASS a nil or non-table config behaves as disabled
+PASS rollContainer with the slice on only returns Pistol/Shotgun/SMG/Rifle/Bat weapons (all zones, kinds, many seeds)
+PASS rollMonsterDrop with the slice on only returns slice weapons, for every monster and level
+PASS loot rolls are unchanged when the slice is off or no config is passed (same seed, same result)
+PASS map zones: slice on keeps only Downtown and Suburbs; off keeps all five
+PASS map roads are clipped to the Suburbs edge; none reach Industrial; off passes through
+PASS outer wall, Gate and Warden arena are built only when the slice is off
+23 passed, 0 failed
 === Warden (real Luau) ===
 PASS config: Gate_Warden id is still in balance and AI configs
 PASS scaledHp rises with players and stops at the cap
@@ -479,4 +504,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 113 src files compiled on the real Luau VM
+All 115 src files compiled on the real Luau VM

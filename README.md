@@ -927,3 +927,44 @@ First minutes in Downtown: a title screen, then three guided steps (find a weapo
 - [ ] Party: invite, accept, 9th member refused (8 clients), leave then re-join inside 10 s refused, leader leaves and leadership passes on.
 - [ ] Party join: client B presses "Join <A>" and lands next to A; refused while A is downed/dead, and again within 20 s. "Invite friends" opens the Roblox invite prompt (needs a published place).
 - [ ] 8 clients (or as many as the machine allows): server stays smooth, monster count stays under the caps.
+
+## Vertical slice (Downtown + Suburbs)
+
+A first-playable mode that limits the existing game to Downtown and Suburbs, so the loop can be fun-tested before the outer zones are built. It sits on top of the existing systems. No code path was deleted.
+
+### Toggle
+- Edit `src/ReplicatedStorage/Configs/VerticalSliceConfig.luau` and set `ENABLED = true` (slice) or `false` (full six-zone game).
+- All decisions live in the pure module `Shared/SliceRules.luau`, which has no Roblox globals. With `ENABLED = false` it passes everything through unchanged.
+- `Main.server.luau` prints one `VERTICAL SLICE MODE ON` line when the slice is on, and skips `SuperWeaponService.start()` and `WardenService.start()`.
+
+### Contents
+- Zones: Downtown and Suburbs.
+- Guns: Pistol, Shotgun, SMG, Rifle (plus Bat as melee).
+- Night monsters: `Downtown_Shambler` and `Suburbs_Runner`. They spawn at night only, in those two zones.
+- Vehicles: Bicycle and Car.
+- Gate: only `DowntownSuburbs` (Police Checkpoint, needs `PoliceKeycard`) can open. `SuburbsIndustrial` stays sealed and shows the "End of the playable slice" notice.
+- Services that call SliceRules: LootService, MonsterSpawnerService, VehicleSpawnerService, ZoneGateService.
+- Loot: `LootTables.rollContainer` and `rollMonsterDrop` take the slice config as a last argument (LootService passes it). A weapon outside the slice list is swapped for a random allowed weapon.
+- Map: `MapBuilder` builds only Downtown and Suburbs (ground, blockouts, regions, checkpoints), clips roads to the Suburbs edge, and skips the outer wall, Gate and Warden arena. The `SuburbsIndustrial` barrier (ZoneGateService) stays a sealed wall with the end-of-slice message.
+- `WeaponService` checks `WardenService.isStarted()` and `SuperWeaponService.isStarted()` before calling them, so it is safe when Main never started them.
+- Not run in Studio: the MapBuilder and WeaponService changes are compiled and the pure rules are tested, but nothing was run in-game.
+
+### Tests
+`tests/VerticalSlice.spec.luau` (23 tests) runs with all other specs through `node output/luau_run.mjs`. The output is in `output/test-run.txt`.
+
+### [HUMAN] Studio fun-test checklist (nothing here was run in Roblox Studio)
+- [ ] Spawn: you appear in Downtown, it is day and there are no monsters. The HUD shows.
+- [ ] Loot a gun: open containers and find a Pistol, Shotgun, SMG or Rifle. No Minigun or super weapon ever shows up.
+- [ ] Survive the first night: only Downtown Shamblers appear, and you can survive with the gun you found or with a safehouse.
+- [ ] Find the police keycard: it is somewhere in Downtown and the hunt feels fair.
+- [ ] Open the gate: the Police Checkpoint prompt opens with the keycard and not without it.
+- [ ] Ride the Bicycle and the Car into Suburbs. Both handle well, and only those two vehicle types spawn.
+- [ ] Survive the Suburbs night: Suburbs Runners appear and are tougher than Shamblers. No other monster types appear.
+- [ ] Hit the sealed Industrial gate: you are pushed back and see the "End of the playable slice" notice. You can't get through it by any route (vehicle, jumping).
+- [ ] Rate 1-5 and write notes:
+  - Was the first 10 minutes fun? Did you know what to do next?
+  - Is the pace right between spawn, first gun, keycard and gate? Where did it drag?
+  - Is the night tense but fair? Is ammo or healing too scarce or too plentiful?
+  - Do the 4 guns feel different? Do the 2 monsters?
+  - Do the bike and car make the Suburbs trip better than walking?
+  - Would you keep playing past the sealed gate? What should the next zone add?

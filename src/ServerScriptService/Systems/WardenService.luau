@@ -285,6 +285,11 @@ local function summonStep(f: Fight, group: { Player }, now: number)
 	end
 end
 
+-- False in vertical-slice mode, where Main never starts the Warden. WeaponService checks this before every call.
+function WardenService.isStarted(): boolean
+	return started
+end
+
 function WardenService.isWarden(model: Instance): boolean
 	return fight ~= nil and fight.model == model
 end

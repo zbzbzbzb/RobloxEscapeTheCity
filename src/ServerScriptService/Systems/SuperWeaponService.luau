@@ -314,6 +314,11 @@ local function buildBoss(parent: Instance, weaponId: string, src: any)
 	spawnBoss()
 end
 
+-- False in vertical-slice mode, where Main never starts this service. WeaponService checks this before every call.
+function SuperWeaponService.isStarted(): boolean
+	return started
+end
+
 -- Called by WeaponService after it applies damage to a model, so bosses know who earned the drop.
 function SuperWeaponService.recordDamage(model: Model, player: Player, amount: number)
 	if not CollectionService:HasTag(model, "SuperBoss") or amount ~= amount or amount <= 0 then

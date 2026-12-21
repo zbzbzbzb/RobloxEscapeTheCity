@@ -5,6 +5,13 @@ require(ReplicatedStorage.Remotes)
 
 print(("[%s] server started with %d zones"):format(Constants.GAME_NAME, #Constants.ZONES))
 
+local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
+local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
+local sliceOn = SliceRules.isEnabled(SliceConfig)
+if sliceOn then
+	print(("[%s] VERTICAL SLICE MODE ON: zones %s only; Industrial and outer zones, super weapons and the Warden are skipped"):format(Constants.GAME_NAME, table.concat(SliceConfig.ZONES, "+")))
+end
+
 local MapBuilder = require(script.Parent.Systems.MapBuilder)
 MapBuilder.build()
 
@@ -30,8 +37,10 @@ InventoryService.start()
 local LootService = require(script.Parent.Systems.LootService)
 LootService.start()
 
-local SuperWeaponService = require(script.Parent.Systems.SuperWeaponService)
-SuperWeaponService.start()
+if not sliceOn then
+	local SuperWeaponService = require(script.Parent.Systems.SuperWeaponService)
+	SuperWeaponService.start()
+end
 
 local ZoneGateService = require(script.Parent.Systems.ZoneGateService)
 ZoneGateService.start()
@@ -48,8 +57,10 @@ MonsterAiService.start()
 local MonsterSpawnerService = require(script.Parent.Systems.MonsterSpawnerService)
 MonsterSpawnerService.start()
 
-local WardenService = require(script.Parent.Systems.WardenService)
-WardenService.start()
+if not sliceOn then
+	local WardenService = require(script.Parent.Systems.WardenService)
+	WardenService.start()
+end
 
 local VehicleService = require(script.Parent.Systems.VehicleService)
 VehicleService.start()
