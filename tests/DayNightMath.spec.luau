@@ -30,8 +30,8 @@ local D, U, N, W = Config.DAY_SECONDS, Config.DUSK_SECONDS, Config.NIGHT_SECONDS
 local CYCLE = D + U + N + W
 
 test("config defaults", function()
-	eq(D, 480)
-	eq(N, 300)
+	eq(D, 300)
+	eq(N, 480)
 	eq(Math.cycleLength(), CYCLE)
 end)
 
