@@ -289,13 +289,32 @@ toggle.Activated:Connect(function()
 end)
 
 -- ===== input (PC convenience; touch uses the buttons above) =====
-local SLOT_KEYS = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six }
+local SLOT_KEYS = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three } -- 4 and 5 are bandage and medkit (HealthHud); slot 4 by click, tap or D-pad
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.Tab then
+	if input.KeyCode == Enum.KeyCode.Tab or input.KeyCode == Enum.KeyCode.ButtonY then
 		setPanel(not panelOpen)
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.DPadLeft or input.KeyCode == Enum.KeyCode.DPadRight then
+		-- Gamepad: cycle the hotbar (left = previous, right = next).
+		local step = if input.KeyCode == Enum.KeyCode.DPadRight then 1 else -1
+		local current = 0
+		for i = 1, HOTBAR_N do
+			local e = snap and snap.hotbar[i]
+			if e and snap and e.id == snap.equipped then
+				current = i
+			end
+		end
+		for n = 1, HOTBAR_N do
+			local i = (current - 1 + step * n) % HOTBAR_N + 1
+			if snap and snap.hotbar[i] then
+				Remotes.EquipSlot:FireServer(i)
+				return
+			end
+		end
 		return
 	end
 	for i = 1, math.min(HOTBAR_N, #SLOT_KEYS) do

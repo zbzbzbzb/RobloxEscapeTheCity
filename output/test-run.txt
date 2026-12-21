@@ -1,4 +1,4 @@
-Compiling 102 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 108 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -322,6 +322,36 @@ PASS boss drop: only players with >= minShare of the damage, sorted; none when n
 PASS crafting: needs every part, consumes the recipe, does not change the input, extras kept
 PASS canClaim: range, alive, downed, already owned and bad input
 18 passed, 0 failed
+=== Tutorial (real Luau) ===
+PASS steps are weapon, night, bike in that order
+PASS a new state starts at step 1, not done
+PASS a saved-done player starts done and the HUD is hidden
+PASS the full happy path finishes the tutorial
+PASS a bike before the weapon does not skip steps
+PASS night counts only when you reach the morning
+PASS dawn without a night first does not complete the night step
+PASS dying in the night restarts that night
+PASS apply never changes its input
+PASS garbage events are ignored
+PASS skip completes at once and is flagged
+PASS view shows the current step title and counts
+PASS every action has a tooltip for every scheme
+PASS keyboard tooltips match the keys the controllers bind
+PASS gamepad tooltips match the bound buttons
+PASS no two keyboard actions share a key
+PASS scheme detection from device flags and last input
+PASS every step has relevant tooltip actions that exist
+PASS an old save without tutorialDone still loads, as not done
+PASS the SaveConfig default for tutorialDone is false and applies to records without the field
+PASS tutorialDone round-trips through serialize and deserialize
+PASS a hostile tutorialDone value is not trusted
+PASS saveTransform writes tutorialDone and a future record is still not overwritten
+PASS nextStep spec events walk all three steps
+PASS nextStep skip completes; isComplete false at start
+PASS inputKind and tooltipsFor
+PASS shouldShowTutorial and step markers
+PASS inputKind maps MouseButton1 to KeyboardMouse; other events do not advance FindWeapon
+28 passed, 0 failed
 === VehicleSpawn (real Luau) ===
 PASS validateAll: shipped config has no problems
 PASS validate rejects bad cap, unknown kind, spot outside zone, non-table
@@ -428,4 +458,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 102 src files compiled on the real Luau VM
+All 108 src files compiled on the real Luau VM

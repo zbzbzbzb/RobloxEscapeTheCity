@@ -34,6 +34,10 @@ local NAMES = {
 	"StashDeposit",
 	"StashWithdraw",
 	"TraderTrade",
+	"TutorialUpdate",
+	"RequestSkipTutorial",
+	"TutorialSkip",
+	"TutorialStart",
 }
 
 local container = script

@@ -19,4 +19,5 @@ return {
 	MAX_STAT = 1000000000, -- upper clamp for every lifetime counter
 	MAX_ZONE_INDEX = 6, -- Constants.ZONES has 6 entries (Downtown .. Gate)
 	FALLBACK_CHECKPOINT = "DowntownSpawn",
+	DEFAULT_TUTORIAL_DONE = false, -- optional record field tutorialDone; records without it load as this (no version bump)
 } :: any

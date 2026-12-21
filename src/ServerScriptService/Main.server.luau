@@ -56,3 +56,7 @@ CarService.start()
 
 local VehicleSpawnerService = require(script.Parent.Systems.VehicleSpawnerService)
 VehicleSpawnerService.start()
+
+-- Last: the tutorial watches pickups, the day phase and bikes started above.
+local TutorialService = require(script.Parent.Systems.TutorialService)
+TutorialService.start()

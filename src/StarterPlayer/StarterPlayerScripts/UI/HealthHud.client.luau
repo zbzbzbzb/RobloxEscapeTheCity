@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("HealthConfig"))
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
@@ -122,3 +123,14 @@ RunService.RenderStepped:Connect(function()
 		status.Text = ""
 	end
 end)
+
+-- Gamepad and touch: D-pad down = Bandage, D-pad up = Medkit; touch gets on-screen buttons.
+for action, spec in { UseBandage = { "Bandage", Enum.KeyCode.DPadDown }, UseMedkit = { "Medkit", Enum.KeyCode.DPadUp } } do
+	ContextActionService:BindAction(action, function(_, state)
+		if state == Enum.UserInputState.Begin then
+			Remotes.UseHealingItem:FireServer(spec[1])
+		end
+		return Enum.ContextActionResult.Pass
+	end, true, spec[2])
+	ContextActionService:SetTitle(action, spec[1])
+end

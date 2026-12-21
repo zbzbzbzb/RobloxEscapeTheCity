@@ -17,6 +17,7 @@ export type Profile = {
 	stash: { StashEntry },
 	superWeapons: { string },
 	stats: Stats,
+	tutorialDone: boolean,
 }
 export type Lock = { jobId: string, time: number }
 
@@ -91,6 +92,7 @@ function SaveRules.defaultProfile(config: any?): Profile
 		stash = {},
 		superWeapons = {},
 		stats = SaveRules.defaultStats(),
+		tutorialDone = cfg(config).DEFAULT_TUTORIAL_DONE == true,
 	}
 end
 
@@ -159,6 +161,7 @@ function SaveRules.sanitize(raw: any, config: any?): Profile
 	p.superWeapons = cleanIdList(raw.superWeapons, SaveRules.validSuperWeapons())
 	p.stash = cleanStash(raw.stash, c)
 	p.stats = cleanStats(raw.stats, c)
+	p.tutorialDone = if raw.tutorialDone == nil then c.DEFAULT_TUTORIAL_DONE == true else raw.tutorialDone == true -- records from before the tutorial have no field: false
 	-- Checkpoint only counts if that house is unlocked; else the most recently unlocked one; else the fallback.
 	local cp = raw.lastCheckpoint
 	local ok = false
@@ -213,6 +216,7 @@ function SaveRules.serialize(profile: Profile, lock: Lock?, config: any?): { [st
 		stash = p.stash,
 		superWeapons = p.superWeapons,
 		stats = p.stats,
+		tutorialDone = p.tutorialDone,
 	}
 	if lock then
 		rec.lock = { jobId = lock.jobId, time = lock.time }

@@ -687,12 +687,12 @@ Limited slots force a choice about what to carry. The server owns the state; the
 
 **HUD** (`StarterPlayerScripts/UI/InventoryHud.client.luau`): disables the CoreGui Backpack; tier-coloured hotbar slots with the equipped one outlined; backpack panel (Tab or on-screen "Bag" button) with stack counts and Drop buttons; the single ammo counter (name, mag / reserve, "Carried N"). `WeaponController` publishes `HudWeaponId`, `HudMag`, `HudReserve`, `HudReloading` as client attributes for it.
 
-**Mobile layout:** all sizes are Scale with `UIAspectRatioConstraint`s; the only pixel values are `UISizeConstraint` minimums of 44 px for tap targets. The hotbar sits bottom-centre between the thumbstick and jump button, the Bag button on the right edge. Nothing needs hover or a keyboard (keys 1-4 and Tab are extras).
+**Mobile layout:** all sizes are Scale with `UIAspectRatioConstraint`s; the only pixel values are `UISizeConstraint` minimums of 44 px for tap targets. The hotbar sits bottom-centre between the thumbstick and jump button, the Bag button on the right edge. Nothing needs hover or a keyboard (keys 1-3 and Tab are extras).
 
 ### [HUMAN] Studio checklist (none of this has run in Roblox)
 - [ ] `rojo serve`, Play: the default Roblox backpack bar is gone and the custom hotbar shows.
 - [ ] Pick up weapons: slots fill 1-4 in tier colours; a 5th pickup shows "Swap", swaps, and the old weapon appears on the ground.
-- [ ] Keys 1-4 / click equip a slot; the equipped slot is outlined and the Tool is in hand.
+- [ ] Keys 1-3 / click equip a slot (4 and 5 heal); the equipped slot is outlined and the Tool is in hand.
 - [ ] Tab and the Bag button open/close the panel; Drop works on backpack and hotbar slots; items stack to their max.
 - [ ] Ammo counter shows mag / reserve and Carried; fire and reload update it; there is no second ammo label.
 - [ ] Loot a crate with a full backpack: the overflow drops at your feet, nothing is lost. Die and respawn: hotbar weapons return.
@@ -866,3 +866,44 @@ Zone music, day/night ambience, howls, monster warnings, vehicle engines, gun so
 - [ ] Vehicles: engine pitch rises with speed, H plays the horn, and a hard collision plays the crash sound.
 - [ ] Each weapon fires, reloads and hits with its own sound; levels are balanced against music.
 - [ ] Check the dusk/dawn fog for flicker (server and client both write fog) and the look on low graphics settings.
+
+## Main menu, tutorial and onboarding
+
+First minutes in Downtown: a title screen, then three guided steps (find a weapon, survive one night, find a bike), with control tooltips for keyboard/mouse, touch and gamepad. **None of the UI or the server service has run in Roblox Studio.**
+
+| Piece | File | Role |
+|---|---|---|
+| Data | `Configs/Tutorial/TutorialConfig.luau` | step titles and hints, title-screen text, every tooltip per scheme |
+| Rules (pure, no Roblox globals) | `Shared/TutorialRules.luau` | `apply(state, event)`, `skip`, `view`, `schemeFor`, `tooltip`, `tooltipList` |
+| Server | `Systems/TutorialService.luau` | polls pickups, `Workspace.DayPhase`, deaths and bike seats; sends `Remotes.TutorialUpdate`; takes `RequestSkipTutorial`/`TutorialSkip`/`TutorialStart`; started last in `Main.server.luau` |
+| Client | `UI/TitleScreen.client.luau` | Play, Controls page, Skip tutorial |
+| Client | `UI/TutorialHud.client.luau` | step panel with the relevant controls, skip button, "done" banner |
+| Client module | `UI/ControlTooltips.luau` | detects the active scheme (follows the last input type) and draws tooltip rows |
+
+- **Steps:** weapon = any Tool with a `WeaponId` in the Backpack or hand. Night = `DayPhase` reaches `night`, then `dawn`/`day` without dying in between (a downing or death resets that night). Bike = seated in a vehicle model with a `BikeKind` attribute. Events for later steps are ignored until their turn.
+- **Saving:** `tutorialDone` (boolean) is in the save record (`SaveRules`). Records without the field load as `false` (schema version unchanged; tested). Completion or skip calls `SaveService.markDirty` and saves at once. A returning player with `tutorialDone` gets no panel and no Skip button.
+- **Controls added so that every tooltip is true:** previously only mouse and keyboard were bound. Now: fire = mouse 1 / tap / R2; reload = R / on-screen button / L1 (X is the default prompt key); bandage = 4 / button / D-pad down; medkit = 5 / button / D-pad up; bag = Tab / Bag button / Y; equip = 1-3 or click / tap slot / D-pad left-right (cycles); exit bike = F / Exit button / B.
+- **Known limits:** keys 4 and 5 are bandage and medkit, so the keyboard equips slots 1-3 only (slot 4 by click, tap or D-pad); this removed the old key-4 overlap. `TutorialService` always keeps a tutorial bicycle at the marker. Touch "tap to fire" shoots at any unhandled tap.
+- **Tests:** `tests/Tutorial.spec.luau` (28 tests): steps, night/death rules, skip, tooltips for every action and scheme, keys vs. controller bindings (the bound-key list is written by hand in the spec, since the VM cannot read controller scripts), old-save loading and `tutorialDone` round trip.
+
+### Config fields, remotes and attributes
+- **`TutorialConfig`:** `STEPS` (ordered FindWeapon, SurviveNight, FindBike; each has id, title, hint, optional `marker` x/z near DowntownSpawn; SurviveNight has none), `DONE_TITLE`, `DONE_HINT`, `POLL_SECONDS` (1), `HINT_SECONDS` (8), `SKIP_ALLOWED`, `TITLE` (title-screen text), `SCHEMES` (KeyboardMouse, Touch, Gamepad), `ACTIONS`, `TOOLTIPS` (text per scheme and action).
+- **Remotes** (`Remotes/init.luau`): `TutorialUpdate` (server to client, current state), `RequestSkipTutorial` and `TutorialSkip` (client to server, skip; saved at once), `TutorialStart` (client to server, re-sends state; rate-limited to once a second, payload ignored).
+- **Player attribute `TutorialStep`:** `FindWeapon`, `SurviveNight`, `FindBike` or `Done`. Read by `TutorialHud` for the waypoint.
+- **Spawns:** while any player is on FindWeapon or FindBike the service keeps one Common Pistol pickup (`LootService.spawnFixedPickup`) and one Bicycle (`VehicleSpawnerService.spawnTutorialBike`) at the step markers.
+- **Save:** `SaveConfig.DEFAULT_TUTORIAL_DONE = false`.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Rojo sync, Play: title screen shows over the world; Play closes it; Controls shows the list for the device and Back returns.
+- [ ] Skip tutorial (title and panel): the panel disappears; rejoin, panel stays gone (needs a live DataStore, API access on in Studio).
+- [ ] Pick up a weapon: step 1 -> 2. Set `Workspace:SetAttribute("DayPhase","night")` then `"dawn"` in the server console: step 3. Sit on a bicycle: "You are ready" banner.
+- [ ] Get downed during the night: the night restarts.
+- [ ] Device emulator (phone, tablet) and a gamepad: tooltips switch with the last input; touch Reload/Bandage/Medkit buttons appear and do not overlap the thumbstick, jump or hotbar; tap-to-fire works and does not fire when tapping UI.
+- [ ] Gamepad: R2 fires, L1 reloads, D-pad left/right cycles weapons, up/down heals, Y opens bag, B leaves the bike.
+- [ ] PC: all tooltips show R reload, 4/5 heal, Tab bag, F exit bike; they switch to touch/gamepad text when you use that input.
+- [ ] Gamepad: title screen opens with a button selected (SelectedObject) and A presses it.
+- [ ] Touch emulator: title buttons are large enough to tap.
+- [ ] The tutorial pistol and bicycle appear at the markers, `TutorialStep` changes in the Player's attributes, and the waypoint beam points at the marker.
+- [ ] Other HUDs stay hidden until Play or Skip, then appear.
+- [ ] Panel does not overlap the zone banner, hotbar or compass at 1280x720 and on a phone.
+- [ ] Two players: each has their own progress.

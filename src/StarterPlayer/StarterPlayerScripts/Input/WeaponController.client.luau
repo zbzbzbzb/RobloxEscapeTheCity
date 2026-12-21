@@ -6,6 +6,7 @@ local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
 
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
 local WeaponConfigs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("WeaponConfigs"))
@@ -161,11 +162,18 @@ if player.Character then
 end
 player.CharacterAdded:Connect(watchCharacter)
 
+-- Fire: left mouse (PC), right trigger (gamepad), tap on the world (touch).
+local function isFireInput(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+		or input.KeyCode == Enum.KeyCode.ButtonR2
+end
+
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
 	end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+	if isFireInput(input) then
 		local c = current
 		if not c then
 			return
@@ -181,12 +189,18 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		else
 			tryFire()
 		end
-	elseif input.KeyCode == Enum.KeyCode.R then
-		tryReload()
 	end
 end)
+-- Reload: R (keyboard), ButtonL1 (gamepad; ButtonX is the default prompt key), on-screen button (touch). Bound as an action so touch gets a button.
+ContextActionService:BindAction("ReloadWeapon", function(_, state)
+	if state == Enum.UserInputState.Begin then
+		tryReload()
+	end
+	return Enum.ContextActionResult.Pass
+end, true, Enum.KeyCode.R, Enum.KeyCode.ButtonL1)
+ContextActionService:SetTitle("ReloadWeapon", "Reload")
 UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+	if isFireInput(input) then
 		firing = false
 	end
 end)

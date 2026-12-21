@@ -77,7 +77,7 @@ end
 
 local spawnPickup: (region: BasePart, zone: string) -> ()
 
-local function onTriggered(pickup: Part, region: BasePart, zone: string, player: Player)
+local function onTriggered(pickup: Part, region: BasePart?, zone: string, player: Player)
 	local config = WeaponConfigs.get(pickup:GetAttribute("WeaponId"))
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
@@ -99,23 +99,18 @@ local function onTriggered(pickup: Part, region: BasePart, zone: string, player:
 		return
 	end
 	pickup:Destroy()
-	task.delay(LootRules.RESPAWN_SECONDS, function()
-		if started then
-			spawnPickup(region, zone)
-		end
-	end)
+	if region then -- tutorial pickups have no region and do not respawn
+		task.delay(LootRules.RESPAWN_SECONDS, function()
+			if started then
+				spawnPickup(region, zone)
+			end
+		end)
+	end
 end
 
-function spawnPickup(region: BasePart, zone: string)
-	local config
-	do
-		local tier = WeaponTiers.rollTier(zone) or "Common"
-		local id = WeaponTiers.pickWeapon(WeaponConfigs.all(), tier)
-		config = if id then WeaponConfigs.get(id) else nil
-	end
-	local spot = if region.Parent then randomSpot(region) else nil
-	if not config or not spot or not folder then
-		return
+local function createPickup(config: any, spot: Vector3, region: BasePart?, zone: string): Part?
+	if not folder then
+		return nil
 	end
 	local color = tierColor(config.tier)
 
@@ -164,6 +159,30 @@ function spawnPickup(region: BasePart, zone: string)
 	end)
 
 	pickup.Parent = folder
+	return pickup
+end
+
+function spawnPickup(region: BasePart, zone: string)
+	local config
+	do
+		local tier = WeaponTiers.rollTier(zone) or "Common"
+		local id = WeaponTiers.pickWeapon(WeaponConfigs.all(), tier)
+		config = if id then WeaponConfigs.get(id) else nil
+	end
+	local spot = if region.Parent then randomSpot(region) else nil
+	if not config or not spot then
+		return
+	end
+	createPickup(config, spot, region, zone)
+end
+
+-- Tutorial: a guaranteed pickup of a fixed weapon at a fixed spot (same Part, prompt and rules as any pickup).
+function LootService.spawnFixedPickup(weaponId: string, position: Vector3, zone: string): Part?
+	local config = WeaponConfigs.get(weaponId)
+	if not config then
+		return nil
+	end
+	return createPickup(config, position, nil, zone)
 end
 
 -- ===== Containers (Crate / Locker / Car / Body) =====

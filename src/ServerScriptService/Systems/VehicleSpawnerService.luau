@@ -272,6 +272,23 @@ end
 -- ---------------------------------------------------------------- start
 
 -- Safe to call more than once.
+-- Tutorial: a bicycle at a fixed spot, through the same VehicleService.spawnBike path as the slot bikes.
+-- Counts against MAX_VEHICLES_PER_SERVER; the caller keeps the model and removes it if it is no longer needed.
+function VehicleSpawnerService.spawnTutorialBike(x: number, groundY: number, z: number): Model?
+	if not Rules.canSpawn(totalCount(), Config.MAX_VEHICLES_PER_SERVER) then
+		return nil
+	end
+	local cfg = (BikeConfig :: any).Bicycle
+	if cfg == nil then
+		return nil
+	end
+	local cf = CFrame.new(Vector3.new(x, groundY + cfg.wheelRadius + 1, z))
+	local model = VehicleService.spawnBike("Bicycle", cf)
+	model:SetAttribute("SpawnZone", "Downtown")
+	model:SetAttribute("TutorialBike", true)
+	return model
+end
+
 function VehicleSpawnerService.start()
 	if started then
 		return
