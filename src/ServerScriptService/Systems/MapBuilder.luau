@@ -8,6 +8,17 @@ local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
 local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local PerfRules = require(ReplicatedStorage.Shared.PerfRules)
+local ArtConfig = require(ReplicatedStorage.Configs.Zones.MapArtConfig)
+local ArtRules = require(ReplicatedStorage.Shared.MapArtRules)
+
+local function rgb(c: { number }): Color3
+	return Color3.fromRGB(c[1], c[2], c[3])
+end
+
+-- Art entry for a zone; falls back to Downtown's if a zone has no entry (the MapArt spec guards this).
+local function artFor(zone: string): any
+	return ArtConfig.zones[zone] or ArtConfig.zones.Downtown
+end
 
 -- Vertical slice: only the allowed zones are built (all five when the slice is off).
 local function zoneConfigs(): { any }
@@ -16,21 +27,21 @@ end
 
 local MapBuilder = {}
 
-local SEED = 20240601
+local SEED = ArtConfig.seed
 local GROUND_THICKNESS = 4
 local WALL_HEIGHT = 80
 local ROAD_THICKNESS = 0.4
 local ROAD_CLEARANCE = 20
 local BUILDINGS_PER_ZONE = { Downtown = 14, Suburbs = 24, Industrial = 16, Wastes = 10, DeadZone = 8 }
 
-local function makePart(name: string, size: Vector3, position: Vector3, color: Color3, parent: Instance): Part
+local function makePart(name: string, size: Vector3, position: Vector3, color: Color3, parent: Instance, material: Enum.Material?): Part
 	local part = Instance.new("Part")
 	part.Name = name
 	part.Anchored = true
 	part.Size = size
 	part.Position = position
 	part.Color = color
-	part.Material = Enum.Material.SmoothPlastic
+	part.Material = material or Enum.Material.Concrete -- callers pass the MapArtConfig material
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
@@ -65,24 +76,58 @@ local function buildGround(map: Instance)
 				("%sGround_%d"):format(cfg.name, index),
 				Vector3.new(box.sx, GROUND_THICKNESS, box.sz),
 				Vector3.new(box.cx, -GROUND_THICKNESS / 2, box.cz),
-				cfg.color,
-				folder
+				rgb(artFor(cfg.name).ground.color),
+				folder,
+				artFor(cfg.name).ground.material
 			)
 			ground.CastShadow = false -- flat ground never needs to cast
 		end
 	end
 end
 
+-- Roads are cut into one piece per zone band so each zone gets its own road and pavement look.
+-- Pavement strips run along both sides, flush with the road surface (lamps stand on them).
+local PAVEMENT_WIDTH = 5
+
+local function zoneBands(): { any }
+	local bands = {}
+	for _, cfg in ZoneMap.ZONE_CONFIGS do
+		table.insert(bands, { name = cfg.name, inner = cfg.innerHalfSize, outer = cfg.outerHalfSize })
+	end
+	return bands
+end
+
 local function buildRoads(map: Instance, roads: { ZoneMap.Road })
 	local folder = makeContainer("Folder", "Roads", map)
+	local pavements = makeContainer("Folder", "Pavements", map)
+	local bands = zoneBands()
 	for _, road in roads do
-		makePart(
-			road.name,
-			Vector3.new(road.sx, ROAD_THICKNESS, road.sz),
-			Vector3.new(road.cx, ROAD_THICKNESS / 2, road.cz),
-			Color3.fromRGB(45, 45, 50),
-			folder
-		)
+		local alongX = road.sx >= road.sz
+		local pieces
+		local ringZone = ArtRules.ringZone(road.name)
+		if ringZone then
+			pieces = { { zone = ringZone, c = if alongX then road.cx else road.cz, len = if alongX then road.sx else road.sz } }
+		else
+			pieces = ArtRules.splitByZone(road, bands)
+		end
+		local width = if alongX then road.sz else road.sx
+		local fixedC = if alongX then road.cz else road.cx
+		for i, piece in pieces do
+			local art = artFor(piece.zone)
+			local function box(across: number, w: number): (Vector3, Vector3)
+				local size = if alongX then Vector3.new(piece.len, ROAD_THICKNESS, w) else Vector3.new(w, ROAD_THICKNESS, piece.len)
+				local pos = if alongX then Vector3.new(piece.c, ROAD_THICKNESS / 2, fixedC + across) else Vector3.new(fixedC + across, ROAD_THICKNESS / 2, piece.c)
+				return size, pos
+			end
+			local size, pos = box(0, width)
+			local part = makePart(("%s_%d"):format(road.name, i), size, pos, rgb(art.road.color), folder, art.road.material)
+			part.CastShadow = false
+			for _, side in { -1, 1 } do
+				local psize, ppos = box(side * (width / 2 + PAVEMENT_WIDTH / 2), PAVEMENT_WIDTH)
+				local pave = makePart(("%s_%d_Pavement"):format(road.name, i), psize, ppos, rgb(art.pavement.color), pavements, art.pavement.material)
+				pave.CastShadow = false
+			end
+		end
 	end
 end
 
@@ -92,7 +137,7 @@ local LAMP_HEIGHT = 16
 local function makeLamp(name: string, x: number, z: number, parent: Instance, zone: string?)
 	local lod = PerfRules.lodSettings(zone)
 	if lod.poles then
-		local pole = makePart(name .. "_Pole", Vector3.new(1, LAMP_HEIGHT, 1), Vector3.new(x, LAMP_HEIGHT / 2, z), Color3.fromRGB(40, 40, 45), parent)
+		local pole = makePart(name .. "_Pole", Vector3.new(1, LAMP_HEIGHT, 1), Vector3.new(x, LAMP_HEIGHT / 2, z), Color3.fromRGB(40, 40, 45), parent, Enum.Material.Metal)
 		pole.CanCollide = false
 		applyLod(pole, zone)
 	end
@@ -149,6 +194,7 @@ local function buildBlockouts(map: Instance, roads: { ZoneMap.Road })
 	local folder = makeContainer("Folder", "Blockouts", map)
 	local rng = Random.new(SEED)
 	for _, cfg in zoneConfigs() do
+		local look = Random.new(ArtRules.zoneSeed(SEED, cfg.order)) -- separate stream: look never shifts the layout
 		local boxes = ZoneMap.getRingBoxes(cfg.name)
 		local wanted = PerfRules.buildingCount(cfg.name, BUILDINGS_PER_ZONE[cfg.name] or 8) -- fewer in low-detail zones
 		local placed, attempts = 0, 0
@@ -161,14 +207,25 @@ local function buildBlockouts(map: Instance, roads: { ZoneMap.Road })
 			local z = box.cz + rng:NextNumber(-1, 1) * math.max(box.sz / 2 - sz / 2 - 4, 0)
 			if not nearRoad(x, z, sx / 2, sz / 2, roads) then
 				placed += 1
+				local pick = ArtRules.pickBuilding(artFor(cfg.name), look)
 				local building = makePart(
 					("%sBuilding_%d"):format(cfg.name, placed),
 					Vector3.new(sx, height, sz),
 					Vector3.new(x, height / 2, z),
-					cfg.color:Lerp(Color3.fromRGB(90, 90, 90), 0.6),
-					folder
+					rgb(pick.wall.color),
+					folder,
+					pick.wall.material
 				)
 				applyLod(building, cfg.name)
+				local roof = makePart(
+					("%sRoof_%d"):format(cfg.name, placed),
+					Vector3.new(sx + 1, 1, sz + 1),
+					Vector3.new(x, height + 0.5, z),
+					rgb(pick.roof.color),
+					folder,
+					pick.roof.material
+				)
+				applyLod(roof, cfg.name)
 			end
 		end
 	end
@@ -181,23 +238,25 @@ local function buildWallAndGate(map: Instance)
 	local thick = outer - inner
 	local mid = (outer + inner) / 2
 	local y = WALL_HEIGHT / 2
-	local color = Color3.fromRGB(70, 70, 75)
+	local color = rgb(ArtConfig.outerWall.color)
+	local wallMaterial = ArtConfig.outerWall.material
 	local halfGap = ZoneMap.GATE_WIDTH / 2
-	makePart("Wall_North", Vector3.new(2 * outer, WALL_HEIGHT, thick), Vector3.new(0, y, -mid), color, wall)
-	makePart("Wall_South", Vector3.new(2 * outer, WALL_HEIGHT, thick), Vector3.new(0, y, mid), color, wall)
-	makePart("Wall_West", Vector3.new(thick, WALL_HEIGHT, 2 * inner), Vector3.new(-mid, y, 0), color, wall)
+	makePart("Wall_North", Vector3.new(2 * outer, WALL_HEIGHT, thick), Vector3.new(0, y, -mid), color, wall, wallMaterial)
+	makePart("Wall_South", Vector3.new(2 * outer, WALL_HEIGHT, thick), Vector3.new(0, y, mid), color, wall, wallMaterial)
+	makePart("Wall_West", Vector3.new(thick, WALL_HEIGHT, 2 * inner), Vector3.new(-mid, y, 0), color, wall, wallMaterial)
 	-- East wall is split by the Gate opening centred on z = 0.
 	local eastLen = inner - halfGap
 	local eastOffset = halfGap + eastLen / 2
-	makePart("Wall_East_A", Vector3.new(thick, WALL_HEIGHT, eastLen), Vector3.new(mid, y, -eastOffset), color, wall)
-	makePart("Wall_East_B", Vector3.new(thick, WALL_HEIGHT, eastLen), Vector3.new(mid, y, eastOffset), color, wall)
+	makePart("Wall_East_A", Vector3.new(thick, WALL_HEIGHT, eastLen), Vector3.new(mid, y, -eastOffset), color, wall, wallMaterial)
+	makePart("Wall_East_B", Vector3.new(thick, WALL_HEIGHT, eastLen), Vector3.new(mid, y, eastOffset), color, wall, wallMaterial)
 
 	makePart(
 		"GateDoor",
 		Vector3.new(thick, WALL_HEIGHT, ZoneMap.GATE_WIDTH),
 		Vector3.new(mid, y, 0),
 		Color3.fromRGB(150, 40, 40),
-		gate
+		gate,
+		Enum.Material.Metal
 	)
 	local trigger = makePart(
 		"GateTrigger",
@@ -218,7 +277,7 @@ local function buildWardenArena(map: Instance)
 	local WardenConfig = require(ReplicatedStorage.Configs.Monsters.WardenConfig)
 	local arena = makeContainer("Model", "GateArena", map, true)
 	local cx, r = WardenConfig.ARENA_CENTER_X, WardenConfig.ARENA_RADIUS
-	local floor = makePart("ArenaFloor", Vector3.new(2 * r, 0.4, 2 * r), Vector3.new(cx, 0.2, 0), Color3.fromRGB(60, 30, 30), arena)
+	local floor = makePart("ArenaFloor", Vector3.new(2 * r, 0.4, 2 * r), Vector3.new(cx, 0.2, 0), Color3.fromRGB(60, 30, 30), arena, Enum.Material.Slate)
 	floor.CanCollide = false
 	local color = Color3.fromRGB(80, 80, 85)
 	local seg, gap = 2 * r - 60, 30 -- each side is two walls with a 30-stud entrance in the middle

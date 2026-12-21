@@ -1,4 +1,4 @@
-Compiling 122 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 124 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -209,6 +209,8 @@ PASS level scaling keeps zone rules: Downtown monsters at level 10 still drop on
 PASS monster drop at level 1 equals the roster loot; level and bad input are clamped
 PASS levelForHp rises with hp and stays in 1..MAX_LEVEL
 PASS validate catches a broken config
+16 passed, 0 failed
+=== MapArt (real Luau) ===
 16 passed, 0 failed
 === MonsterAi (real Luau) ===
 PASS canSee: inside range and cone
@@ -566,4 +568,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 122 src files compiled on the real Luau VM
+All 124 src files compiled on the real Luau VM
