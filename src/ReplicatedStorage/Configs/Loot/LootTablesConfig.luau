@@ -36,6 +36,15 @@ local Config = {
 		DROP_LIFETIME_SECONDS = 120, -- a monster-dropped pickup disappears after this long
 		-- Legacy per-zone counts (unused by LootService). Gate has none (it is the final fight).
 		PER_ZONE = { Downtown = 24, Suburbs = 24, Industrial = 20, Wastes = 20, DeadZone = 16 } :: { [string]: number },
+		-- Relative weapon tier weights for ground pickups (WeaponTiers.rollTier). Deliberately separate from the
+		-- container weights in ZONES: pickups can be Rare in Downtown, and Uncommon or Rare in the Dead Zone.
+		TIER_WEIGHTS = {
+			Downtown = { Common = 70, Uncommon = 25, Rare = 5, Epic = 0, Legendary = 0 },
+			Suburbs = { Common = 40, Uncommon = 35, Rare = 20, Epic = 5, Legendary = 0 },
+			Industrial = { Common = 20, Uncommon = 30, Rare = 30, Epic = 17, Legendary = 3 },
+			Wastes = { Common = 8, Uncommon = 20, Rare = 32, Epic = 28, Legendary = 12 },
+			DeadZone = { Common = 0, Uncommon = 5, Rare = 30, Epic = 40, Legendary = 25 },
+		} :: { [string]: { [string]: number } },
 	},
 
 	-- Monster drops: a monster's own roster loot (MonsterRoster.rollLoot) always rolls; on top of it

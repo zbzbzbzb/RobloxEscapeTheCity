@@ -31,15 +31,8 @@ WeaponTiers.TIER_COLORS = {
 } :: { [string]: Rgb }
 WeaponTiers.COLORS = WeaponTiers.TIER_COLORS -- older name
 
--- Relative weights per zone: derived from Configs/Loot/LootTablesConfig (the only store). Missing tiers weigh 0.
-WeaponTiers.ZONE_TIER_WEIGHTS = {} :: { [string]: Weights }
-for zone, z in pairs(LootConfig.ZONES) do
-	local w = {} :: Weights
-	for _, tier in ipairs(WeaponTiers.ROLLABLE) do
-		w[tier] = z.weaponTiers[tier] or 0
-	end
-	WeaponTiers.ZONE_TIER_WEIGHTS[zone] = w
-end
+-- Relative weights per zone for ground pickups. Better tiers dominate further out. The Gate has no loot roll.
+WeaponTiers.ZONE_TIER_WEIGHTS = LootConfig.PICKUPS.TIER_WEIGHTS :: { [string]: Weights }
 
 -- Array form in ROLLABLE order (derived).
 WeaponTiers.ZONE_WEIGHTS = {} :: { [string]: { number } }
