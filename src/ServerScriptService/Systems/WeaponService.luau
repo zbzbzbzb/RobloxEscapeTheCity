@@ -20,6 +20,8 @@ local SaveService = require(script.Parent.SaveService)
 local ScrapService = require(script.Parent.ScrapService)
 local WardenConfig = require(ReplicatedStorage.Configs.Monsters.WardenConfig)
 local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
+local AmmoTypes = require(ReplicatedStorage.Shared.AmmoTypes)
+local InventoryService = require(script.Parent.InventoryService)
 local HealthService = require(script.Parent.HealthService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
 local MonsterAiConfig = require(ReplicatedStorage.Configs.Monsters.MonsterAiConfig)
@@ -50,7 +52,6 @@ local function recordBossDamage(model: Model, player: Player, amount: number)
 end
 local CarMath = require(ReplicatedStorage.Shared.CarMath)
 
-local STARTING_RESERVE_MAGS = CombatBalanceConfig.STARTING_RESERVE_MAGS
 local RAY_SLACK = 3 -- studs added to the server ray
 local TARGET_RADIUS = 3 -- studs, body size used by the cone check
 local MAX_AIM_DISTANCE = 2000
@@ -69,7 +70,11 @@ local function getState(player: Player, config: any): WeaponState.State
 	end
 	local st = perPlayer[config.id]
 	if not st then
-		st = WeaponState.new(config, config.magSize * STARTING_RESERVE_MAGS)
+		-- A newly picked-up gun starts with one full magazine (so guns whose ammo is scarce, e.g. RailSlugs or
+		-- EnergyCells, still work); the spare rounds are NOT created here, they come only from carried ammo (reload).
+		-- The state is kept for the whole session (cleared on PlayerRemoving only), so dropping, re-equipping or
+		-- respawning never refills the magazine.
+		st = WeaponState.new(config, 0)
 		perPlayer[config.id] = st
 	end
 	return st
@@ -109,7 +114,22 @@ local function spreadDirection(dir: Vector3, maxDeg: number): Vector3
 	return (cf * CFrame.Angles(0, 0, roll) * CFrame.Angles(angle, 0, 0)).LookVector
 end
 
+-- The carried ammo stacks are the only reserve. nil = this weapon uses no ammo (melee / "None").
+local function ammoIdOf(config: any): string?
+	local id = AmmoTypes.forClass(config.class)
+	if id == nil or id == "None" or config.class == "Melee" then
+		return nil
+	end
+	return id
+end
+
+local function carriedOf(player: Player, config: any): number
+	local id = ammoIdOf(config)
+	return if id then InventoryService.countOf(player, id) else 0
+end
+
 local function sendAmmo(player: Player, weaponId: string, st: WeaponState.State)
+	st.reserve = carriedOf(player, st.config)
 	Remotes.AmmoChanged:FireClient(player, weaponId, st.ammo, st.reserve, st.reloading)
 end
 
@@ -472,12 +492,21 @@ local function onReload(player: Player, weaponId: any)
 		return
 	end
 	local st = getState(player, config)
-	if not WeaponState.startReload(st, os.clock()) then
+	if not WeaponState.startReload(st, os.clock(), carriedOf(player, config)) then
+		sendAmmo(player, config.id, st) -- refused (e.g. no_reserve): resync the HUD
 		return
 	end
 	sendAmmo(player, config.id, st)
 	task.delay(config.reloadTime, function()
-		if states[player] ~= nil and st.reloading and WeaponState.finishReload(st, os.clock()) then
+		if states[player] == nil or not st.reloading then
+			return
+		end
+		local ok, _, moved = WeaponState.finishReload(st, os.clock(), carriedOf(player, config))
+		if ok then
+			local id = ammoIdOf(config)
+			if id and moved > 0 then
+				InventoryService.consume(player, id, moved) -- exactly the rounds moved into the magazine
+			end
 			sendAmmo(player, config.id, st)
 		end
 	end)
@@ -537,9 +566,39 @@ function WeaponService.start()
 		states[player] = nil
 	end)
 	local function hookPlayer(player: Player)
-		player.CharacterAdded:Connect(function()
-			states[player] = nil -- respawn resets ammo (loot is kept, see README)
-		end)
+		-- Respawn rule: weapon state is NOT reset. The magazine keeps its rounds and the carried stacks are kept
+		-- (loot is kept on death), so dying never refills ammo: loaded + carried can only stay equal or fall.
+		-- Reserve is read from InventoryService on demand; keep the HUD in step when the inventory changes.
+		-- Equip sync: tell the client the real magazine/reserve of the gun it just took in hand.
+		local function watchCharacter(character: Model)
+			character.ChildAdded:Connect(function(child)
+				if not child:IsA("Tool") then
+					return
+				end
+				local config = WeaponConfigs.get(child:GetAttribute("WeaponId"))
+				if config then
+					sendAmmo(player, config.id, getState(player, config))
+				end
+			end)
+		end
+		player.CharacterAdded:Connect(watchCharacter) -- only wires the equip sync; it never touches weapon state
+		if player.Character then
+			watchCharacter(player.Character)
+		end
+		local seen: { [string]: boolean } = {}
+		for _, ammo in AmmoTypes.AMMO_BY_CLASS do
+			if ammo ~= "None" and not seen[ammo] then
+				seen[ammo] = true
+				player:GetAttributeChangedSignal("Ammo_" .. ammo):Connect(function()
+					local perPlayer = states[player]
+					for _, st in perPlayer or {} do
+						if ammoIdOf(st.config) == ammo then
+							sendAmmo(player, st.config.id, st)
+						end
+					end
+				end)
+			end
+		end
 	end
 	Players.PlayerAdded:Connect(hookPlayer)
 	for _, player in Players:GetPlayers() do

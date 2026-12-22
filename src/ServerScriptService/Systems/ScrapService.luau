@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Remotes = require(ReplicatedStorage.Remotes)
 local ScrapConfig = require(ReplicatedStorage.Configs.Economy.ScrapConfig)
+local CosmeticsConfig = require(ReplicatedStorage.Configs.Economy.CosmeticsConfig)
 local ScrapRules = require(ReplicatedStorage.Shared.ScrapRules)
 local SaveService = require(script.Parent.SaveService)
 
@@ -88,7 +89,7 @@ function ScrapService.spend(player: Player, amount: number): boolean
 end
 
 function ScrapService.grantCosmetic(player: Player, cosmeticId: string): boolean
-	if ScrapConfig.COSMETICS[cosmeticId] == nil then
+	if ScrapConfig.COSMETICS[cosmeticId] == nil and CosmeticsConfig.BY_ID[cosmeticId] == nil then
 		return false
 	end
 	local w = walletOf(player)
@@ -99,6 +100,31 @@ function ScrapService.grantCosmetic(player: Player, cosmeticId: string): boolean
 	SaveService.markDirty(player)
 	publish(player)
 	return true
+end
+
+-- Atomic Scrap purchase of an M2 cosmetic: price comes from CosmeticsConfig, never from the caller.
+-- Refused (false, reason) when unknown, not sold for Scrap, already owned or too poor; otherwise debit and grant together.
+function ScrapService.buyCosmetic(player: Player, cosmeticId: string): (boolean, string)
+	local item = CosmeticsConfig.BY_ID[cosmeticId]
+	if not item then
+		return false, "unknown item"
+	end
+	local price = item.scrapPrice
+	if price == nil then
+		return false, "not sold for Scrap"
+	end
+	local w = walletOf(player)
+	if w.cosmetics[cosmeticId] then
+		return false, "already owned"
+	end
+	if w.balance < price then
+		return false, "not enough Scrap"
+	end
+	w.balance -= price
+	w.cosmetics[cosmeticId] = true
+	SaveService.markDirty(player)
+	publish(player)
+	return true, "ok"
 end
 
 local function isElite(model: Model): boolean

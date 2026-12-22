@@ -8,6 +8,7 @@ local ZoneGatesConfig = require("../Configs/Zones/ZoneGatesConfig")
 local SuperWeaponSources = require("../Configs/Weapons/SuperWeaponSources")
 local InventoryConfig = require("../Configs/Inventory/InventoryConfig")
 local ScrapConfig = require("../Configs/Economy/ScrapConfig")
+local CosmeticsConfig = require("../Configs/Economy/CosmeticsConfig")
 
 export type Stats = { kills: number, deaths: number, escapes: number, bestZone: number, playTime: number }
 export type StashEntry = { id: string, qty: number }
@@ -21,6 +22,8 @@ export type Profile = {
 	tutorialDone: boolean,
 	scrap: number,
 	cosmetics: { string },
+	equipped: { string }, -- equipped cosmetic ids (one per slot is enforced when applied)
+	purchases: { string }, -- processed Roblox PurchaseIds (idempotent receipts), newest last, capped
 }
 export type Lock = { jobId: string, time: number }
 
@@ -84,6 +87,9 @@ function SaveRules.validCosmetics(): { [string]: boolean }
 	for id in ScrapConfig.COSMETICS do
 		s[id] = true
 	end
+	for id in CosmeticsConfig.BY_ID do
+		s[id] = true
+	end
 	return s
 end
 
@@ -106,6 +112,8 @@ function SaveRules.defaultProfile(config: any?): Profile
 		tutorialDone = cfg(config).DEFAULT_TUTORIAL_DONE == true,
 		scrap = 0,
 		cosmetics = {},
+		equipped = {},
+		purchases = {},
 	}
 end
 
@@ -122,6 +130,27 @@ local function cleanIdList(raw: any, valid: { [string]: boolean }): { string }
 			seen[id] = true
 			table.insert(out, id)
 		end
+	end
+	return out
+end
+
+-- Receipt ids: short strings, once each, keeping the newest MAX_PURCHASES.
+SaveRules.MAX_PURCHASES = 500
+local function cleanPurchases(raw: any): { string }
+	local out: { string } = {}
+	if type(raw) ~= "table" then
+		return out
+	end
+	local seen: { [string]: boolean } = {}
+	for i = 1, #raw do
+		local id = raw[i]
+		if type(id) == "string" and #id >= 1 and #id <= 64 and not seen[id] then
+			seen[id] = true
+			table.insert(out, id)
+		end
+	end
+	while #out > SaveRules.MAX_PURCHASES do
+		table.remove(out, 1)
 	end
 	return out
 end
@@ -176,6 +205,8 @@ function SaveRules.sanitize(raw: any, config: any?): Profile
 	p.stats = cleanStats(raw.stats, c)
 	p.scrap = clampInt(raw.scrap, 0, ScrapConfig.MAX_SCRAP) -- missing (v1 record), NaN, negative or huge -> 0..MAX_SCRAP
 	p.cosmetics = cleanIdList(raw.cosmetics, SaveRules.validCosmetics())
+	p.equipped = cleanIdList(raw.equipped, SaveRules.validCosmetics()) -- optional field, missing = nothing equipped
+	p.purchases = cleanPurchases(raw.purchases) -- optional field, missing = none (no version bump)
 	p.tutorialDone = if raw.tutorialDone == nil then c.DEFAULT_TUTORIAL_DONE == true else raw.tutorialDone == true -- records from before the tutorial have no field: false
 	-- Checkpoint only counts if that house is unlocked; else the most recently unlocked one; else the fallback.
 	local cp = raw.lastCheckpoint
@@ -234,6 +265,8 @@ function SaveRules.serialize(profile: Profile, lock: Lock?, config: any?): { [st
 		tutorialDone = p.tutorialDone,
 		scrap = p.scrap,
 		cosmetics = p.cosmetics,
+		equipped = p.equipped,
+		purchases = p.purchases,
 	}
 	if lock then
 		rec.lock = { jobId = lock.jobId, time = lock.time }
