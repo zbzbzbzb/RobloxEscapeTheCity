@@ -29,6 +29,12 @@ local Config = {
 		Body = { respawnSeconds = 240, items = { min = 1, max = 2 }, categoryBias = { ammo = 2, medkit = 0.5 } },
 	},
 
+	-- Map 2: Downtown/Suburbs have many planned loot spots (Shared/LootSpots). To keep the refill income (and so how fast a
+	-- player gears up) near the old level, a planned spot's respawn time (pickup and container) is multiplied by this.
+	-- The first sweep still finds far more loot than before (that is the point); the sustained income is capped by
+	-- BalanceTargetsConfig.LOOT_MAX_SUPPLY_GROWTH. Zones without planned spots keep the old times.
+	PLANNED_RESPAWN_MULT = { Downtown = 3, Suburbs = 1.25 } :: { [string]: number },
+
 	-- Ground pickups (LootService / LootRules).
 	PICKUPS = {
 		RESPAWN_SECONDS = 120, -- a taken pickup is replaced by a fresh roll after this long

@@ -18,6 +18,7 @@ local DetailRules = require(ReplicatedStorage.Shared.MapDetailRules)
 local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local WeaponTiers = require(ReplicatedStorage.Shared.WeaponTiers)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
+local LootSpots = require(ReplicatedStorage.Shared.LootSpots)
 local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
 local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 
@@ -35,29 +36,72 @@ local function zoneOfRegion(part: Instance): string?
 	return string.match(part.Name, "^(%a+)Region_%d+$")
 end
 
--- A random point inside a region part's footprint, dropped onto the ground. Spots that touch a map detail prop
--- (collidable or not) are re-rolled, and the ground ray ignores Map.Details so a box never rests on a prop.
+local GROUND_EPSILON = 2 -- a ray hit higher than this above y = 0 is a roof, a prop or a wall, never the ground
+local SPOT_TRIES = 12
+local BUILDING_CLEAR = 1.5
+local roadCache: { any }? = nil
+
+local function roads(): { any }
+	if not roadCache then
+		roadCache = ZoneMap.getRoadSegments()
+	end
+	return roadCache :: { any }
+end
+
+-- Ground height at (x, z), or nil when there is no ground to stand on. The ray skips the detail props and the building
+-- blocks, so it cannot stop on a roof; a hit still higher than GROUND_EPSILON (anything else solid) is rejected too.
+local function groundY(x: number, z: number): number?
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local skip: { Instance } = {}
+	local map = Workspace:FindFirstChild("Map")
+	for _, name in { "Details", "Blockouts", "Wall", "Gate" } do
+		local f = if map then map:FindFirstChild(name) else nil
+		if f then
+			table.insert(skip, f)
+		end
+	end
+	params.FilterDescendantsInstances = skip
+	local result = Workspace:Raycast(Vector3.new(x, 300, z), Vector3.new(0, -600, 0), params)
+	if not result then
+		return nil
+	end
+	if result.Position.Y > GROUND_EPSILON then
+		return nil
+	end
+	return result.Position.Y
+end
+
+-- True when a loot spot at (x, z) would sit in a road or on/inside a building footprint (so possibly on a roof).
+local function blockedByMap(x: number, z: number): boolean
+	return LootSpots.inRoad(x, z, roads(), LootSpots.CLEAR) or LootSpots.inBuilding(x, z, LootSpots.buildings(), BUILDING_CLEAR)
+end
+
+-- A random point inside a region part's footprint, dropped onto the ground. Spots that touch a map detail prop, a road
+-- or a building are re-rolled, and a spot whose ground ray lands on anything above the ground (a roof) is re-rolled too.
 local function randomSpot(region: BasePart): Vector3?
 	local size, cf = region.Size, region.CFrame
-	local function sample(): (number, number)
+	for _ = 1, SPOT_TRIES do
 		local local_ = Vector3.new((math.random() - 0.5) * size.X, 0, (math.random() - 0.5) * size.Z)
 		local p = cf:PointToWorldSpace(local_)
-		return p.X, p.Z
+		local x, z = p.X, p.Z
+		if not DetailRules.lootSpotBlocked(x, z, DetailRules.lootExclusions()) and not blockedByMap(x, z) then
+			local y = groundY(x, z)
+			if y then
+				return Vector3.new(x, y + 2, z)
+			end
+		end
 	end
-	local x, z = DetailRules.pickLootSpot(sample, DetailRules.lootExclusions(), 12)
-	if not x or not z then
-		return nil -- every try hit a prop: skip this spawn, the next respawn rolls again
+	return nil -- every try hit a prop, a building or a roof: skip this spawn, the next respawn rolls again
+end
+
+-- A planned LootSpots position put on the ground; nil if it is no longer valid (the ground check fails).
+local function fixedSpot(spot: any): Vector3?
+	if blockedByMap(spot.x, spot.z) then
+		return nil
 	end
-	local params = RaycastParams.new()
-	local map = Workspace:FindFirstChild("Map")
-	local details = map and map:FindFirstChild("Details")
-	if details then
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { details }
-	end
-	local result = Workspace:Raycast(Vector3.new(x, 300, z), Vector3.new(0, -600, 0), params)
-	local y = if result then result.Position.Y else 0
-	return Vector3.new(x, y + 2, z)
+	local y = groundY(spot.x, spot.z)
+	return if y then Vector3.new(spot.x, y + 2, spot.z) else nil
 end
 
 -- Builds the Tool given to a player. A template in ServerStorage.LootTemplates named <Tier>_<Id> wins.
@@ -95,7 +139,7 @@ local function isAlive(character: Model?): boolean
 	return hum ~= nil and hum.Health > 0 and character:FindFirstChild("HumanoidRootPart") ~= nil
 end
 
-local spawnPickup: (region: BasePart, zone: string) -> ()
+local spawnPickup: (region: BasePart?, zone: string, at: Vector3?) -> ()
 
 local function onTriggered(pickup: Part, region: BasePart?, zone: string, player: Player)
 	local config = WeaponConfigs.get(pickup:GetAttribute("WeaponId"))
@@ -111,6 +155,7 @@ local function onTriggered(pickup: Part, region: BasePart?, zone: string, player
 	if not ok or not config then
 		return
 	end
+	local home = pickup:GetAttribute("FixedSpot")
 	pickup:SetAttribute("Claimed", true) -- first valid trigger wins; the rest are rejected above
 	-- Inventory enforces the hotbar limit: a full hotbar swaps with the held weapon (old one drops as a pickup).
 	local status = InventoryService.addWeapon(player, config.id, true)
@@ -119,10 +164,11 @@ local function onTriggered(pickup: Part, region: BasePart?, zone: string, player
 		return
 	end
 	pickup:Destroy()
-	if region then -- tutorial pickups have no region and do not respawn
-		task.delay(LootRules.RESPAWN_SECONDS, function()
+	if region or typeof(home) == "Vector3" then -- tutorial pickups have neither and do not respawn
+		local respawnWait = LootRules.RESPAWN_SECONDS * (if typeof(home) == "Vector3" then LootTables.plannedRespawnMult(zone) else 1)
+		task.delay(respawnWait, function()
 			if started then
-				spawnPickup(region, zone)
+				spawnPickup(region, zone, if typeof(home) == "Vector3" then home else nil)
 			end
 		end)
 	end
@@ -182,7 +228,7 @@ local function createPickup(config: any, spot: Vector3, region: BasePart?, zone:
 	return pickup
 end
 
-function spawnPickup(region: BasePart, zone: string)
+function spawnPickup(region: BasePart?, zone: string, at: Vector3?)
 	if not SliceRules.isZoneAllowed(SliceConfig, zone) then
 		return
 	end
@@ -203,11 +249,14 @@ function spawnPickup(region: BasePart, zone: string)
 		local id = WeaponTiers.pickWeapon(pool, tier)
 		config = if id then WeaponConfigs.get(id) else nil
 	end
-	local spot = if region.Parent then randomSpot(region) else nil
+	local spot = at or (if region and region.Parent then randomSpot(region) else nil)
 	if not config or not spot then
 		return
 	end
-	createPickup(config, spot, region, zone)
+	local made = createPickup(config, spot, region, zone)
+	if made and at then
+		made:SetAttribute("FixedSpot", at) -- a planned LootSpots spot: the replacement appears in the same place
+	end
 end
 
 -- Tutorial: a guaranteed pickup of a fixed weapon at a fixed spot (same Part, prompt and rules as any pickup).
@@ -287,6 +336,7 @@ local function setContainerOpen(box: Part, open: boolean)
 end
 
 local function onContainerTriggered(box: Part, kind: string, zone: string, player: Player)
+	local mult = if box:GetAttribute("Planned") == true then LootTables.plannedRespawnMult(zone) else 1
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local distance = if root and root:IsA("BasePart") then (root.Position - box.Position).Magnitude else math.huge
@@ -306,18 +356,18 @@ local function onContainerTriggered(box: Part, kind: string, zone: string, playe
 	ScrapService.add(player, ScrapRules.containerScrap(kind, zone, math.random())) -- server roll; amount range from ScrapConfig
 	local openedAt = os.clock()
 	box:SetAttribute("OpenedAt", openedAt)
-	local seconds = LootTables.respawnSeconds(kind) or 300
+	local seconds = (LootTables.respawnSeconds(kind) or 300) * mult
 	task.delay(seconds, function()
-		if started and box.Parent and LootTables.isRespawnReady(openedAt, os.clock(), kind) then
+		if started and box.Parent and LootTables.isRespawnReady(openedAt, os.clock(), kind, mult) then
 			box:SetAttribute("OpenedAt", nil)
 			setContainerOpen(box, false)
 		end
 	end)
 end
 
-local function spawnContainer(region: BasePart, zone: string, kind: string)
+local function spawnContainer(region: BasePart?, zone: string, kind: string, at: Vector3?)
 	local look = CONTAINER_LOOK[kind]
-	local spot = if region.Parent then randomSpot(region) else nil
+	local spot = at or (if region and region.Parent then randomSpot(region) else nil)
 	if not look or not spot or not folder then
 		return
 	end
@@ -330,6 +380,7 @@ local function spawnContainer(region: BasePart, zone: string, kind: string)
 	box.Material = Enum.Material.Metal
 	box:SetAttribute("Kind", kind)
 	box:SetAttribute("Zone", zone)
+	box:SetAttribute("Planned", at ~= nil) -- planned LootSpots container: respawn time x PLANNED_RESPAWN_MULT
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Search"
 	prompt.ObjectText = look.label
@@ -367,9 +418,25 @@ function LootService.start()
 		warn("[LootService] workspace.Map.Regions missing; no loot spawned")
 		return
 	end
+	-- Zones with planned spots (Shared/LootSpots: by doors, alleys, wrecks, yards) use them instead of random region points.
+	local planned: { [string]: boolean } = {}
+	for _, spot in LootSpots.get() do
+		local zone = spot.zone
+		if SliceRules.isZoneAllowed(SliceConfig, zone) and WeaponTiers.getWeights(zone) then
+			local at = fixedSpot(spot)
+			if at then
+				planned[zone] = true
+				if spot.kind == "gun" then
+					spawnPickup(nil, zone, at)
+				else
+					spawnContainer(nil, zone, spot.kind, at)
+				end
+			end
+		end
+	end
 	for _, region in regions:GetChildren() do
 		local zone = zoneOfRegion(region)
-		if zone and SliceRules.isZoneAllowed(SliceConfig, zone) and region:IsA("BasePart") and WeaponTiers.getWeights(zone) then
+		if zone and not planned[zone] and SliceRules.isZoneAllowed(SliceConfig, zone) and region:IsA("BasePart") and WeaponTiers.getWeights(zone) then
 			for _ = 1, LootRules.PICKUPS_PER_REGION do
 				spawnPickup(region, zone)
 			end

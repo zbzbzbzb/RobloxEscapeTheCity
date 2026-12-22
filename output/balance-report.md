@@ -112,3 +112,35 @@ Target window for Super: 90-240 s. Legendary-assisted: at least 5x longer.
 - Model numbers only. Dusk and day rows for Downtown / Suburbs / Industrial show 0 spawns by design, so "strictly rising" is checked among zones that spawn in that phase.
 - Dead Zone time to death (3.1 s) is already at the per-player cap of 5; it is meant to be a place where you need cover, vehicles or co-op.
 - Raw numbers: `output/balance-sim-dump.txt` (before) and `output/task30-tuning-step3.md`.
+
+---
+
+# Map 2 addendum - loot density (before / after)
+
+**Same scope caveat: numbers model only (`BalanceSim.lootSupply`, `tests/LootSupply.spec.luau`); no Studio play-through.**
+
+Map 2 replaced the random region loot in Downtown and Suburbs with planned spots (`Shared/LootSpots`, about every 40-50 studs). Before tuning that gave Downtown about 5x and Suburbs about 2.3x the refill income of the old system (the old Downtown was one region: 4 pickups + 8 containers).
+
+Metric: items per hour if every spot is cleared and waits for its respawn, with a split for "gear" (weapon + armour + medkit share of the zone's category weights). Stock = items on the map at the start. Three seeds (20240601, 11, 2024); the seed-20240601 row is shown, the others are within 5%.
+
+| Zone | Stock (old -> new) | Items/h, old | Items/h, new untuned | Items/h, new tuned | Gear/h old -> tuned | Growth tuned |
+|---|---|---|---|---|---|---|
+| Downtown | 18.5 -> 81.0 | 266.8 | 1331.1 (x4.99) | 443.7 | 82.6 -> 137.3 | x1.66 (seeds: 1.66-1.73) |
+| Suburbs | 80.0 -> 163.0 | 1157.1 | 2645.6 (x2.29) | 2116.5 | 462.9 -> 846.6 | x1.83 (seeds: 1.83-1.87) |
+
+Target added to `BalanceTargetsConfig`: `LOOT_MAX_SUPPLY_GROWTH = 2.0` (tuned items/h and gear/h at most 2x the old). It is checked by the spec for 3 seeds x 2 zones.
+
+## Changes and reasons
+
+| Value | Before | After | Why |
+|---|---|---|---|
+| `LootTablesConfig.PLANNED_RESPAWN_MULT` (new) | none (1) | Downtown 3, Suburbs 1.25 | Multiplies the respawn time of planned spots (pickups 120 s and every container kind). Cuts refill income to <= 2x the old. The first sweep still finds 2-4.4x more loot, which fixes the "empty map" problem; replenishment is what is slowed. |
+| Effective respawn, Downtown | pickup 120 s; Crate/Locker/Car/Body 300/420/600/240 s | 360 s; 900/1260/1800/720 s | x3 |
+| Effective respawn, Suburbs | same as above | 150 s; 375/525/750/300 s | x1.25 |
+| Industrial, Wastes, Dead Zone | unchanged | unchanged | They still use region loot; their times are untouched. |
+| Container contents (`items`, `categories`) | unchanged | unchanged | Not needed; the respawn multiplier was enough, and changing categories would shift the loot odds. |
+| Tier weights (`weaponTiers` per zone, Rare-or-better odds table above) | - | **unchanged** | `git diff` shows no change; loot odds table above still holds. The repo has no `PICKUPS.TIER_WEIGHTS` key; per-zone tier odds live in `ZONES[zone].weaponTiers`, and these were not edited. |
+
+Code: `LootTables.plannedRespawnMult(zone)` and an optional `mult` on `LootTables.isRespawnReady`; `LootService` applies it to planned pickups (those with a `FixedSpot`) and planned containers (attribute `Planned`).
+
+Monster balance (the tables above) is unchanged: all `Balance.spec` targets still pass. Full run: `output/map2-balance-run.txt` (587 PASS, 0 FAIL, 129 src files compile).

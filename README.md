@@ -1282,3 +1282,34 @@ The Suburbs-Industrial gate uses a 4-digit code (notes in Suburbs), the Industri
 - [ ] Gate barriers line up with the roads (24 wide) and the Gate opening (40 wide); no gaps beside a barrier.
 - [ ] Monsters never appear next to you or inside a safehouse; the map feels full at night and streaming (512) shows no pop-in at the edges.
 - [ ] Warden arena fits in the Dead Zone ring by the Gate; lamps (spacing 60) and buildings don't overlap roads or fixed items.
+
+## Map 2: buildings in rows and planned loot spots
+
+Buildings now stand in rows along the roads, facing the street (`Shared/BuildingLayout`, pure and seeded). Downtown and Suburbs also have side streets (`sideStreets` in their zone configs, read by `ZoneMap.getSideStreets`), so there are proper blocks. Downtown buildings are tall and close to the pavement. Suburbs houses are low, set back, and have a garden. Loot in Downtown and Suburbs comes from `Shared/LootSpots` (by doors, in alleys, by wrecks, in yards, with pavement as a fallback), about one spot every 40-50 studs. Industrial, Wastes and Dead Zone still use region loot. `LootService.randomSpot` no longer lands loot on roofs: it skips building and detail parts, rejects any hit higher than 2 studs above ground, and rejects roads and building footprints.
+
+### Buildings, loot spots and parts per zone (default seed, `Performance.spec` and `LootSpots.spec` on the real Luau VM)
+
+| Zone | Buildings | Loot spots | Building parts | Detail parts (limit) | Total parts |
+|---|---|---|---|---|---|
+| Downtown | 35 (30-40) | 51-53 | 105 | 1200 (1200) | 1305 |
+| Suburbs | 55 (50-60) | 106-107 | 220 | 1200 (1200) | 1420 |
+| Industrial | 38 | region loot | 114 | 700 (700) | 814 |
+| Wastes | 14 | region loot | 42 | 350 (350) | 392 |
+| Dead Zone | 11 | region loot | 33 | 300 (300) | 333 |
+
+- Loot spot counts are for 3 seeds (the default, 11 and 2024). The worst distance from a street point to the nearest spot is 32.3-36.6 studs (target 50).
+- Wastes and Dead Zone show fewer buildings than their configs (24 and 19) because `PerfRules.buildingCount` scales low-LOD zones down. Industrial is medium LOD and keeps its config count.
+- Part counts use the spec's stand-in roads and detail props, so they are estimates. A real count needs Studio. Houses add a lawn, and every building adds a door. Both are inside the 4-parts-per-building budget the spec checks. `PerformanceConfig` limits are unchanged.
+- Loot respawn on planned spots is slower (`PLANNED_RESPAWN_MULT`: Downtown x3, Suburbs x1.25), so refill income is at most 2x the old. Details are in `output/balance-report.md`. `weaponTiers` are unchanged.
+- Tests: `tests/BuildingLayout.spec.luau`, `tests/LootSpots.spec.luau`, `tests/LootSupply.spec.luau`, `tests/Performance.spec.luau`.
+
+### [HUMAN] Studio and low-end phone checklist (nothing here was run in Studio or on a device)
+- [ ] FPS: Downtown and Suburbs hold an acceptable frame rate in Studio and on a low-end phone, with the most buildings in view (the Downtown centre and a long Suburbs street).
+- [ ] Streaming pop-in: with StreamingEnabled, buildings, gardens and loot stream in and out without gaps, floating parts or errors while you run or drive along a street.
+- [ ] Part counts: count the descendants of `Map.Details.<Zone>` and of the buildings folder. They match the table, and no zone goes over its `PerformanceConfig` limit.
+- [ ] Layout: buildings face the road, Downtown looks tall and tight, Suburbs houses have a garden, and side streets make clear blocks. No building touches a road, gate, safehouse, spawn point or vehicle slot.
+- [ ] Loot visibility: guns and containers can be seen from the street by doors, in alleys, by wrecks and in yards. A player walking any street finds something within about 50 studs.
+- [ ] No loot on roofs: look at roofs from a high point and with a fly camera. Rejoin and reload a few times with the same seed. No gun or container sits on a roof, inside a building, in a road or on a prop.
+- [ ] Respawn pace: clear a Downtown street and check that items come back slowly (about 6 minutes for pickups). Players should not gear up much faster than before.
+- [ ] Vertical slice: with the switch on, only Downtown and Suburbs are built. With it off, every zone is, and the same seed gives the same layout.
+- [ ] Clear space: gates, safehouses, the spawn point and vehicle slots are reachable from the streets.

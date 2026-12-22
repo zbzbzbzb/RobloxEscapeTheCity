@@ -91,7 +91,36 @@ function ZoneMap.getRoadSegments(): { Road }
 		roads[#roads + 1] = { name = "Ring_" .. n .. "_W", kind = "Ring", cx = -h, cz = 0, sx = w, sz = len }
 		roads[#roads + 1] = { name = "Ring_" .. n .. "_E", kind = "Ring", cx = h, cz = 0, sx = w, sz = len }
 	end
+	for _, side in ZoneMap.getSideStreets() do
+		roads[#roads + 1] = side
+	end
 	return roads
+end
+
+-- Side streets from each zone's `sideStreets` config (Downtown, Suburbs). They cut the zone into blocks. Each entry is
+-- { axis = "x", at, from, to } (a street along z at x = at) or { axis = "z", ... } (along x at z = at). The offsets are
+-- chosen so no fixed position (safehouse, vehicle slot, key spot...) stands on one; the specs check it.
+-- Names are "Side_<Zone>_<n>", kind "Side". Pure data, same result every call.
+function ZoneMap.getSideStreets(): { Road }
+	local out: { Road } = {}
+	for _, cfg in ZONE_CONFIGS do
+		local def = cfg.sideStreets
+		if def then
+			for n, st in def.streets do
+				local mid, len = (st.from + st.to) / 2, st.to - st.from
+				local alongZ = st.axis == "x"
+				out[#out + 1] = {
+					name = ("Side_%s_%d"):format(cfg.name, n),
+					kind = "Side",
+					cx = if alongZ then st.at else mid,
+					cz = if alongZ then mid else st.at,
+					sx = if alongZ then def.width else len,
+					sz = if alongZ then len else def.width,
+				}
+			end
+		end
+	end
+	return out
 end
 
 return ZoneMap

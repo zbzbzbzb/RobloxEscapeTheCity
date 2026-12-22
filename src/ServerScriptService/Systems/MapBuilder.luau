@@ -7,6 +7,7 @@ local CollectionService = game:GetService("CollectionService")
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local MapLayout = require(ReplicatedStorage.Shared.MapLayout)
 local BuildingLayout = require(ReplicatedStorage.Shared.BuildingLayout)
+local LootSpots = require(ReplicatedStorage.Shared.LootSpots)
 local FixedPositions = require(ReplicatedStorage.Shared.FixedPositions)
 local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
 local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
@@ -34,7 +35,8 @@ local MapBuilder = {}
 local SEED = ArtConfig.seed
 local GROUND_THICKNESS = 4
 local WALL_HEIGHT = 80
-local BUILDINGS_PER_ZONE = { Downtown = 14, Suburbs = 24, Industrial = 16, Wastes = 10, DeadZone = 8 }
+local DOOR_COLOR = Color3.fromRGB(55, 40, 30)
+local GARDEN_COLOR = Color3.fromRGB(78, 120, 64)
 
 local function makePart(name: string, size: Vector3, position: Vector3, color: Color3, parent: Instance, material: Enum.Material?): Part
 	local part = Instance.new("Part")
@@ -170,7 +172,7 @@ local function buildBlockouts(map: Instance, roads: { ZoneMap.Road }): { [string
 	local counts: { [string]: number } = {}
 	local cfgs = zoneConfigs()
 	for _, cfg in cfgs do
-		counts[cfg.name] = PerfRules.buildingCount(cfg.name, BUILDINGS_PER_ZONE[cfg.name] or 8) -- fewer in low-detail zones
+		counts[cfg.name] = PerfRules.buildingCount(cfg.name, cfg.buildings.count) -- zone config count; fewer in low-detail zones
 	end
 	-- Pure placement (Shared/BuildingLayout): off roads and off every fixed position, arena and barrier (FixedPositions).
 	local layout = BuildingLayout.place(cfgs, roads, counts, {
@@ -200,6 +202,31 @@ local function buildBlockouts(map: Instance, roads: { ZoneMap.Road }): { [string
 				pick.roof.material
 			)
 			applyLod(roof, cfg.name)
+			-- A door in the middle of the wall that faces the road (the rows face their street), and a garden lawn for houses.
+			local f = b.facing
+			local doorH = math.min(7, height - 1)
+			local door = makePart(
+				("%sDoor_%d"):format(cfg.name, placed),
+				Vector3.new(if f.x ~= 0 then 0.6 else 5, doorH, if f.z ~= 0 then 0.6 else 5),
+				Vector3.new(x + f.x * (sx / 2 + 0.2), doorH / 2, z + f.z * (sz / 2 + 0.2)),
+				DOOR_COLOR,
+				folder,
+				Enum.Material.Wood
+			)
+			door.CanCollide = false
+			applyLod(door, cfg.name)
+			if b.yard then
+				local lawn = makePart(
+					("%sGarden_%d"):format(cfg.name, placed),
+					Vector3.new(b.yard.sx, 0.2, b.yard.sz),
+					Vector3.new(b.yard.x, 0.1, b.yard.z),
+					GARDEN_COLOR,
+					folder,
+					Enum.Material.Grass
+				)
+				lawn.CanCollide = false
+				applyLod(lawn, cfg.name)
+			end
 			recorded[cfg.name] = recorded[cfg.name] or {}
 			table.insert(recorded[cfg.name], {
 				name = building.Name,
@@ -208,6 +235,8 @@ local function buildBlockouts(map: Instance, roads: { ZoneMap.Road }): { [string
 				sx = sx,
 				sy = height,
 				sz = sz,
+				facing = f,
+				yard = b.yard,
 				wall = { material = pick.wall.material, color = pick.wall.color },
 				roof = { material = pick.roof.material, color = pick.roof.color },
 			})
@@ -285,11 +314,15 @@ local function detailPart(def: any, parent: Instance, zone: string)
 end
 
 -- One Details folder per built zone, capped by PerformanceConfig.detailPartLimits. Returns the part count per zone.
+local LOOT_PROP_GROUPS = { Bin = true, Bench = true, Fence = true, Tree = true, Wreck = true, Container = true, Pipe = true, Tank = true, DeadTree = true, Rock = true, Rubble = true, Porch = true }
+
 local function buildDetails(map: Instance, roads: { ZoneMap.Road }, buildings: { [string]: { any } }, layout: any): { [string]: number }
 	local counts: { [string]: number } = {}
 	local protected = protectedAreas()
 	local detailRoot = makeContainer("Folder", "Details", map) -- Map.Details.<Zone>
 	local exclusions: { any } = {}
+	local freeProps: { any } = {} -- free-standing props only: loot may stand on pavement and by doors, not on a bin or tree
+	local wrecks: { any } = {}
 	for _, cfg in zoneConfigs() do
 		local limit = PerfRules.detailLimit(cfg.name)
 		local result = DetailRules.generate(cfg.name, SEED, buildings[cfg.name] or {}, roads, protected, limit, {
@@ -305,9 +338,31 @@ local function buildDetails(map: Instance, roads: { ZoneMap.Road }, buildings: {
 		for _, rect in DetailRules.footprints(result.parts) do
 			table.insert(exclusions, rect)
 		end
+		for _, def in result.parts do
+			if LOOT_PROP_GROUPS[def.group] then
+				for _, rect in DetailRules.footprints({ def }) do
+					table.insert(freeProps, rect)
+				end
+			end
+			if def.group == "Wreck" and string.find(def.name, "Body", 1, true) then
+				table.insert(wrecks, { x = def.position[1], z = def.position[3] })
+			end
+		end
 		counts[cfg.name] = #result.parts
 	end
 	DetailRules.setLootExclusions(exclusions)
+	-- Loot spots (pure, seeded): by doors, in alleys, by wrecks, in yards; never in a road, on a building or in a protected area.
+	local generated = LootSpots.generate({
+		seed = SEED, zones = zoneConfigs(), roads = roads, buildings = buildings,
+		protected = protected, props = freeProps, wrecks = wrecks,
+	})
+	local allBuildings: { any } = {}
+	for _, list in buildings do
+		for _, b in list do
+			table.insert(allBuildings, b)
+		end
+	end
+	LootSpots.set(generated.spots, allBuildings)
 	return counts
 end
 
