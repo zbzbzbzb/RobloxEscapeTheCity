@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 
 local Remotes = require(ReplicatedStorage.Remotes)
 local Config = require(ReplicatedStorage.Configs.Health.HealthConfig)
+local MovementConfig = require(ReplicatedStorage.Configs.Movement.MovementConfig)
 local HealthMath = require(ReplicatedStorage.Shared.HealthMath)
 local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 -- No require cycle: neither InventoryService nor RemoteGuard requires HealthService.
@@ -101,7 +102,7 @@ local function setDowned(player: Player, state: State, downed: boolean)
 			prompt:Destroy()
 		end
 	end
-	state.humanoid.WalkSpeed = if downed then DOWNED.DOWNED_WALK_SPEED else 16
+	state.humanoid.WalkSpeed = if downed then DOWNED.DOWNED_WALK_SPEED else MovementConfig.WALK_SPEED
 end
 
 local function goDowned(player: Player, state: State)
