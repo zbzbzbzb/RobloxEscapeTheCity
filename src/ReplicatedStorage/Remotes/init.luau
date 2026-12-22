@@ -51,6 +51,9 @@ local NAMES = {
 	"CosmeticNotice",
 	"PromptGamePassPurchase",
 	"FastTravel",
+	"NavUpdate",
+	"RequestNavMap",
+	"HintShown",
 }
 
 local container = script

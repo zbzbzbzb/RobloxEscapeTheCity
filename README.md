@@ -1405,3 +1405,37 @@ Seven one-time passes, configured in `src/ReplicatedStorage/Configs/Monetization
 - [ ] Check the garage prompts and the VIP door's collision group in Studio.
 - [ ] Make the real VIP room and cosmetic pack art, then fill in the cosmetic ids.
 - [ ] With a test account that owns 2x Scrap, check that a kill and a container pay double.
+
+## Finding guns, vehicles and the way out (Map 4)
+
+### Controls
+| Action | PC | Phone | Gamepad |
+|---|---|---|---|
+| Take loot / open container | `E` (hint "Press E to take") | tap the prompt ("Tap to take") | `ButtonX` (glyph shown) |
+| Open/close the map | `M` | "Map" button (top-right, at least 44px) | `R1` |
+
+- **Compass (ZoneHud):** icons with distance for the nearest unlocked vehicle, the nearest discovered safehouse and the current goal ("Find the keycard", gone once you have it: players find the gate themselves). Ordinary loot is never marked. Distances come from server snapshots (`NavUpdate`, about 1 per second), so markers work for targets that are streamed out.
+- **Map screen (`MapHud.client`):** zones, roads, the exit Gate, every discovered safehouse, party members and vehicles you have already seen. It asks the server for a fresh snapshot (`RequestNavMap`) when opened.
+- **Pickup hint (`PickupHint.client`):** shown at most 4 times per input type, and not again after your first pickup with that input type. It reports to the server through `HintShown`.
+- **Start kit (`StartKitService`):** a pistol near DowntownSpawn for each player with no gun, and one unlocked car within about 60 studs. It does not duplicate TutorialService's pistol or bike, or an existing start car.
+- **Look:** safehouse pads are blue with a "Safehouse" sign (loot is green). Containers show a "Search: <label>" sign within 30 studs.
+- **Secrets:** the server builds each snapshot from a fixed field list. Gate codes and notes are never sent, and the keycard spot is sent only once its zone is reached. New remotes `RequestNavMap` and `HintShown` have limits in `PerformanceConfig.REMOTES` (through `RemoteGuard`).
+- **Tests:** `tests/NavRules.spec.luau`, `StartKitHints.spec.luau`, `NavSnapshot.spec.luau`, `NavView.spec.luau`.
+
+### [HUMAN] Studio checklist (nothing here has been run in Studio)
+**PC**
+- [ ] Spawn in Downtown: a pistol lies close by and one unlocked car is a short walk away. Rejoin or respawn with a gun: no second pistol appears. Finish the tutorial: no duplicate bike or pistol.
+- [ ] Compass shows vehicle, safehouse and goal icons with distances. Walk far away with StreamingEnabled on: icons and distances stay correct when the target is streamed out.
+- [ ] Goal text: "Find the keycard" first, nothing once you pick up the keycard.
+- [ ] `M` opens and closes the map: zones, roads, exit Gate, discovered safehouses only, party members, seen vehicles. A vehicle you have not seen is not drawn.
+- [ ] Walk near loot: "Press E to take" shows. It stops after 4 showings and after your first pickup.
+- [ ] Safehouse pads are blue with a "Safehouse" sign and look different from green loot. Containers show "Search: ..." within about 30 studs and hide when opened.
+- [ ] Locked zones: no code notes appear anywhere in the UI or map.
+
+**Phone**
+- [ ] Compass rows, the "Map" button, the map and the hint do not overlap the existing HUD frames (health, ammo, hotbar, buttons) at small and large phone sizes, portrait and landscape.
+- [ ] The "Map" button is easy to tap; the map fits the screen and closes again. The hint reads "Tap to take" and tapping the prompt takes the item.
+
+**Gamepad**
+- [ ] `R1` toggles the map, and `DPadUp` only uses a medkit. The hint shows the ButtonX glyph and `ButtonX` takes the item. Hints still follow the 4-showings and first-pickup rules for the gamepad.
+- [ ] Switching between keyboard, touch and gamepad changes the hint text and counts per input type.

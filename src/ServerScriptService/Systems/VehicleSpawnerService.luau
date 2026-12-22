@@ -324,6 +324,22 @@ function VehicleSpawnerService.spawnTutorialBike(x: number, groundY: number, z: 
 	return model
 end
 
+-- Start kit (StartKitService): one unlocked car near DowntownSpawn, same CarService.spawnCar path as the slot cars.
+function VehicleSpawnerService.spawnStartCar(x: number, groundY: number, z: number): Model?
+	if not Rules.canSpawn(totalCount(), Config.MAX_VEHICLES_PER_SERVER) then
+		return nil
+	end
+	local cfg = (CarConfig :: any).Car
+	if cfg == nil then
+		return nil
+	end
+	local model = CarService.spawnCar("Car", CFrame.new(Vector3.new(x, groundY + cfg.wheelRadius + 1, z)))
+	CarService.setFuelFraction(model, 0.8)
+	model:SetAttribute("SpawnZone", "Downtown")
+	model:SetAttribute("StartCar", true) -- never gets RequiredKey: always unlocked
+	return model
+end
+
 function VehicleSpawnerService.start()
 	if started then
 		return

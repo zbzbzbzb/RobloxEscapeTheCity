@@ -202,6 +202,27 @@ local function onPlayerAdded(player: Player)
 	ensureSpawns()
 end
 
+-- World x/z of the live tutorial pistol / bike (nil when absent); StartKitService uses them to avoid duplicates.
+function TutorialService.pistolPosition(): { x: number, z: number }?
+	if weaponPickup and weaponPickup.Parent then
+		return { x = weaponPickup.Position.X, z = weaponPickup.Position.Z }
+	end
+	return nil
+end
+
+function TutorialService.bikePosition(): { x: number, z: number }?
+	if tutorialBike and tutorialBike.Parent then
+		local p = tutorialBike:GetPivot().Position
+		return { x = p.X, z = p.Z }
+	end
+	return nil
+end
+
+function TutorialService.stepOf(player: Player): string?
+	local entry = entries[player]
+	return if entry then stepId(entry) else nil
+end
+
 function TutorialService.isDone(player: Player): boolean
 	local entry = entries[player]
 	return entry ~= nil and entry.state.done

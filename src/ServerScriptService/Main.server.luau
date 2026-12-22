@@ -89,3 +89,10 @@ PassPerksService.start()
 -- Last: the tutorial watches pickups, the day phase and bikes started above.
 local TutorialService = require(script.Parent.Systems.TutorialService)
 TutorialService.start()
+
+-- After the tutorial: the start kit reads its pistol and bike; navigation reads gates, safehouses, cars and parties.
+local StartKitService = require(script.Parent.Systems.StartKitService)
+StartKitService.start()
+
+local NavService = require(script.Parent.Systems.NavService)
+NavService.start()
