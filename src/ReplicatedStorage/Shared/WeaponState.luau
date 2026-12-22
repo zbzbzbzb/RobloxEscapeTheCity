@@ -52,7 +52,9 @@ function WeaponState.fire(s: State, now: number): (boolean, string)
 	return true, ""
 end
 
-function WeaponState.startReload(s: State, now: number): (boolean, string)
+-- `reserve` is the carried ammo count (the server passes InventoryService.countOf); defaults to s.reserve (client mirror).
+function WeaponState.startReload(s: State, now: number, reserve: number?): (boolean, string)
+	local carried = reserve or s.reserve
 	if s.config.class == "Melee" then
 		return false, "melee"
 	end
@@ -62,7 +64,7 @@ function WeaponState.startReload(s: State, now: number): (boolean, string)
 	if s.ammo >= s.config.magSize then
 		return false, "full"
 	end
-	if s.reserve <= 0 then
+	if carried <= 0 then
 		return false, "no_reserve"
 	end
 	s.reloading = true
@@ -70,18 +72,20 @@ function WeaponState.startReload(s: State, now: number): (boolean, string)
 	return true, ""
 end
 
-function WeaponState.finishReload(s: State, now: number): (boolean, string)
+-- Third result = rounds moved into the magazine = min(magSize - ammo, carried). The caller must consume exactly that many.
+function WeaponState.finishReload(s: State, now: number, reserve: number?): (boolean, string, number)
+	local carried = reserve or s.reserve
 	if not s.reloading then
-		return false, "not_reloading"
+		return false, "not_reloading", 0
 	end
 	if now < s.reloadEnd - EPS then
-		return false, "too_early"
+		return false, "too_early", 0
 	end
-	local moved = math.min(s.config.magSize - s.ammo, s.reserve)
+	local moved = math.max(0, math.min(s.config.magSize - s.ammo, carried))
 	s.ammo += moved
-	s.reserve -= moved
+	s.reserve = carried - moved
 	s.reloading = false
-	return true, ""
+	return true, "", moved
 end
 
 -- Switching weapons or dying cancels a reload.

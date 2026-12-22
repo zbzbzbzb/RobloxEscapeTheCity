@@ -1,13 +1,13 @@
 --!strict
 -- Day/night HUD. Read-only: derives countdowns from Workspace attributes
--- (DayPhase, NightStartsAt) and workspace:GetServerTimeNow(). Never sets the clock.
+-- (DayPhase, NightStartsAt, DayStartsAt) and workspace:GetServerTimeNow(). Never sets the clock.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local Config = require(ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Atmosphere"):WaitForChild("DayNightConfig"))
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
+local Config = require(ReplicatedStorage:WaitForChild("Configs"):WaitForChild("Atmosphere"):WaitForChild("DayNightConfig"))
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "DayNightHud"
@@ -15,7 +15,7 @@ gui.ResetOnSpawn = false
 gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
 local label = Instance.new("TextLabel")
-label.Size = UDim2.fromOffset(280, 32)
+label.Size = UDim2.fromOffset(340, 32)
 label.AnchorPoint = Vector2.new(1, 0) -- top-right: top-centre belongs to BossHud
 label.Position = UDim2.new(1, -8, 0, 8)
 label.BackgroundColor3 = Color3.new(0, 0, 0)
@@ -78,12 +78,21 @@ local function refresh()
 		label.Text = ""
 		return
 	end
+	local dayAt = Workspace:GetAttribute("DayStartsAt")
 	local now = Workspace:GetServerTimeNow()
 	if phase == "night" then
-		-- NightStartsAt is frozen at the moment night began
-		label.Text = "Night: survive! Dawn in " .. fmt(nightAt + Config.NIGHT_SECONDS - now)
+		if type(dayAt) == "number" then
+			label.Text = "Night: survive! Day in " .. fmt(dayAt - now)
+		else
+			-- fallback: DayStartsAt missing
+			label.Text = "Night: survive! Dawn in " .. fmt(nightAt + Config.NIGHT_SECONDS - now)
+		end
 	elseif phase == "dawn" then
-		label.Text = "Dawn - night in " .. fmt(nightAt - now)
+		if type(dayAt) == "number" then
+			label.Text = "Dawn - day in " .. fmt(dayAt - now)
+		else
+			label.Text = "Dawn - night in " .. fmt(nightAt - now)
+		end
 	elseif phase == "dusk" then
 		label.Text = "Dusk - night in " .. fmt(nightAt - now)
 	else
