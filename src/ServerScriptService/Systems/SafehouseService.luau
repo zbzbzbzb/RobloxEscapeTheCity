@@ -14,8 +14,14 @@ local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 local InventoryRules = require(ReplicatedStorage.Shared.InventoryRules)
 local InventoryService = require(script.Parent.InventoryService)
 local SaveService = require(script.Parent.SaveService)
+local ScrapService = require(script.Parent.ScrapService)
+local HealthService = require(script.Parent.HealthService)
+local ScrapConfig = require(ReplicatedStorage.Configs.Economy.ScrapConfig)
+local ScrapRules = require(ReplicatedStorage.Shared.ScrapRules)
+local HealthConfig = require(ReplicatedStorage.Configs.Health.HealthConfig)
 local RemoteGuard = require(script.Parent.RemoteGuard)
 local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
+local GamePassRules = require(ReplicatedStorage.Shared.GamePassRules)
 
 local SafehouseService = {}
 
@@ -42,20 +48,65 @@ local function unlockedOf(player: Player): { string }
 	return SafehouseRules.parse(player:GetAttribute("SafehouseUnlocked"))
 end
 
+-- Stash size per player. Visible size = the Bigger Stash size (attribute Pass_BiggerStash, set only by GamePassService after a
+-- server-side ownership check) but never below the highest slot that holds something, so losing the pass never deletes or hides
+-- items. New deposits use the pass size only (addConfig), so a lapsed pass only blocks new deposits.
+local function passStashSlots(player: Player): number
+	local owned = if player:GetAttribute("Pass_BiggerStash") == true then { BiggerStash = true } else {}
+	return GamePassRules.stashSlots(owned)
+end
+
+local function stashConfig(player: Player, forNewDeposit: boolean): any
+	local slots = passStashSlots(player)
+	if not forNewDeposit then
+		slots = GamePassRules.visibleSlots(slots, stashes[player])
+	end
+	local c = {}
+	for k, v in Config do
+		c[k] = v
+	end
+	c.STASH_SLOTS = slots
+	return c
+end
+
 local function snapshot(player: Player, house: any): any
 	local stash = stashes[player] or {}
 	local slots = {}
-	for i = 1, Config.STASH_SLOTS do
+	for i = 1, stashConfig(player, false).STASH_SLOTS do
 		local e = stash[i]
 		slots[i] = if e then { id = e.id, qty = e.qty } else false
 	end
+	-- Fixed catalogue from ScrapConfig, shown before purchase. The client only ever sees these numbers; it names an index back.
 	local offers = {}
-	if house and house.trader then
-		for i, o in house.trader.offers do
-			offers[i] = { give = o.give, cost = o.cost }
+	for i, e in ScrapConfig.CATALOGUE[house and house.name or ""] or {} do
+		local cosmetic = e.kind == "cosmetic"
+		offers[i] = {
+			kind = e.kind,
+			itemId = e.itemId,
+			label = if cosmetic then ScrapConfig.COSMETICS[e.itemId] else e.itemId,
+			qty = e.qty,
+			price = e.price,
+			owned = cosmetic and ScrapService.owns(player, e.itemId),
+		}
+	end
+	-- Fast travel list (display only; PassPerksService re-checks everything): unlocked safehouses other than this one.
+	local travel = {}
+	if house and player:GetAttribute("Pass_FastTravel") == true then
+		local unlocked = unlockedOf(player)
+		for _, h in Config.HOUSES do
+			if GamePassRules.canFastTravel(house.name, h.name, unlocked) then
+				table.insert(travel, h.name)
+			end
 		end
 	end
-	return { house = house and house.name or "", trader = house and house.trader and house.trader.name or "", stash = slots, offers = offers }
+	return {
+		travel = travel,
+		house = house and house.name or "",
+		trader = house and house.trader and house.trader.name or "",
+		stash = slots,
+		offers = offers,
+		scrap = ScrapService.balanceOf(player),
+	}
 end
 
 -- One validated entry point for all three player requests. Returns the safehouse or nil (with the player told why).
@@ -82,7 +133,7 @@ end
 local function onDeposit(player: Player, slot: any, qty: any)
 	local house = gate(player)
 	local state = InventoryService.getState(player)
-	if not house or not state or not SafehouseRules.isSlot(slot, InventoryRules.CONFIG.BACKPACK_SLOTS) or not SafehouseRules.isCount(qty) then
+	if not house or not state or not SafehouseRules.isSlot(slot, InventoryService.configOf(player).BACKPACK_SLOTS) or not SafehouseRules.isCount(qty) then
 		return
 	end
 	local entry = state.backpack[slot :: number]
@@ -94,14 +145,14 @@ local function onDeposit(player: Player, slot: any, qty: any)
 		return
 	end
 	local want = math.min(qty :: number, entry.qty)
-	local fits = SafehouseRules.stashRoom(stash, entry.id, want)
+	local fits = SafehouseRules.stashRoom(stash, entry.id, want, stashConfig(player, true))
 	if fits <= 0 then
 		notice(player, "The stash is full.")
 		return
 	end
 	local removed = InventoryService.consume(player, entry.id, fits)
 	if removed > 0 then
-		SafehouseRules.stashAdd(stash, entry.id, removed)
+		SafehouseRules.stashAdd(stash, entry.id, removed, stashConfig(player, true))
 		SaveService.markDirty(player)
 	end
 	Remotes.StashChanged:FireClient(player, snapshot(player, house))
@@ -110,7 +161,7 @@ end
 local function onWithdraw(player: Player, slot: any, qty: any)
 	local house = gate(player)
 	local stash = stashes[player]
-	if not house or not stash or not SafehouseRules.isSlot(slot, Config.STASH_SLOTS) or not SafehouseRules.isCount(qty) then
+	if not house or not stash or not SafehouseRules.isSlot(slot, stashConfig(player, false).STASH_SLOTS) or not SafehouseRules.isCount(qty) then
 		return
 	end
 	local entry = stash[slot :: number]
@@ -120,7 +171,7 @@ local function onWithdraw(player: Player, slot: any, qty: any)
 	local want = math.min(qty :: number, entry.qty)
 	local added = InventoryService.addItem(player, entry.id, want)
 	if added > 0 then
-		SafehouseRules.stashTake(stash, slot, added)
+		SafehouseRules.stashTake(stash, slot, added, stashConfig(player, false))
 		SaveService.markDirty(player)
 	else
 		notice(player, "Your backpack is full.")
@@ -128,29 +179,60 @@ local function onWithdraw(player: Player, slot: any, qty: any)
 	Remotes.StashChanged:FireClient(player, snapshot(player, house))
 end
 
-local function onTrade(player: Player, index: any)
+-- TraderBuy(entryIndex): the client names a catalogue index only. Price, item and qty are re-read from ScrapConfig here.
+local function onBuy(player: Player, index: any)
 	local house = gate(player)
 	if not house then
 		return
 	end
-	local offer = SafehouseRules.offerOf(house, index)
+	local list = ScrapConfig.CATALOGUE[house.name]
+	local entry = if list and SafehouseRules.isSlot(index, #list) then list[index :: number] else nil
 	local state = InventoryService.getState(player)
-	if not offer or not state then
+	if not entry or not state then
 		return
 	end
-	local room = InventoryRules.canAdd(state, "item", offer.give.id, offer.give.qty)
-	local ok, why = SafehouseRules.canTrade(offer, InventoryService.countOf(player, offer.cost.id), room)
-	if not ok then
-		notice(player, why or "Trade refused.")
+	local function canFit(itemId: string, qty: number): boolean
+		if entry.kind == "armour" then
+			return (player:GetAttribute("Armour") or 0) < HealthConfig.MAX_ARMOUR
+		elseif entry.kind == "weapon" then
+			return (InventoryRules.canAdd(state, "weapon", itemId, 1, InventoryService.addConfigOf(player)))
+		elseif entry.kind == "repair" and InventoryService.countOf(player, itemId) + qty > ScrapConfig.MAX_OWNED_REPAIR_KITS then
+			return false
+		end
+		return (InventoryRules.canAdd(state, "item", itemId, qty, InventoryService.addConfigOf(player)))
+	end
+	local balance = ScrapService.balanceOf(player)
+	local newBalance, grant = ScrapRules.applyBuy(balance, entry, { cosmetics = ScrapService.ownedSet(player), canFit = canFit })
+	if not newBalance then
+		local why = grant
+		if why == "no room" then
+			why = if entry.kind == "armour" then "Your armour is already full." elseif entry.kind == "weapon" then "No free weapon slot (or you already own it)." else "No room for that."
+		end
+		notice(player, "Refused: " .. tostring(why))
 		return
 	end
-	InventoryService.consume(player, offer.cost.id, offer.cost.qty)
-	local added = InventoryService.addItem(player, offer.give.id, offer.give.qty)
-	if added < offer.give.qty then
-		-- Should not happen after canAdd; give the cost back rather than cheat the player.
-		InventoryService.consume(player, offer.give.id, added)
-		InventoryService.addItem(player, offer.cost.id, offer.cost.qty)
+	if not ScrapService.spend(player, entry.price) then
+		notice(player, "Refused: not enough Scrap")
+		return
 	end
+	local given = false
+	if entry.kind == "cosmetic" then
+		given = ScrapService.grantCosmetic(player, entry.itemId)
+	elseif entry.kind == "armour" then
+		HealthService.addArmour(player, ScrapConfig.ARMOUR_PLATE_AMOUNT)
+		given = true
+	elseif entry.kind == "weapon" then
+		given = InventoryService.addWeapon(player, entry.itemId, false) == "added"
+	else
+		given = InventoryService.addItem(player, entry.itemId, entry.qty) >= entry.qty
+	end
+	if not given then
+		ScrapService.add(player, entry.price) -- should not happen after canFit; never keep the Scrap without the item
+		notice(player, "Refused: could not deliver the item, Scrap returned.")
+	else
+		notice(player, ("Bought %s for %d Scrap."):format(entry.itemId, entry.price))
+	end
+	Remotes.StashChanged:FireClient(player, snapshot(player, house))
 end
 
 local function unlockCheck(player: Player)
@@ -213,7 +295,7 @@ local function build()
 		buildProp(folder, house, "Stash", -6, Color3.fromRGB(120, 90, 50), "Open stash", function(p)
 			open(p, house)
 		end)
-		if house.trader then
+		do -- every safehouse has a trader
 			buildProp(folder, house, "Trader", 6, Color3.fromRGB(70, 110, 200), "Trade", function(p)
 				open(p, house)
 			end)
@@ -235,15 +317,18 @@ local function applySave(player: Player, profile: any)
 	if house and player:GetAttribute("LastCheckpoint") == nil and SafehouseRules.isUnlocked(merged, house.name) then
 		player:SetAttribute("LastCheckpoint", house.checkpoint)
 	end
+	-- Loading never drops entries: the in-memory stash may hold up to the largest size (the record was already limited by
+	-- ownership in SaveRules.sanitize). The visible size afterwards follows the pass, never below the highest used slot.
 	local before = stashes[player] or SafehouseRules.newStash()
 	local stash = SafehouseRules.newStash()
+	local full = { STASH_SLOTS = GamePassRules.stashSlots({ BiggerStash = true }) }
 	for _, e in profile.stash do
-		SafehouseRules.stashAdd(stash, e.id, e.qty)
+		SafehouseRules.stashAdd(stash, e.id, e.qty, full)
 	end
-	for i = 1, Config.STASH_SLOTS do
+	for i = 1, full.STASH_SLOTS do
 		local e = before[i]
 		if e then
-			SafehouseRules.stashAdd(stash, e.id, e.qty)
+			SafehouseRules.stashAdd(stash, e.id, e.qty, full)
 		end
 	end
 	stashes[player] = stash
@@ -259,7 +344,7 @@ local function exportSave(player: Player, profile: any)
 		return
 	end
 	local list: { any } = {}
-	for i = 1, Config.STASH_SLOTS do
+	for i = 1, GamePassRules.stashSlots({ BiggerStash = true }) do
 		local e = stash[i]
 		if e then
 			table.insert(list, { id = e.id, qty = e.qty })
@@ -296,7 +381,7 @@ function SafehouseService.start()
 	-- gate() in each handler is the server-side distance check (the player must stand inside an unlocked safehouse).
 	RemoteGuard.connect(Remotes.StashDeposit, { GuardRules.isInt(1, 200), GuardRules.isInt(1, 9999) }, onDeposit)
 	RemoteGuard.connect(Remotes.StashWithdraw, { GuardRules.isInt(1, 200), GuardRules.isInt(1, 9999) }, onWithdraw)
-	RemoteGuard.connect(Remotes.TraderTrade, { GuardRules.isInt(1, 50) }, onTrade)
+	RemoteGuard.connect(Remotes.TraderBuy, { GuardRules.isInt(1, 50) }, onBuy)
 
 	task.spawn(function()
 		while true do

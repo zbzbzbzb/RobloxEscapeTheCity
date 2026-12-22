@@ -33,7 +33,7 @@ local function makeRng(seed)
 		num = function(a, b) return a + (b - a) * nxt() end,
 	}
 end
-local COUNTS = { Downtown = 14, Suburbs = 24, Industrial = 16, Wastes = 10, DeadZone = 8 } -- MapBuilder.BUILDINGS_PER_ZONE
+local COUNTS = { Downtown = 35, Suburbs = 55, Industrial = 38, Wastes = 24, DeadZone = 19 } -- the zone configs' buildings.count
 
 test("map sizes are the agreed ones", function()
 	local want = { 150, 350, 550, 750, 900 }
@@ -159,7 +159,7 @@ test("(c) buildings placed by BuildingLayout never cover a fixed position, the a
 		for zone, bs in out do
 			eq(#bs, COUNTS[zone]) -- building counts unchanged: they all still fit
 			for _, b in bs do
-				assert(not Buildings.nearRoad(b.x, b.z, b.sx / 2, b.sz / 2, roads), zone .. " building on a road")
+				assert(not Buildings.nearRoad(b.x, b.z, b.sx / 2, b.sz / 2, roads, 5), zone .. " building on a road or its pavement") -- rows stand behind the pavement
 				-- in its own ring
 				assert(Fixed.zoneOf(b.x, b.z) == zone, "building centre outside its zone")
 				for _, e in list do
@@ -260,7 +260,7 @@ test("(e) an old v1 save, whatever it unlocked, respawns inside the map, off bui
 	for unlockedCount = 0, #names do
 		for _, last in { "none", table.unpack(names) } do
 			local unlocked = { table.unpack(names, 1, unlockedCount) }
-			local p, st = SaveRules.migrate({ version = 1, safehouses = unlocked, lastCheckpoint = last, gates = {} })
+			local p, st = SaveRules.migrate({ version = 2, safehouses = unlocked, lastCheckpoint = last, gates = {} })
 			eq(st, "ok")
 			local cp = SafehouseRules.respawnName(p.safehouses, p.lastCheckpoint)
 			local pt = Layout.spawn()

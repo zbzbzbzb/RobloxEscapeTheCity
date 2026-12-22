@@ -181,7 +181,7 @@ test("every step has relevant tooltip actions that exist", function()
 end)
 
 test("an old save without tutorialDone still loads, as not done", function()
-	local old = { version = 1, safehouses = {}, lastCheckpoint = "DowntownSpawn", gates = {}, stash = {}, superWeapons = {}, stats = { kills = 3 } }
+	local old = { version = 2, safehouses = {}, lastCheckpoint = "DowntownSpawn", gates = {}, stash = {}, superWeapons = {}, stats = { kills = 3 } }
 	local p, status = SaveRules.deserialize(old)
 	eq(status, "ok")
 	eq(p.tutorialDone, false)

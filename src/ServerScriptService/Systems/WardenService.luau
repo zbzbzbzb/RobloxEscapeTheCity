@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 
 local Remotes = require(ReplicatedStorage.Remotes)
 local Cfg = require(ReplicatedStorage.Configs.Monsters.WardenConfig)
+local ScrapService = require(script.Parent.ScrapService)
 local Balance = require(ReplicatedStorage.Configs.Monsters.CombatBalanceConfig)
 local Warden = require(ReplicatedStorage.Shared.Warden)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
@@ -216,6 +217,7 @@ function WardenService._onDeath(f: Fight)
 	end
 	f.won = true
 	f.state.hp = 0
+	ScrapService.payBoss(f.model) -- split by damage share
 	f.phase = 3
 	clearSummons(f)
 	broadcast(f, false)

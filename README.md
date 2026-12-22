@@ -61,16 +61,18 @@ Consumers:
 Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s = 840s.
 
 - **Config** (`Configs/Atmosphere/DayNightConfig.luau`): `DAY_SECONDS`, `NIGHT_SECONDS`, `DUSK_SECONDS`, `DAWN_SECONDS`, `CLOCK` ranges, `DAY_LIGHTING`/`NIGHT_LIGHTING` (Ambient, OutdoorAmbient, Brightness, fog), `DAY_DENSITY`/`NIGHT_DENSITY`, `DANGER_ZONES_AT_NIGHT`.
-- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
+- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `secondsUntilDay(t)` (0 in day; remaining dawn in dawn; remaining night + dawn at night; remaining dusk + night + dawn in dusk), `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
 - **Service** (`Systems/DayNightService.luau`, started from `Main.server.luau`): `start()` (idempotent), `getPhase()`, `isNight()`, `isDangerFor(zone)`, signal `PhaseChanged:Connect(function(new, old) end)`. Only the server writes `Lighting.ClockTime`; clients never do.
 - **Events:** `Remotes.PhaseChanged` (FireAllClients with `'day'|'dusk'|'night'|'dawn'`) and the server signal above.
-- **Attributes on Workspace:** `DayPhase` (string) and `NightStartsAt` (server time, compare with `workspace:GetServerTimeNow()`).
+- **Attributes on Workspace:** `DayPhase` (string) `NightStartsAt` and `DayStartsAt` (server times, compare with `workspace:GetServerTimeNow()`). `DayStartsAt` is when the next day begins (now, in day).
 - **Danger:** `isNightDanger` is true for Downtown, Suburbs and Industrial at night only.
 - **Street lights:** `MapBuilder` places lamps tagged `StreetLight` with a disabled `PointLight`. The service enables them at dusk/night and disables them at dawn/day, including lamps added later.
 - **HUD:** `UI/DayNightHud.client.luau` shows the countdown and a phase banner.
 - **Tests:** `tests/DayNightMath.spec.luau` (needs Lune or Luau; output in `output/test-run.txt`).
 
 **[HUMAN] Studio play-test:** run `rojo serve`, press Play and wait through a full cycle (or lower `DAY_SECONDS`/`NIGHT_SECONDS`). Check that the sky, ambient and fog darken at dusk, street lights switch on and off at the right phases, the HUD countdown matches, and the banner appears. Lighting, fog and lights cannot be checked on this machine.
+
+**[HUMAN] Studio check:** at night the HUD reads `Night: survive! Day in m:ss`, and at dawn `Dawn - day in m:ss`. Both counts must reach 0:00 exactly when day starts (the phase changes to day and the banner/lighting switch). Check that `workspace:GetAttribute("DayStartsAt")` matches the end of dawn. Not verifiable on this machine.
 
 ## Health, armour, death and respawn
 - **Config** (`Configs/Health/HealthConfig.luau`): `MAX_HEALTH` 100, `MAX_ARMOUR` 100, `HEALING_ITEMS` (Bandage heal 25 / 2s, Medkit heal 75 / 5s), `HEAL_COOLDOWN`, `RESPAWN_DELAY`, `LOOT_ON_DEATH = "keep"`, and `DOWNED` (`ENABLED`, `BLEEDOUT_SECONDS`, `REVIVE_SECONDS`, `REVIVE_RANGE`, ...).
@@ -117,7 +119,7 @@ Config-driven, server-authoritative guns and melee.
 - **Pure modules** (`Shared/`): `WeaponDamage` (the only damage arithmetic: falloff, headshot, pellets), `WeaponState` (ammo, cooldown, reload lock), `HitValidator` (rate, range, cone, self-hit, NaN checks).
 - **Service** (`Systems/WeaponService.luau`, `WeaponService.start()` from `Main.server.luau`): the client sends `RequestFireWeapon(weaponId, origin, aimPoint, targetModel)` / `RequestReloadWeapon(weaponId)`. The server checks the player holds a Tool with attribute `WeaponId`, runs `WeaponState` (ammo, cooldown, reload lock), `HitValidator`, then its own `workspace:Raycast` from the client origin if within 5 studs of the Head (else the Head) toward `aimPoint` (shotgun pellets get server-chosen spread, single shots follow the client aim bounded by the cone check; melee adds an OverlapParams-based a `GetPartBoundsInRadius` overlap), then `WeaponDamage.compute`, then `HealthService.damage` (players) or `Humanoid:TakeDamage` (NPCs). Guns and melee share this path.
 - **Client** (`StarterPlayerScripts/Input/WeaponController.client.luau`): click to fire, R to reload, muzzle flash (PointLight/ParticleEmitter on an Attachment named `Muzzle`), sounds, hit marker and ammo HUD. Server replies via `AmmoChanged`, `DamageDealt` (hit markers) and `WeaponFired` (other players' flash/sound).
-- **Limits:** ammo and reserve are per player per weapon and reset on respawn; there is no ammo pickup/inventory yet. The cone check uses a 3-stud body radius so close limb hits pass. Sound ids are placeholders (`rbxassetid://0`).
+- **Limits:** the magazine is per player per weapon; the reserve is the carried ammo stack (`InventoryService.countOf(player, ammoId)`, ammo id from `AmmoTypes.AMMO_BY_CLASS`, melee uses none). A finished reload moves `min(magSize - mag, carried)` rounds and consumes exactly that many with `InventoryService.consume`; with 0 carried a reload is refused (`no_reserve`). **Respawn rule:** weapon state is not reset on respawn and carried ammo is kept (loot is kept on death), so dying never refills ammo; loaded + carried can only stay equal or fall. A newly picked-up gun starts with one full magazine, once per session (the state is kept, so dropping, re-equipping or dying never refills it); all spare rounds come only from carried ammo, so guns with scarce ammo (Railgun RailSlugs, EnergyCells guns) still fire. The server sends `AmmoChanged` when a gun is equipped so the HUD shows the real magazine and reserve. The HUD refreshes (`AmmoChanged`) when an `Ammo_<id>` attribute changes. The cone check uses a 3-stud body radius so close limb hits pass. Sound ids are placeholders (`rbxassetid://0`).
 - **Tests:** `tests/Weapons.spec.luau` (see `output/test-run.txt` for how it was run).
 
 ### Adding a weapon
@@ -473,7 +475,7 @@ Data: `Configs/Monsters/MonsterRosterConfig.luau` (model, animations, sounds, sp
 | Brute (Industrial, dusk and night) | 220 / Light | 15 | 25 dmg, range 6.5 | Knock-back 40 | RifleAmmo 60%, Shells 40%, Shotgun 8% | 15 / 11 / 4 / 3 |
 | Spitter (Industrial, dusk and night) | 110 / Light | 12 | 10 dmg, range 28 | Acid glob (range 40, 10 dmg), puddle 4 dps for 5 s, radius 5 | RifleAmmo 50%, SniperAmmo 20%, SMG 5% | 7 / 5 / 2 / 2 |
 
-Shots to kill come from `MonsterRoster.timeToKill` (damage scaling and armour penetration, no misses or headshots). Pistol is Common, Rifle and Sniper are Rare. Ammo drops add to a player attribute `Ammo_<id>`, and `WeaponService` does not read it yet. **Ammo drops are not usable yet:** no system consumes `Ammo_<id>`, so the player attribute is only a record until `WeaponService` reads it (follow-up task).
+Shots to kill come from `MonsterRoster.timeToKill` (damage scaling and armour penetration, no misses or headshots). Pistol is Common, Rifle and Sniper are Rare. Ammo drops go into the inventory (`Ammo_<id>` mirror) and `WeaponService` reloads from and consumes them.
 
 ### [HUMAN] checklist (suggest a separate art task)
 - [ ] Make or upload real meshes for the 5 monsters. Save them as `ServerStorage/MonsterTemplates/<Shambler|Runner|Crawler|Brute|Spitter>`, each with a Humanoid and HumanoidRootPart.
@@ -734,23 +736,34 @@ Each zone boundary has one barrier. A gate is only passable after its puzzle is 
 
 ## Safehouses and checkpoints
 
-One safehouse per zone (Downtown, Suburbs, Industrial, Wastes, DeadZone). A safehouse **is** the existing `Map.Checkpoints/Checkpoint_<Zone>` marker, so there is still only one respawn system (`HealthService`). Safehouses give a respawn point, a monster-free circle, a per-player stash and (4 of 5) a barter trader.
+One safehouse per zone (Downtown, Suburbs, Industrial, Wastes, DeadZone). A safehouse **is** the existing `Map.Checkpoints/Checkpoint_<Zone>` marker, so there is still only one respawn system (`HealthService`). Safehouses give a respawn point, a monster-free circle, a per-player stash and a Scrap trader (all 5).
 
 - **Data:** `Configs/Zones/SafehouseConfig.luau` (5 houses at x = mid-ring, z = 60, radius 40; `UNLOCK_RADIUS` 18, `INTERACT_RANGE` 22, `RATE_SECONDS` 0.4, `STASH_SLOTS` 16, `SPAWN_MARGIN` 6). **Pure rules:** `Shared/SafehouseRules.luau` (`validate`, `blocksSpawn`, `filterSpawnPoints`, `protects`, `pushOut`, `reached`, `unlock`, `respawnName`, `canUse`, stash and trader helpers). **Service:** `Systems/SafehouseService.luau` (started from `Main.server.luau`). **UI:** `UI/SafehouseHud.client.luau`.
 - **Unlock:** a living player within 18 studs of the marker unlocks that house (player attribute `SafehouseUnlocked`, comma list) and `LastCheckpoint` is set to it, also when re-visiting an unlocked one. The old touch handler in `HealthService` was removed, so only one thing sets `LastCheckpoint`.
 - **Respawn:** `HealthService.placeAtRespawn` asks `SafehouseRules.respawnName`: `LastCheckpoint` if it is unlocked, else the most recently unlocked house, else `DowntownSpawn`.
 - **Monsters:** `MonsterSpawnerService` drops candidate points inside radius + margin (`SafehouseRules.filterSpawnPoints`, plus a check in `spawnMonster` that also covers `spawnAt`). `MonsterAiService` treats a player inside a radius as not alive/not visible (`SafehouseRules.protects`), re-checks before every attack, and pushes a monster that ends up inside back to the edge (`pushOut`). There is no physical wall.
-- **Stash / trader:** prompts on `Map.Safehouses/Stash_<Zone>` and `Trader_<Zone>` fire `OpenSafehouse`. Stash is per player, shared by all houses, backpack items only (no weapons), in server memory (not saved). Trader barters ammo/healing items (no currency exists).
-- **Remotes (all 6 in `NAMES`):** `OpenSafehouse`, `SafehouseNotice` (unlock banner), `StashChanged` (server to client); `StashDeposit(backpackSlot, qty)`, `StashWithdraw(stashSlot, qty)`, `TraderTrade(offerIndex)` (client to server). The server checks: character alive, not Downed, inside an unlocked house (radius + `INTERACT_RANGE`), whole-number slot/qty in range, one request per 0.4 s per player, then what the stash/backpack can hold. Refusal messages reuse `SuperWeaponNotice`.
+- **Stash / trader:** prompts on `Map.Safehouses/Stash_<Zone>` and `Trader_<Zone>` fire `OpenSafehouse`. Stash is per player, shared by all houses, backpack items only (no weapons), in server memory (not saved). Every house has a trader that sells fixed items for **Scrap** (see "Scrap and the trader" below). Scrap and owned cosmetics are saved; the stash is not.
+- **Remotes (all 6 in `NAMES`):** `OpenSafehouse`, `SafehouseNotice` (unlock banner), `StashChanged` (server to client); `StashDeposit(backpackSlot, qty)`, `StashWithdraw(stashSlot, qty)`, `TraderBuy(entryIndex)` (client to server); `ScrapChanged(balance)` (server to client). The server checks: character alive, not Downed, inside an unlocked house (radius + `INTERACT_RANGE`), whole-number slot/qty in range, one request per 0.4 s per player, then what the stash/backpack can hold. Refusal messages reuse `SuperWeaponNotice`.
 - **Tests:** `tests/Safehouses.spec.luau` (25 tests); `output/test-run.txt` has all 21 specs on the real Luau VM, 0 failed (the run output has no per-file compile lines, so "every `src` file compiled" is not confirmed). The services and UI were compiled, **not executed**.
-- **Known limits:** unlocks and stash are lost when the player leaves (saving belongs to the DataStore task); the trader is barter-only; there is no pure `trade` function (the server applies trades through `InventoryService`, tests cover `canTrade` only); `SafehouseConfig` is readable by clients; the props are greybox parts.
+- **Scrap and the trader (M1):** all numbers are in `Configs/Economy/ScrapConfig.luau`, all rules in `Shared/ScrapRules.luau`, the wallet in `Systems/ScrapService.luau`. Monsters pay the killer by tier x zone multiplier; the Gate Warden pays split by damage share; loot containers add a ranged amount (`LootService`). The save record has `scrap` (0..`MAX_SCRAP`) and `cosmetics` (known ids only); v1 records migrate to scrap 0. `TraderBuy(entryIndex)` goes through `gate()`, the rate limit and an int 1..50 argument check; the server picks the catalogue entry, takes the price, then grants the item and refunds if delivery fails. Armour plates apply at once; repair kits are plain inventory items (no repair mechanic exists yet). Scrap is never sold for Robux; there are no random rewards or timers.
+- **Known limits:** unlocks and stash are lost when the player leaves (saving belongs to the DataStore task); trades are Scrap-only (`ScrapRules.canBuy/applyBuy`); `SafehouseConfig` is readable by clients; the props are greybox parts.
+
+**[HUMAN] Scrap and trader Studio play-test checklist** (not verifiable on this machine; only the pure rules and save maths run on the Luau VM):
+- [ ] Kill a weak and a tough monster in Downtown, then the same type further out: the Scrap gained rises with tier and with zone.
+- [ ] Open a Crate, Locker, Car and Body: each adds Scrap within its range, and only once per container.
+- [ ] In each of the 5 safehouses (DeadZone "Last Light" too) open the trader: name, quantity and price show before buying, and the list matches `ScrapConfig`.
+- [ ] Buy each kind (ammo, medkit, armour, weapon, repair kit, cosmetic): Scrap drops by exactly the price; with too little Scrap, a full backpack or an owned cosmetic the server refusal text appears and Scrap is unchanged.
+- [ ] Spam the trader prompt: the rate limit refuses extra requests; Scrap never goes below 0.
+- [ ] Leave and rejoin (real DataStore, Studio API access on): Scrap and cosmetics persist; an old save loads with Scrap 0.
+- [ ] Co-op Gate Warden fight: Scrap is split by damage share.
+- [ ] Confirm no Robux prompt, random reward or countdown appears anywhere in the trader.
 
 ### [HUMAN] Studio checklist (none of this has run in Roblox)
-- [ ] Rojo sync, Play: `workspace.Map.Safehouses` has 5 stash chests and 4 traders next to the green markers, not inside walls or floating.
+- [ ] Rojo sync, Play: `workspace.Map.Safehouses` has 5 stash chests and 5 traders next to the green markers, not inside walls or floating.
 - [ ] Walk to each marker: "unlocked" notice, `SafehouseUnlocked` and `LastCheckpoint` attributes update. Die: you respawn at the last unlocked one; a fresh player respawns at DowntownSpawn.
 - [ ] At night stand inside each circle: no monster spawns in it, none walks in, none hits you; step out and they attack again. Check a ranged Spitter and a Wraith blink near the edge.
 - [ ] Stash: open, store a stack, take it back; fill the stash and the backpack, nothing is lost or duplicated. Trade each offer; refused when short of items or the backpack is full.
-- [ ] Exploits: fire `StashDeposit/StashWithdraw/TraderTrade` from far away, from a locked house, while downed, with bad/huge/non-number args and spammed: nothing happens.
+- [ ] Exploits: fire `StashDeposit/StashWithdraw/TraderBuy` from far away, from a locked house, while downed, with bad/huge/non-number args and spammed: nothing happens.
 - [ ] Phone UI: panel fits, rows >= 44 px. Art: real safehouse buildings, lights and a visible boundary.
 
 ## Saving progress
@@ -772,7 +785,7 @@ A run is one life in the world from join to leave. Progress is what lets a retur
 | Super weapon puzzle progress (breaker order, boss damage share) | Server memory | **Resets** | |
 | Lifetime stats: kills, deaths, escapes, best zone, play time | Not tracked yet (`Escaped` attribute is set by `WardenService`) | **Persists** | Counters only increase; `SaveService` increments them from server events, never from client values. |
 | Carried hotbar weapons and backpack (ammo, healing items) | `InventoryService` | **Resets** | Fresh start each join; an escape-room survival run is about what you find. Only the stash and super weapons carry over. |
-| Ammo in hand (magazine, reserve, reloading) | `WeaponState`, `Ammo_<id>` attributes | **Resets** | |
+| Ammo in hand (magazine, reserve, reloading) | `WeaponState`, `Ammo_<id>` attributes | **Resets** | Per join only; death keeps both the magazine and carried ammo (no refill, no loss). |
 | Health, armour, downed state | `HealthService` attributes | **Resets** | Join with full health and no armour. |
 | Vehicles, fuel, vehicle keys | `CarService`, `VehicleSpawnerService` | **Resets** | Vehicles are world objects respawned by the spawner. |
 | Day/night clock | `DayNightService` | **Resets** | Server-wide, not a player property. |
@@ -784,7 +797,7 @@ One key per player, `Player_<UserId>`, in the store `EscapeTheCityProgress`. One
 
 ```lua
 {
-  version = 1,                       -- SaveConfig.SCHEMA_VERSION
+  version = 2,                       -- SaveConfig.SCHEMA_VERSION (v2 adds scrap + cosmetics)
   lock = { jobId = "...", time = 0 },-- nil when released
   safehouses = { "Suburbs", ... },   -- unlocked safehouse zone names
   lastCheckpoint = "DowntownSpawn",
@@ -823,7 +836,7 @@ Each HUD element has exactly one owner script (all under `StarterPlayer/StarterP
 |---|---|---|---|
 | Health + armour bars, downed/healing status | `HealthHud` | Humanoid.Health, player attr `Armour`/`Downed` | bottom-left |
 | Ammo counter (the only one), weapon name, hotbar | `InventoryHud` | player attrs `HudWeaponId/HudMag/HudReserve` | bottom-centre |
-| Clock: `Day/Dusk - night in m:ss`, `Night: survive! Dawn in m:ss` | `DayNightHud` | Workspace attrs `DayPhase`, `NightStartsAt` | top-right (y 8) |
+| Clock: `Day/Dusk - night in m:ss`, `Night: survive! Day in m:ss`, `Dawn - day in m:ss` (both count to the start of day) | `DayNightHud` | Workspace attrs `DayPhase`, `NightStartsAt`, `DayStartsAt` | top-right (y 8) |
 | Phase banner (Dusk falls...) | `DayNightHud` | `Remotes.PhaseChanged` | 20% height |
 | Zone-name banner on entering | `ZoneHud` | `Remotes.ZoneChanged(zone, old)` | 30% height |
 | Danger pill (1-5, "Zone - Danger: High (4/5)") | `ZoneHud` | zone + Workspace attr `DayPhase` | top-right (y 46) |
@@ -954,6 +967,41 @@ General checks:
 - [ ] Each weapon fires, reloads and hits with its own sound; levels are balanced against music.
 - [ ] Check the dusk/dawn fog for flicker (server and client both write fog) and the look on low graphics settings.
 
+## Movement (sprint and crouch)
+
+Sprint and crouch for every player. **None of this has run in Roblox Studio.**
+
+| Piece | File | Role |
+|---|---|---|
+| Settings | `Configs/Movement/MovementConfig.luau` | speeds, crouch hip-height multiplier, stamina numbers |
+| Rules (pure, no Roblox globals) | `Shared/MovementRules.luau` | `speedFor(mode, downed)`, `nextMode(...)`, `tickStamina(...)` |
+| Client | `Input/MovementController.client.luau` | binds input, sets `WalkSpeed`/`HipHeight`/`CameraOffset` each Heartbeat, stamina bar |
+
+### Keys
+| Action | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Sprint (hold) | Left Shift | L3 (left stick click) | `Sprint` button |
+| Crouch (toggle) | C | R3 (right stick click) | `Crouch` button |
+
+Crouch beats sprint (pressing crouch cancels sprint). Sprint needs movement and stamina. Player attributes: `MovementMode` (`Walk`/`Sprint`/`Crouch`) and `Stamina`. The controller does not set `WalkSpeed` while the `Downed` attribute is true (HealthService sets the crawl speed and restores `MovementConfig.WALK_SPEED`) or while the humanoid is seated. Everything resets on `CharacterAdded`.
+
+### Settings (`MovementConfig`)
+`WALK_SPEED` 16, `SPRINT_SPEED` 24, `CROUCH_SPEED` 8, `CROUCH_HIP_HEIGHT_MULT` 0.6, `STAMINA_MAX` 100, `STAMINA_DRAIN_PER_SEC` 20, `STAMINA_REGEN_PER_SEC` 15, `STAMINA_REGEN_DELAY` 1.5 s, `STAMINA_MIN_TO_SPRINT` 15.
+
+### Shift-lock clash
+Roblox's default Shift-lock also uses Left Shift. Either set `StarterPlayer.EnableMouseLockOption = false` in Studio, or change the sprint key in `MovementController.client.luau` (the `BindAction` call for `Sprint`) and the `Sprint` tooltip in `TutorialConfig`.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Hold Left Shift while moving: speed rises to 24 and the stamina bar appears and drains; release: speed returns to 16 and the bar refills after about 1.5 s.
+- [ ] Shift-lock is off (or the key was changed) and sprint still works.
+- [ ] At 0 stamina sprint stops and cannot restart until stamina is 15 or more.
+- [ ] C toggles crouch: speed 8, body and camera lower; C again stands up. Pressing C while sprinting stops the sprint. Note what happens when you stand up under a low ceiling (not handled).
+- [ ] Gamepad: hold L3 sprints, R3 toggles crouch. Touch emulator: `Sprint` and `Crouch` buttons show and do not overlap jump, hotbar or the other action buttons.
+- [ ] Get downed: crawl speed is unchanged by Shift or C; after revive speed is 16 and stance is normal.
+- [ ] Sit on a bike: Shift and C change nothing; after leaving the seat movement works again.
+- [ ] Respawn: stamina is full, mode is Walk, camera offset is normal. Check the `MovementMode` and `Stamina` attributes on the Player.
+- [ ] Tutorial controls list shows Sprint and Crouch for each device.
+
 ## Main menu, tutorial and onboarding
 
 First minutes in Downtown: a title screen, then three guided steps (find a weapon, survive one night, find a bike), with control tooltips for keyboard/mouse, touch and gamepad. **None of the UI or the server service has run in Roblox Studio.**
@@ -1071,7 +1119,7 @@ All numbers are in `src/ReplicatedStorage/Configs/PerformanceConfig.luau`. The l
 ### Anti-exploit
 - `Systems/RemoteGuard.luau` is the only file that calls `OnServerEvent`. Every client-to-server remote goes through `RemoteGuard.connect(remote, validators, handler, options)`, which gives a per-player token-bucket rate limit, a validator per argument (extra arguments are refused) and, where the call names a world object, a reach check against the player's character. A player who keeps tripping the limit is muted for 15 s.
 - Reach checks: `RequestFireWeapon` (target model, 650 studs), `ReviveRequest` (target player, 14), `SubmitGateCode` (the keypad, 20). Stash and trader calls check the player stands in an unlocked safehouse (`gate()`), and the handlers keep their own checks as a second layer.
-- The server computes damage (WeaponDamage from the server config and its own ray casts), loot (LootService), prices and trades (safehouse config) and slot contents. The client sends ids, slot numbers and an aim point only. There is no currency in the game yet; when it arrives it must be changed only on the server.
+- The server computes damage (WeaponDamage from the server config and its own ray casts), loot (LootService), prices and trades (safehouse config) and slot contents. The client sends ids, slot numbers and an aim point only. Scrap is the only currency; it changes only on the server (`ScrapService`) and `TraderBuy` re-reads the price from `ScrapConfig`.
 - Check: `grep -rn OnServerEvent src` shows only `RemoteGuard.luau`.
 
 ### Tests
@@ -1273,3 +1321,86 @@ The Suburbs-Industrial gate uses a 4-digit code (notes in Suburbs), the Industri
 - [ ] Gate barriers line up with the roads (24 wide) and the Gate opening (40 wide); no gaps beside a barrier.
 - [ ] Monsters never appear next to you or inside a safehouse; the map feels full at night and streaming (512) shows no pop-in at the edges.
 - [ ] Warden arena fits in the Dead Zone ring by the Gate; lamps (spacing 60) and buildings don't overlap roads or fixed items.
+
+## Map 2: buildings in rows and planned loot spots
+
+Buildings now stand in rows along the roads, facing the street (`Shared/BuildingLayout`, pure and seeded). Downtown and Suburbs also have side streets (`sideStreets` in their zone configs, read by `ZoneMap.getSideStreets`), so there are proper blocks. Downtown buildings are tall and close to the pavement. Suburbs houses are low, set back, and have a garden. Loot in Downtown and Suburbs comes from `Shared/LootSpots` (by doors, in alleys, by wrecks, in yards, with pavement as a fallback), about one spot every 40-50 studs. Industrial, Wastes and Dead Zone still use region loot. `LootService.randomSpot` no longer lands loot on roofs: it skips building and detail parts, rejects any hit higher than 2 studs above ground, and rejects roads and building footprints.
+
+### Buildings, loot spots and parts per zone (default seed, `Performance.spec` and `LootSpots.spec` on the real Luau VM)
+
+| Zone | Buildings | Loot spots | Building parts | Detail parts (limit) | Total parts |
+|---|---|---|---|---|---|
+| Downtown | 35 (30-40) | 51-53 | 105 | 1200 (1200) | 1305 |
+| Suburbs | 55 (50-60) | 106-107 | 220 | 1200 (1200) | 1420 |
+| Industrial | 38 | region loot | 114 | 700 (700) | 814 |
+| Wastes | 14 | region loot | 42 | 350 (350) | 392 |
+| Dead Zone | 11 | region loot | 33 | 300 (300) | 333 |
+
+- Loot spot counts are for 3 seeds (the default, 11 and 2024). The worst distance from a street point to the nearest spot is 32.3-36.6 studs (target 50).
+- Wastes and Dead Zone show fewer buildings than their configs (24 and 19) because `PerfRules.buildingCount` scales low-LOD zones down. Industrial is medium LOD and keeps its config count.
+- Part counts use the spec's stand-in roads and detail props, so they are estimates. A real count needs Studio. Houses add a lawn, and every building adds a door. Both are inside the 4-parts-per-building budget the spec checks. `PerformanceConfig` limits are unchanged.
+- Loot respawn on planned spots is slower (`PLANNED_RESPAWN_MULT`: Downtown x3, Suburbs x1.25), so refill income is at most 2x the old. Details are in `output/balance-report.md`. `weaponTiers` are unchanged.
+- Tests: `tests/BuildingLayout.spec.luau`, `tests/LootSpots.spec.luau`, `tests/LootSupply.spec.luau`, `tests/Performance.spec.luau`.
+
+### [HUMAN] Studio and low-end phone checklist (nothing here was run in Studio or on a device)
+- [ ] FPS: Downtown and Suburbs hold an acceptable frame rate in Studio and on a low-end phone, with the most buildings in view (the Downtown centre and a long Suburbs street).
+- [ ] Streaming pop-in: with StreamingEnabled, buildings, gardens and loot stream in and out without gaps, floating parts or errors while you run or drive along a street.
+- [ ] Part counts: count the descendants of `Map.Details.<Zone>` and of the buildings folder. They match the table, and no zone goes over its `PerformanceConfig` limit.
+- [ ] Layout: buildings face the road, Downtown looks tall and tight, Suburbs houses have a garden, and side streets make clear blocks. No building touches a road, gate, safehouse, spawn point or vehicle slot.
+- [ ] Loot visibility: guns and containers can be seen from the street by doors, in alleys, by wrecks and in yards. A player walking any street finds something within about 50 studs.
+- [ ] No loot on roofs: look at roofs from a high point and with a fly camera. Rejoin and reload a few times with the same seed. No gun or container sits on a roof, inside a building, in a road or on a prop.
+- [ ] Respawn pace: clear a Downtown street and check that items come back slowly (about 6 minutes for pickups). Players should not gear up much faster than before.
+- [ ] Vertical slice: with the switch on, only Downtown and Suburbs are built. With it off, every zone is, and the same seed gives the same layout.
+- [ ] Clear space: gates, safehouses, the spawn point and vehicle slots are reachable from the streets.
+
+## Enterable buildings (Map 3)
+About a third of the buildings in Downtown (13 of 35) and Suburbs (18 of 55) can be walked into, on the ground floor only. The rest stay solid blocks. Types: shop, house, garage, clinic, and one police station (Downtown). Each has a doorway on the road side (6 wide, 9 tall, no door to open), windows, a ceiling, one or two rooms and simple furniture made from parts (shelves, counters, beds, tables, lockers).
+
+| File | What it holds |
+|---|---|
+| `Configs/Zones/InteriorsConfig.luau` | Room layouts as plain data: templates per type (rooms, partitions, doorways, windows, furniture, loot), furniture parts, loot themes, the type mix per zone. |
+| `Shared/InteriorBuilder.luau` | The one shared builder: template + building footprint -> part definitions, rooms, loot spots, key spot. Pure. |
+| `Shared/InteriorPlan.luau` | Which buildings are enterable and of which type (seeded), themed loot roll, registry for the services. Pure. |
+| `MapBuilder.buildInterior` | Makes the parts of every interior from the builder's output (`Map.Interiors.<Zone>.<building>`). |
+
+- Loot: clinic = Medkit/Bandage, garage = RepairKit (tools) and the vehicle key, police station = ammo and armour, shop and house = small mixed stashes. Indoor loot sits on the floor or on furniture (`LootService.spawnIndoorContainer`).
+- The Downtown **Police Keycard** lies on the locker in the police station (`ZoneGatesConfig` spot `PoliceStation`; the configured x/z is only the fallback). Each `VehicleSpawnConfig.KEYS` spot with place `Garage` or `House` in Downtown/Suburbs gets the nearest free building and that type, and the key lies on its furniture.
+- Monsters: `SpawnRules.pickSpawnPoint` and the Howler/Hive summons skip every building footprint (2 studs margin), so nothing spawns indoors or on a roof. Monsters path in and out through the doorway (agent radius 2 fits; the spec flood-fills at that size).
+- Night: each room has one dim lamp (brightness 0.55, range 13) tagged `StreetLight`, so `DayNightService` turns it on at dusk and night only; the windows are 55% see-through glass.
+- Limits: interior parts per zone are capped by `PerformanceConfig.interiorPartLimits` (Downtown 560, Suburbs 680); `detailPartLimits`, LOD, StreamingEnabled and the vertical slice are unchanged (interiors only exist in the high-detail slice zones).
+- Spec: `tests/Interiors.spec.luau`. Counts and part totals: `output/SUMMARY-map3.md`.
+
+### [HUMAN] Studio checklist (not run on the Linux dev machine)
+- [ ] Walk into one of each type: shop, house, garage, clinic, and the police station (Downtown). Doorway is easy to walk through, no invisible wall, you can reach every room, nothing floats or sticks through a wall.
+- [ ] Check the loot: medical items in the clinic, RepairKit and the vehicle key in garages/houses, ammo and armour in the police station. Pick up the Police Keycard from the evidence locker and open the Downtown checkpoint with it.
+- [ ] Fight a monster inside one building at night: it follows you in through the doorway, paths round furniture between rooms, and can leave again. Check no monster appears inside a building or on a roof.
+- [ ] Look at night from outside and inside: you can see shapes through the windows, the room is dim but not bright, the lamps switch off in the morning.
+- [ ] Check the camera indoors: no clipping through the ceiling or walls, zooming in a small room is comfortable, the camera does not jump when you walk through the doorway.
+- [ ] Check frame rate and memory with several players near Downtown (StreamingEnabled on): interiors stream in and out without holes.
+## Game Passes
+
+Seven one-time passes, configured in `src/ReplicatedStorage/Configs/Monetization/GamePassConfig.luau` (ids are placeholders, `passId = 0`). Pure rules are in `Shared/GamePassRules.luau`, and the server side is in `GamePassService` and `PassPerksService`.
+
+| Pass | Robux | Effect |
+|---|---|---|
+| Bigger backpack | 199-399 | 8 -> 12 inventory slots |
+| 2x Scrap | 299-599 | Scrap multiplier 2 |
+| Garage | 249-499 | Store one vehicle you have found at a safehouse and respawn it once per life |
+| Fast travel | 149-299 | Travel between safehouses you have already unlocked |
+| Bigger stash | 99-249 | Stash 16 -> 24 |
+| VIP | 299-499 | Name tag, VIP safehouse room, +10% Scrap (2x + VIP = 2.2), cosmetic pack |
+| Starter kit | 149-299 | Spawn with Bat + Revolver (Common/Uncommon) |
+
+- Ownership is checked on the server only (`UserOwnsGamePassAsync` in pcall with retries) and cached per player. `PromptGamePassPurchaseFinished` re-checks ownership server-side. The client only asks to open the prompt.
+- No pass gives damage, a higher-tier weapon or a zone skip. `GamePassRules.validate` rejects those, and the spec proves it.
+- Fast travel never writes `SafehouseUnlocked` or gate attributes. The garage allows one respawn per life and only for vehicle kinds the player has found.
+- If a pass lapses, held items are kept. New items just can't go into the extra slots.
+- **Scrap hook:** there is no currency yet, so `scrapMultiplier` and `applyScrap` stay inert until a currency calls them.
+
+### [HUMAN] checklist
+- [ ] Create the 7 Game Passes in Creator Hub.
+- [ ] Paste their ids into `GamePassConfig` (`passId`) and set prices within the ranges.
+- [ ] Test purchases in Studio with test accounts, including a mid-session purchase.
+- [ ] Check the garage prompts and the VIP door's collision group in Studio.
+- [ ] Make the real VIP room and cosmetic pack art, then fill in the cosmetic ids.
+- [ ] Wire `applyScrap` into the currency once Scrap exists.

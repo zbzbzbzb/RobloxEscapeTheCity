@@ -54,6 +54,8 @@ return {
 		{ id = "Bandage", label = "Use bandage" },
 		{ id = "Medkit", label = "Use medkit" },
 		{ id = "Inventory", label = "Open bag" },
+		{ id = "Sprint", label = "Sprint" },
+		{ id = "Crouch", label = "Crouch" },
 		{ id = "Interact", label = "Pick up / open" },
 		{ id = "DriveBike", label = "Ride bike" },
 		{ id = "ExitVehicle", label = "Get off bike" },
@@ -99,6 +101,16 @@ return {
 			KeyboardMouse = { text = "Tab", binds = { "Tab" } },
 			Touch = { text = "Bag button", binds = {} },
 			Gamepad = { text = "Y", binds = { "ButtonY" } },
+		},
+		Sprint = { -- MovementController: hold (ContextActionService "Sprint")
+			KeyboardMouse = { text = "Hold Left Shift", binds = { "LeftShift" } },
+			Touch = { text = "Sprint button (hold)", binds = { "Sprint" } },
+			Gamepad = { text = "Hold left stick click (L3)", binds = { "ButtonL3" } },
+		},
+		Crouch = { -- MovementController: toggle (ContextActionService "Crouch")
+			KeyboardMouse = { text = "C (toggle)", binds = { "C" } },
+			Touch = { text = "Crouch button (toggle)", binds = { "Crouch" } },
+			Gamepad = { text = "Right stick click (R3, toggle)", binds = { "ButtonR3" } },
 		},
 		Interact = {
 			KeyboardMouse = { text = "E", binds = {} }, -- ProximityPrompt defaults

@@ -350,7 +350,7 @@ local function props(ctx: any): { [string]: { any } }
 		local face = doorFace(ctx, index)
 		local doorT = 0
 		local w = faceWidth(b, face)
-		if want("Door") then
+		if want("Door") and not b.enterable then -- enterable buildings have a real doorway
 			local dc = rng.pick(DOOR_COLORS)
 			local x, y, z = onFace(b, face, doorT, 3.5, 0.2)
 			emit("Door", { part(ctx, { group = "Door", sub = "Door", kind = "Block", size = faceSize(face, 0.4, 4, 7), pos = { x, y, z }, color = dc, materialName = "Wood", building = bn, decor = true }) })
@@ -368,7 +368,7 @@ local function props(ctx: any): { [string]: { any } }
 			}
 			emit("RoofEdge", ps)
 		end
-		if want("Window") then
+		if want("Window") and not b.enterable then -- enterable buildings have real windows (InteriorBuilder)
 			for _, f in FACES do
 				local fw = faceWidth(b, f)
 				local cols = math.floor((fw - 4) / 6)
@@ -422,7 +422,7 @@ local function props(ctx: any): { [string]: { any } }
 				})
 			end
 		end
-		if want("Porch") then
+		if want("Porch") and not b.enterable then -- a porch roof would sit in the doorway
 			local pc = (art.pavement and art.pavement.color) or { 150, 150, 150 }
 			local fx, fy, fz = onFace(b, face, doorT, 0.25, 3)
 			local rx, ry, rz = onFace(b, face, doorT, 5.2, 3)

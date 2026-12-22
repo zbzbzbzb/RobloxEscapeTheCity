@@ -33,7 +33,8 @@ local NAMES = {
 	"StashChanged",
 	"StashDeposit",
 	"StashWithdraw",
-	"TraderTrade",
+	"TraderBuy",
+	"ScrapChanged",
 	"TutorialUpdate",
 	"RequestSkipTutorial",
 	"TutorialSkip",
@@ -43,6 +44,13 @@ local NAMES = {
 	"PartyLeave",
 	"PartyUpdate",
 	"PartyJoin",
+	"CosmeticBuyRobux",
+	"CosmeticBuyScrap",
+	"CosmeticEquip",
+	"CosmeticUnequip",
+	"CosmeticNotice",
+	"PromptGamePassPurchase",
+	"FastTravel",
 }
 
 local container = script

@@ -21,6 +21,7 @@ local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local SuperWeaponSources = require(ReplicatedStorage.Configs.Weapons.SuperWeaponSources)
 local RemoteGuard = require(script.Parent.RemoteGuard)
 local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
+local GamePassRules = require(ReplicatedStorage.Shared.GamePassRules)
 
 local MIN_REQUEST_INTERVAL = 0.15 -- seconds between requests per player per remote
 local DROP_FORWARD = 4 -- studs in front of the player
@@ -37,6 +38,53 @@ local hooks: Hooks? = nil
 local started = false
 
 local InventoryService = {}
+
+-- Per-player inventory config: the base config with the backpack size of the Bigger Backpack pass. The pass is read from the
+-- Pass_BiggerBackpack attribute, which only GamePassService (server) sets after UserOwnsGamePassAsync. Without the pass the size
+-- falls back to 8, but never below the highest slot that still holds an item: losing the pass never deletes anything, it only
+-- stops new items from going into slots beyond the base size (see canDepositSlot / backpackFree).
+local configs: { [Player]: { [string]: any } } = {}
+local function configOf(player: Player): any
+	local state = states[player]
+	local owned = if player:GetAttribute("Pass_BiggerBackpack") == true then { BiggerBackpack = true } else {}
+	local passSlots = GamePassRules.backpackSlots(owned)
+	local slots = GamePassRules.visibleSlots(passSlots, if state then state.backpack else nil)
+	local c = configs[player]
+	if not c then
+		c = {}
+		for k, v in InventoryRules.CONFIG do
+			c[k] = v
+		end
+		configs[player] = c
+	end
+	c.BACKPACK_SLOTS = slots
+	c.PASS_BACKPACK_SLOTS = passSlots
+	return c
+end
+
+-- Config for NEW items (add/canAdd): only the slots inside the owned size, so a lapsed pass blocks new deposits.
+local addConfigs: { [Player]: { [string]: any } } = {}
+local function addConfigOf(player: Player): any
+	local full = configOf(player)
+	local c = addConfigs[player]
+	if not c then
+		c = {}
+		addConfigs[player] = c
+	end
+	for k, v in full do
+		c[k] = v
+	end
+	c.BACKPACK_SLOTS = full.PASS_BACKPACK_SLOTS
+	return c
+end
+
+function InventoryService.addConfigOf(player: Player): any
+	return addConfigOf(player)
+end
+
+function InventoryService.configOf(player: Player): any
+	return configOf(player)
+end
 
 -- ===== attribute mirror =====
 local function attributeKeyOf(id: string): string?
@@ -95,7 +143,7 @@ local function heldWeaponId(player: Player): string?
 end
 
 local function snapshot(player: Player, state: InventoryRules.State)
-	local cfg = InventoryRules.CONFIG
+	local cfg = configOf(player)
 	local hotbar = {}
 	for i = 1, cfg.HOTBAR_SLOTS do
 		local id = state.hotbar[i]
@@ -179,6 +227,11 @@ function InventoryService.getState(player: Player): InventoryRules.State?
 	return states[player]
 end
 
+-- Is `slot` a backpack slot a NEW item may go into? (inside the owned size; slots above it only keep what they hold)
+function InventoryService.canDepositSlot(player: Player, slot: any): boolean
+	return GamePassRules.canDepositSlot(slot, configOf(player).PASS_BACKPACK_SLOTS)
+end
+
 function InventoryService.hotbarFull(player: Player): boolean
 	local state = states[player]
 	return state ~= nil and InventoryRules.hotbarCount(state) >= InventoryRules.CONFIG.HOTBAR_SLOTS
@@ -221,7 +274,7 @@ function InventoryService.addWeapon(player: Player, weaponId: string, swap: bool
 	if not state or not config or not backpack or not hooks then
 		return "invalid"
 	end
-	local r = InventoryRules.add(state, "weapon", weaponId, 1, nil, swapSlotFor(player, state))
+	local r = InventoryRules.add(state, "weapon", weaponId, 1, configOf(player), swapSlotFor(player, state))
 	local status = r.status
 	if status == "added" then
 		-- fall through to give the Tool
@@ -256,7 +309,7 @@ function InventoryService.addItem(player: Player, id: string, qty: number): numb
 	if not state then
 		return 0
 	end
-	local r = InventoryRules.add(state, "item", id, qty)
+	local r = InventoryRules.add(state, "item", id, qty, addConfigOf(player))
 	if r.added > 0 then
 		publish(player)
 	end
@@ -269,7 +322,7 @@ function InventoryService.consume(player: Player, id: string, qty: number): numb
 	if not state then
 		return 0
 	end
-	local n = InventoryRules.consume(state, id, qty)
+	local n = InventoryRules.consume(state, id, qty, configOf(player))
 	if n > 0 then
 		publish(player)
 	end
@@ -338,11 +391,14 @@ local function onMoveSlot(player: Player, area: any, from: any, to: any)
 	if not allowed(player, "MoveSlot") or not state or not isArea(area) then
 		return
 	end
-	local limit = if area == "hotbar" then InventoryRules.CONFIG.HOTBAR_SLOTS else InventoryRules.CONFIG.BACKPACK_SLOTS
+	local limit = if area == "hotbar" then InventoryRules.CONFIG.HOTBAR_SLOTS else configOf(player).BACKPACK_SLOTS
 	if not isSlot(from, limit) or not isSlot(to, limit) then
 		return
 	end
-	if InventoryRules.move(state, area :: string, from :: number, to :: number) then
+	if area == "backpack" and not InventoryService.canDepositSlot(player, to) then
+		return -- slots above the owned size only keep what they already hold
+	end
+	if InventoryRules.move(state, area :: string, from :: number, to :: number, configOf(player)) then
 		publish(player)
 	end
 end
@@ -352,7 +408,7 @@ local function onDropSlot(player: Player, area: any, slot: any, qty: any)
 	if not allowed(player, "DropSlot") or not state or not isArea(area) or not canAct(player) then
 		return
 	end
-	local limit = if area == "hotbar" then InventoryRules.CONFIG.HOTBAR_SLOTS else InventoryRules.CONFIG.BACKPACK_SLOTS
+	local limit = if area == "hotbar" then InventoryRules.CONFIG.HOTBAR_SLOTS else configOf(player).BACKPACK_SLOTS
 	if not isSlot(slot, limit) or (qty ~= nil and (type(qty) ~= "number" or qty ~= math.floor(qty) or qty < 1)) then
 		return
 	end
@@ -360,7 +416,7 @@ local function onDropSlot(player: Player, area: any, slot: any, qty: any)
 	if not position then
 		return
 	end
-	local removed = InventoryRules.drop(state, area :: string, slot :: number, qty)
+	local removed = InventoryRules.drop(state, area :: string, slot :: number, qty, configOf(player))
 	if not removed then
 		return
 	end
@@ -388,7 +444,7 @@ local function watchAttributes(player: Player)
 				local have = InventoryRules.countOf(state, id)
 				local want = if type(value) == "number" then math.floor(value) else 0
 				if want < have then
-					InventoryRules.consume(state, id, have - want)
+					InventoryRules.consume(state, id, have - want, configOf(player))
 				end
 				publish(player) -- also reverts a higher value
 			end)
@@ -402,6 +458,9 @@ local function onPlayerAdded(player: Player)
 	end
 	states[player] = InventoryRules.newState()
 	watchAttributes(player)
+	player:GetAttributeChangedSignal("Pass_BiggerBackpack"):Connect(function()
+		publish(player)
+	end)
 	local function onCharacter()
 		local backpack = player:WaitForChild("Backpack", 10)
 		if backpack and backpack:IsA("Backpack") then
@@ -428,6 +487,8 @@ function InventoryService.start()
 		states[player] = nil
 		lastRequest[player] = nil
 		mirroring[player] = nil
+		configs[player] = nil
+		addConfigs[player] = nil
 	end)
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)

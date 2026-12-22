@@ -30,7 +30,7 @@ task.spawn(function()
 end)
 
 local HOTBAR_N = InventoryRules.CONFIG.HOTBAR_SLOTS
-local BACKPACK_N = InventoryRules.CONFIG.BACKPACK_SLOTS
+local BACKPACK_MAX = InventoryRules.CONFIG.BACKPACK_SLOTS + 4 -- built once; slots beyond snap.backpackSlots stay hidden (Bigger Backpack = +4)
 local EMPTY = Color3.fromRGB(35, 35, 40)
 
 type Snapshot = { hotbar: { any }, backpack: { any }, equipped: string?, hotbarSlots: number, backpackSlots: number }
@@ -220,14 +220,14 @@ grid.Position = UDim2.fromScale(0.03, 0.14)
 grid.BackgroundTransparency = 1
 grid.Parent = panel
 local gridLayout = Instance.new("UIGridLayout")
-gridLayout.CellSize = UDim2.fromScale(0.235, 0.47)
+gridLayout.CellSize = UDim2.fromScale(0.235, 0.31)
 gridLayout.CellPadding = UDim2.fromScale(0.02, 0.04)
 gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 gridLayout.Parent = grid
 
 type BagSlot = { frame: Frame, name: TextLabel, count: TextLabel, drop: TextButton }
 local bagSlots: { BagSlot } = {}
-for i = 1, BACKPACK_N do
+for i = 1, BACKPACK_MAX do
 	local f = Instance.new("Frame")
 	f.Name = "Bag" .. i
 	f.BackgroundColor3 = EMPTY
@@ -252,7 +252,9 @@ for i = 1, BACKPACK_N do
 end
 
 local function refreshBackpack()
+	local visible = if snap then snap.backpackSlots else InventoryRules.CONFIG.BACKPACK_SLOTS
 	for i, s in bagSlots do
+		s.frame.Visible = i <= visible
 		local e = if snap then snap.backpack[i] else false
 		local icon = s.frame:FindFirstChild("Icon") :: TextLabel
 		if e then

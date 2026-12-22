@@ -363,7 +363,7 @@ end)
 test("every client-to-server remote has an explicit limit", function()
 	local names = {
 		"RequestFireWeapon", "RequestReloadWeapon", "UseHealingItem", "ReviveRequest", "RequestExitVehicle",
-		"EquipSlot", "MoveSlot", "DropSlot", "SubmitGateCode", "StashDeposit", "StashWithdraw", "TraderTrade",
+		"EquipSlot", "MoveSlot", "DropSlot", "SubmitGateCode", "StashDeposit", "StashWithdraw", "TraderBuy",
 		"RequestSkipTutorial", "TutorialSkip", "TutorialStart", "PartyInvite", "PartyRespond", "PartyLeave", "PartyJoin",
 	}
 	for _, n in ipairs(names) do
@@ -373,6 +373,59 @@ end)
 test("fire and gate code have a reach, so world-object handlers get a distance check", function()
 	assert(Cfg.REMOTES.RequestFireWeapon.reach and Cfg.REMOTES.ReviveRequest.reach and Cfg.REMOTES.SubmitGateCode.reach)
 end)
+
+-- ===== per-zone part counts (Map 2 layout) against PerformanceConfig =====
+-- Parts per zone = building parts (wall, roof, door, +1 garden lawn for houses) + detail parts. Detail parts are capped by
+-- detailPartLimits; building parts must be within the per-building budget and the zone's LOD scaling.
+do
+	local ZoneMap = require("../src/ReplicatedStorage/Shared/ZoneMap")
+	local Fixed = require("../src/ReplicatedStorage/Shared/FixedPositions")
+	local Buildings = require("../src/ReplicatedStorage/Shared/BuildingLayout")
+	local Detail = require("../src/ReplicatedStorage/Shared/MapDetailRules")
+	local MapLayout = require("../src/ReplicatedStorage/Shared/MapLayout")
+	local Art = require("../src/ReplicatedStorage/Configs/Zones/MapArtConfig")
+	local Gates = require("../src/ReplicatedStorage/Configs/Zones/ZoneGatesConfig")
+	local Houses = require("../src/ReplicatedStorage/Configs/Zones/SafehouseConfig")
+	local Vehicles = require("../src/ReplicatedStorage/Configs/Vehicles/VehicleSpawnConfig")
+	local state = 4242
+	local function nxt() state = (state * 48271) % 2147483647 return state / 2147483647 end
+	local rng = {
+		int = function(a, b) return math.min(b, a + math.floor(nxt() * (b - a + 1))) end,
+		num = function(a, b) return a + (b - a) * nxt() end,
+	}
+	local ZC = ZoneMap.ZONE_CONFIGS
+	local roads = ZoneMap.getRoadSegments()
+	local spawn = MapLayout.spawn()
+	local prot = Detail.collectProtected({
+		gates = Gates, safehouses = Houses, vehicleSpawns = Vehicles,
+		spawn = { x = spawn.x, z = spawn.z, sx = 12, sz = 12 },
+		wall = { inner = ZoneMap.WALL_INNER, outer = ZoneMap.WALL_OUTER, gateWidth = ZoneMap.GATE_WIDTH },
+	})
+	local counts = {}
+	for _, c in ZC do counts[c.name] = Perf.buildingCount(c.name, c.buildings.count) end
+	local layout = Buildings.place(ZC, roads, counts, rng, Fixed.avoidRects())
+	for _, c in ZC do
+		test("part counts: " .. c.name .. " detail parts within detailPartLimits and buildings within budget", function()
+			local blist = layout[c.name]
+			local named, bparts = {}, 0
+			for i, b in blist do
+				named[i] = { name = c.name .. i, x = b.x, z = b.z, sx = b.sx, sy = b.sy, sz = b.sz, facing = b.facing }
+				bparts += 3 + (if b.yard then 1 else 0)
+			end
+			local res = Detail.generate(c.name, Art.seed, named, roads, prot, Perf.detailLimit(c.name), {
+				art = Art.zones[c.name], bounds = { inner = c.innerHalfSize, outer = c.outerHalfSize }, castShadow = false,
+			})
+			local limit = Cfg.detailPartLimits[c.name]
+			assert(#res.parts <= limit, c.name .. " detail parts " .. #res.parts .. " > " .. limit)
+			assert(#res.parts > 0, c.name .. " has no detail")
+			assert(#blist <= c.buildings.max and #blist >= 1)
+			assert(bparts <= 4 * #blist, "building parts over 4 per building")
+			-- Low detail zones must not build more buildings than the config asks for.
+			assert(#blist <= c.buildings.count)
+			print(("PARTS %s buildings=%d buildingParts=%d detailParts=%d/%d total=%d"):format(c.name, #blist, bparts, #res.parts, limit, bparts + #res.parts))
+		end)
+	end
+end
 
 print(("%d passed, %d failed"):format(passed, failed))
 if failed > 0 then

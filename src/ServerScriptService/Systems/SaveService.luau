@@ -184,6 +184,12 @@ function SaveService.save(player: Player, release: boolean?): boolean
 	return false
 end
 
+-- GamePassService sets this: how many stash entries this player's record may keep (waits for the ownership check).
+local stashLimitProvider: ((Player) -> number)? = nil
+function SaveService.setStashLimitProvider(fn: (Player) -> number)
+	stashLimitProvider = fn
+end
+
 local function load(player: Player)
 	local s: Session = {
 		state = "loading",
@@ -215,7 +221,7 @@ local function load(player: Player)
 		end
 		return
 	end
-	local profile, status = SaveRules.deserialize(old)
+	local profile, status = SaveRules.deserialize(old, nil, if stashLimitProvider then stashLimitProvider(player) else nil)
 	s.profile = profile
 	s.state = if status == "future" then "readonly" else "loaded"
 	s.playMark = os.clock()
