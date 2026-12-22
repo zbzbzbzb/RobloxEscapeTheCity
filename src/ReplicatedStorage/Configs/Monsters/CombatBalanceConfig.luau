@@ -42,7 +42,6 @@ return {
 	FALLOFF_START = 0.5,
 	FALLOFF_MIN = 0.5,
 	SPLASH_EDGE = 0.5, -- fraction of damage left at the edge of an explosion (full at the centre)
-	STARTING_RESERVE_MAGS = 3, -- spare magazines a player gets with a weapon
 
 	-- Resistance is clamped to this value (0-1).
 	MAX_RESISTANCE = 0.95,

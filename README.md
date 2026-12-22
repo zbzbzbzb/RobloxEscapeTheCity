@@ -61,16 +61,18 @@ Consumers:
 Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s = 840s.
 
 - **Config** (`Configs/Atmosphere/DayNightConfig.luau`): `DAY_SECONDS`, `NIGHT_SECONDS`, `DUSK_SECONDS`, `DAWN_SECONDS`, `CLOCK` ranges, `DAY_LIGHTING`/`NIGHT_LIGHTING` (Ambient, OutdoorAmbient, Brightness, fog), `DAY_DENSITY`/`NIGHT_DENSITY`, `DANGER_ZONES_AT_NIGHT`.
-- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
+- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `secondsUntilDay(t)` (0 in day; remaining dawn in dawn; remaining night + dawn at night; remaining dusk + night + dawn in dusk), `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
 - **Service** (`Systems/DayNightService.luau`, started from `Main.server.luau`): `start()` (idempotent), `getPhase()`, `isNight()`, `isDangerFor(zone)`, signal `PhaseChanged:Connect(function(new, old) end)`. Only the server writes `Lighting.ClockTime`; clients never do.
 - **Events:** `Remotes.PhaseChanged` (FireAllClients with `'day'|'dusk'|'night'|'dawn'`) and the server signal above.
-- **Attributes on Workspace:** `DayPhase` (string) and `NightStartsAt` (server time, compare with `workspace:GetServerTimeNow()`).
+- **Attributes on Workspace:** `DayPhase` (string) `NightStartsAt` and `DayStartsAt` (server times, compare with `workspace:GetServerTimeNow()`). `DayStartsAt` is when the next day begins (now, in day).
 - **Danger:** `isNightDanger` is true for Downtown, Suburbs and Industrial at night only.
 - **Street lights:** `MapBuilder` places lamps tagged `StreetLight` with a disabled `PointLight`. The service enables them at dusk/night and disables them at dawn/day, including lamps added later.
 - **HUD:** `UI/DayNightHud.client.luau` shows the countdown and a phase banner.
 - **Tests:** `tests/DayNightMath.spec.luau` (needs Lune or Luau; output in `output/test-run.txt`).
 
 **[HUMAN] Studio play-test:** run `rojo serve`, press Play and wait through a full cycle (or lower `DAY_SECONDS`/`NIGHT_SECONDS`). Check that the sky, ambient and fog darken at dusk, street lights switch on and off at the right phases, the HUD countdown matches, and the banner appears. Lighting, fog and lights cannot be checked on this machine.
+
+**[HUMAN] Studio check:** at night the HUD reads `Night: survive! Day in m:ss`, and at dawn `Dawn - day in m:ss`. Both counts must reach 0:00 exactly when day starts (the phase changes to day and the banner/lighting switch). Check that `workspace:GetAttribute("DayStartsAt")` matches the end of dawn. Not verifiable on this machine.
 
 ## Health, armour, death and respawn
 - **Config** (`Configs/Health/HealthConfig.luau`): `MAX_HEALTH` 100, `MAX_ARMOUR` 100, `HEALING_ITEMS` (Bandage heal 25 / 2s, Medkit heal 75 / 5s), `HEAL_COOLDOWN`, `RESPAWN_DELAY`, `LOOT_ON_DEATH = "keep"`, and `DOWNED` (`ENABLED`, `BLEEDOUT_SECONDS`, `REVIVE_SECONDS`, `REVIVE_RANGE`, ...).
@@ -117,7 +119,7 @@ Config-driven, server-authoritative guns and melee.
 - **Pure modules** (`Shared/`): `WeaponDamage` (the only damage arithmetic: falloff, headshot, pellets), `WeaponState` (ammo, cooldown, reload lock), `HitValidator` (rate, range, cone, self-hit, NaN checks).
 - **Service** (`Systems/WeaponService.luau`, `WeaponService.start()` from `Main.server.luau`): the client sends `RequestFireWeapon(weaponId, origin, aimPoint, targetModel)` / `RequestReloadWeapon(weaponId)`. The server checks the player holds a Tool with attribute `WeaponId`, runs `WeaponState` (ammo, cooldown, reload lock), `HitValidator`, then its own `workspace:Raycast` from the client origin if within 5 studs of the Head (else the Head) toward `aimPoint` (shotgun pellets get server-chosen spread, single shots follow the client aim bounded by the cone check; melee adds an OverlapParams-based a `GetPartBoundsInRadius` overlap), then `WeaponDamage.compute`, then `HealthService.damage` (players) or `Humanoid:TakeDamage` (NPCs). Guns and melee share this path.
 - **Client** (`StarterPlayerScripts/Input/WeaponController.client.luau`): click to fire, R to reload, muzzle flash (PointLight/ParticleEmitter on an Attachment named `Muzzle`), sounds, hit marker and ammo HUD. Server replies via `AmmoChanged`, `DamageDealt` (hit markers) and `WeaponFired` (other players' flash/sound).
-- **Limits:** ammo and reserve are per player per weapon and reset on respawn; there is no ammo pickup/inventory yet. The cone check uses a 3-stud body radius so close limb hits pass. Sound ids are placeholders (`rbxassetid://0`).
+- **Limits:** the magazine is per player per weapon; the reserve is the carried ammo stack (`InventoryService.countOf(player, ammoId)`, ammo id from `AmmoTypes.AMMO_BY_CLASS`, melee uses none). A finished reload moves `min(magSize - mag, carried)` rounds and consumes exactly that many with `InventoryService.consume`; with 0 carried a reload is refused (`no_reserve`). **Respawn rule:** weapon state is not reset on respawn and carried ammo is kept (loot is kept on death), so dying never refills ammo; loaded + carried can only stay equal or fall. A newly picked-up gun starts with one full magazine, once per session (the state is kept, so dropping, re-equipping or dying never refills it); all spare rounds come only from carried ammo, so guns with scarce ammo (Railgun RailSlugs, EnergyCells guns) still fire. The server sends `AmmoChanged` when a gun is equipped so the HUD shows the real magazine and reserve. The HUD refreshes (`AmmoChanged`) when an `Ammo_<id>` attribute changes. The cone check uses a 3-stud body radius so close limb hits pass. Sound ids are placeholders (`rbxassetid://0`).
 - **Tests:** `tests/Weapons.spec.luau` (see `output/test-run.txt` for how it was run).
 
 ### Adding a weapon
@@ -473,7 +475,7 @@ Data: `Configs/Monsters/MonsterRosterConfig.luau` (model, animations, sounds, sp
 | Brute (Industrial, dusk and night) | 220 / Light | 15 | 25 dmg, range 6.5 | Knock-back 40 | RifleAmmo 60%, Shells 40%, Shotgun 8% | 15 / 11 / 4 / 3 |
 | Spitter (Industrial, dusk and night) | 110 / Light | 12 | 10 dmg, range 28 | Acid glob (range 40, 10 dmg), puddle 4 dps for 5 s, radius 5 | RifleAmmo 50%, SniperAmmo 20%, SMG 5% | 7 / 5 / 2 / 2 |
 
-Shots to kill come from `MonsterRoster.timeToKill` (damage scaling and armour penetration, no misses or headshots). Pistol is Common, Rifle and Sniper are Rare. Ammo drops add to a player attribute `Ammo_<id>`, and `WeaponService` does not read it yet. **Ammo drops are not usable yet:** no system consumes `Ammo_<id>`, so the player attribute is only a record until `WeaponService` reads it (follow-up task).
+Shots to kill come from `MonsterRoster.timeToKill` (damage scaling and armour penetration, no misses or headshots). Pistol is Common, Rifle and Sniper are Rare. Ammo drops go into the inventory (`Ammo_<id>` mirror) and `WeaponService` reloads from and consumes them.
 
 ### [HUMAN] checklist (suggest a separate art task)
 - [ ] Make or upload real meshes for the 5 monsters. Save them as `ServerStorage/MonsterTemplates/<Shambler|Runner|Crawler|Brute|Spitter>`, each with a Humanoid and HumanoidRootPart.
@@ -781,7 +783,7 @@ A run is one life in the world from join to leave. Progress is what lets a retur
 | Super weapon puzzle progress (breaker order, boss damage share) | Server memory | **Resets** | |
 | Lifetime stats: kills, deaths, escapes, best zone, play time | Not tracked yet (`Escaped` attribute is set by `WardenService`) | **Persists** | Counters only increase; `SaveService` increments them from server events, never from client values. |
 | Carried hotbar weapons and backpack (ammo, healing items) | `InventoryService` | **Resets** | Fresh start each join; an escape-room survival run is about what you find. Only the stash and super weapons carry over. |
-| Ammo in hand (magazine, reserve, reloading) | `WeaponState`, `Ammo_<id>` attributes | **Resets** | |
+| Ammo in hand (magazine, reserve, reloading) | `WeaponState`, `Ammo_<id>` attributes | **Resets** | Per join only; death keeps both the magazine and carried ammo (no refill, no loss). |
 | Health, armour, downed state | `HealthService` attributes | **Resets** | Join with full health and no armour. |
 | Vehicles, fuel, vehicle keys | `CarService`, `VehicleSpawnerService` | **Resets** | Vehicles are world objects respawned by the spawner. |
 | Day/night clock | `DayNightService` | **Resets** | Server-wide, not a player property. |
@@ -832,7 +834,7 @@ Each HUD element has exactly one owner script (all under `StarterPlayer/StarterP
 |---|---|---|---|
 | Health + armour bars, downed/healing status | `HealthHud` | Humanoid.Health, player attr `Armour`/`Downed` | bottom-left |
 | Ammo counter (the only one), weapon name, hotbar | `InventoryHud` | player attrs `HudWeaponId/HudMag/HudReserve` | bottom-centre |
-| Clock: `Day/Dusk - night in m:ss`, `Night: survive! Dawn in m:ss` | `DayNightHud` | Workspace attrs `DayPhase`, `NightStartsAt` | top-right (y 8) |
+| Clock: `Day/Dusk - night in m:ss`, `Night: survive! Day in m:ss`, `Dawn - day in m:ss` (both count to the start of day) | `DayNightHud` | Workspace attrs `DayPhase`, `NightStartsAt`, `DayStartsAt` | top-right (y 8) |
 | Phase banner (Dusk falls...) | `DayNightHud` | `Remotes.PhaseChanged` | 20% height |
 | Zone-name banner on entering | `ZoneHud` | `Remotes.ZoneChanged(zone, old)` | 30% height |
 | Danger pill (1-5, "Zone - Danger: High (4/5)") | `ZoneHud` | zone + Workspace attr `DayPhase` | top-right (y 46) |

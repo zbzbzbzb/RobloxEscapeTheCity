@@ -1,6 +1,6 @@
 --!strict
 -- Server-owned day/night clock. The only code that writes Lighting.ClockTime.
--- Publishes Workspace attributes DayPhase and NightStartsAt (server time) for client HUDs.
+-- Publishes Workspace attributes DayPhase, NightStartsAt and DayStartsAt (server time) for client HUDs.
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -97,11 +97,16 @@ local function publishNightStart(t: number)
 	Workspace:SetAttribute("NightStartsAt", Workspace:GetServerTimeNow() + DayNightMath.secondsUntilNight(t))
 end
 
+local function publishDayStart(t: number)
+	Workspace:SetAttribute("DayStartsAt", Workspace:GetServerTimeNow() + DayNightMath.secondsUntilDay(t))
+end
+
 local function setPhase(newPhase: string, t: number)
 	local oldPhase = currentPhase
 	currentPhase = newPhase
 	Workspace:SetAttribute("DayPhase", newPhase)
 	publishNightStart(t)
+	publishDayStart(t)
 	setAllStreetLights(newPhase == "dusk" or newPhase == "night")
 	Remotes.PhaseChanged:FireAllClients(newPhase)
 	for _, fn in table.clone(listeners) do
@@ -115,8 +120,11 @@ local function step()
 	local phase = DayNightMath.getPhase(t)
 	if phase ~= currentPhase then
 		setPhase(phase, t)
-	elseif phase ~= "night" then
-		publishNightStart(t) -- keeps the target stable against drift
+	else
+		if phase ~= "night" then
+			publishNightStart(t) -- keeps the target stable against drift
+		end
+		publishDayStart(t)
 	end
 end
 
@@ -152,6 +160,7 @@ function DayNightService.start()
 	currentPhase = DayNightMath.getPhase(t)
 	Workspace:SetAttribute("DayPhase", currentPhase)
 	publishNightStart(t)
+	publishDayStart(t)
 	applyLighting(t)
 	setAllStreetLights(currentPhase == "dusk" or currentPhase == "night")
 
