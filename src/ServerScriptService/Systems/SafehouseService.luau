@@ -14,6 +14,11 @@ local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
 local InventoryRules = require(ReplicatedStorage.Shared.InventoryRules)
 local InventoryService = require(script.Parent.InventoryService)
 local SaveService = require(script.Parent.SaveService)
+local ScrapService = require(script.Parent.ScrapService)
+local HealthService = require(script.Parent.HealthService)
+local ScrapConfig = require(ReplicatedStorage.Configs.Economy.ScrapConfig)
+local ScrapRules = require(ReplicatedStorage.Shared.ScrapRules)
+local HealthConfig = require(ReplicatedStorage.Configs.Health.HealthConfig)
 local RemoteGuard = require(script.Parent.RemoteGuard)
 local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
 local GamePassRules = require(ReplicatedStorage.Shared.GamePassRules)
@@ -71,11 +76,18 @@ local function snapshot(player: Player, house: any): any
 		local e = stash[i]
 		slots[i] = if e then { id = e.id, qty = e.qty } else false
 	end
+	-- Fixed catalogue from ScrapConfig, shown before purchase. The client only ever sees these numbers; it names an index back.
 	local offers = {}
-	if house and house.trader then
-		for i, o in house.trader.offers do
-			offers[i] = { give = o.give, cost = o.cost }
-		end
+	for i, e in ScrapConfig.CATALOGUE[house and house.name or ""] or {} do
+		local cosmetic = e.kind == "cosmetic"
+		offers[i] = {
+			kind = e.kind,
+			itemId = e.itemId,
+			label = if cosmetic then ScrapConfig.COSMETICS[e.itemId] else e.itemId,
+			qty = e.qty,
+			price = e.price,
+			owned = cosmetic and ScrapService.owns(player, e.itemId),
+		}
 	end
 	-- Fast travel list (display only; PassPerksService re-checks everything): unlocked safehouses other than this one.
 	local travel = {}
@@ -87,7 +99,14 @@ local function snapshot(player: Player, house: any): any
 			end
 		end
 	end
-	return { travel = travel, house = house and house.name or "", trader = house and house.trader and house.trader.name or "", stash = slots, offers = offers }
+	return {
+		travel = travel,
+		house = house and house.name or "",
+		trader = house and house.trader and house.trader.name or "",
+		stash = slots,
+		offers = offers,
+		scrap = ScrapService.balanceOf(player),
+	}
 end
 
 -- One validated entry point for all three player requests. Returns the safehouse or nil (with the player told why).
@@ -160,29 +179,60 @@ local function onWithdraw(player: Player, slot: any, qty: any)
 	Remotes.StashChanged:FireClient(player, snapshot(player, house))
 end
 
-local function onTrade(player: Player, index: any)
+-- TraderBuy(entryIndex): the client names a catalogue index only. Price, item and qty are re-read from ScrapConfig here.
+local function onBuy(player: Player, index: any)
 	local house = gate(player)
 	if not house then
 		return
 	end
-	local offer = SafehouseRules.offerOf(house, index)
+	local list = ScrapConfig.CATALOGUE[house.name]
+	local entry = if list and SafehouseRules.isSlot(index, #list) then list[index :: number] else nil
 	local state = InventoryService.getState(player)
-	if not offer or not state then
+	if not entry or not state then
 		return
 	end
-	local room = InventoryRules.canAdd(state, "item", offer.give.id, offer.give.qty, InventoryService.addConfigOf(player))
-	local ok, why = SafehouseRules.canTrade(offer, InventoryService.countOf(player, offer.cost.id), room)
-	if not ok then
-		notice(player, why or "Trade refused.")
+	local function canFit(itemId: string, qty: number): boolean
+		if entry.kind == "armour" then
+			return (player:GetAttribute("Armour") or 0) < HealthConfig.MAX_ARMOUR
+		elseif entry.kind == "weapon" then
+			return (InventoryRules.canAdd(state, "weapon", itemId, 1, InventoryService.addConfigOf(player)))
+		elseif entry.kind == "repair" and InventoryService.countOf(player, itemId) + qty > ScrapConfig.MAX_OWNED_REPAIR_KITS then
+			return false
+		end
+		return (InventoryRules.canAdd(state, "item", itemId, qty, InventoryService.addConfigOf(player)))
+	end
+	local balance = ScrapService.balanceOf(player)
+	local newBalance, grant = ScrapRules.applyBuy(balance, entry, { cosmetics = ScrapService.ownedSet(player), canFit = canFit })
+	if not newBalance then
+		local why = grant
+		if why == "no room" then
+			why = if entry.kind == "armour" then "Your armour is already full." elseif entry.kind == "weapon" then "No free weapon slot (or you already own it)." else "No room for that."
+		end
+		notice(player, "Refused: " .. tostring(why))
 		return
 	end
-	InventoryService.consume(player, offer.cost.id, offer.cost.qty)
-	local added = InventoryService.addItem(player, offer.give.id, offer.give.qty)
-	if added < offer.give.qty then
-		-- Should not happen after canAdd; give the cost back rather than cheat the player.
-		InventoryService.consume(player, offer.give.id, added)
-		InventoryService.addItem(player, offer.cost.id, offer.cost.qty)
+	if not ScrapService.spend(player, entry.price) then
+		notice(player, "Refused: not enough Scrap")
+		return
 	end
+	local given = false
+	if entry.kind == "cosmetic" then
+		given = ScrapService.grantCosmetic(player, entry.itemId)
+	elseif entry.kind == "armour" then
+		HealthService.addArmour(player, ScrapConfig.ARMOUR_PLATE_AMOUNT)
+		given = true
+	elseif entry.kind == "weapon" then
+		given = InventoryService.addWeapon(player, entry.itemId, false) == "added"
+	else
+		given = InventoryService.addItem(player, entry.itemId, entry.qty) >= entry.qty
+	end
+	if not given then
+		ScrapService.add(player, entry.price) -- should not happen after canFit; never keep the Scrap without the item
+		notice(player, "Refused: could not deliver the item, Scrap returned.")
+	else
+		notice(player, ("Bought %s for %d Scrap."):format(entry.itemId, entry.price))
+	end
+	Remotes.StashChanged:FireClient(player, snapshot(player, house))
 end
 
 local function unlockCheck(player: Player)
@@ -245,7 +295,7 @@ local function build()
 		buildProp(folder, house, "Stash", -6, Color3.fromRGB(120, 90, 50), "Open stash", function(p)
 			open(p, house)
 		end)
-		if house.trader then
+		do -- every safehouse has a trader
 			buildProp(folder, house, "Trader", 6, Color3.fromRGB(70, 110, 200), "Trade", function(p)
 				open(p, house)
 			end)
@@ -331,7 +381,7 @@ function SafehouseService.start()
 	-- gate() in each handler is the server-side distance check (the player must stand inside an unlocked safehouse).
 	RemoteGuard.connect(Remotes.StashDeposit, { GuardRules.isInt(1, 200), GuardRules.isInt(1, 9999) }, onDeposit)
 	RemoteGuard.connect(Remotes.StashWithdraw, { GuardRules.isInt(1, 200), GuardRules.isInt(1, 9999) }, onWithdraw)
-	RemoteGuard.connect(Remotes.TraderTrade, { GuardRules.isInt(1, 50) }, onTrade)
+	RemoteGuard.connect(Remotes.TraderBuy, { GuardRules.isInt(1, 50) }, onBuy)
 
 	task.spawn(function()
 		while true do

@@ -98,7 +98,7 @@ end
 local function equip(tool: Tool)
 	local config = WeaponConfigs.get(tool:GetAttribute("WeaponId"))
 	if config then
-		current = { tool = tool, config = config, state = WeaponState.new(config, config.magSize * 3) }
+		current = { tool = tool, config = config, state = WeaponState.new(config, 0) } -- reserve 0 until the server's AmmoChanged on equip
 		refreshAmmo()
 	end
 end

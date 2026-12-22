@@ -16,6 +16,7 @@ local CarConfig = require(ReplicatedStorage.Configs.Vehicles.CarConfig)
 local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
 local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local Rules = require(ReplicatedStorage.Shared.VehicleSpawnRules)
+local InteriorPlan = require(ReplicatedStorage.Shared.InteriorPlan)
 local SuperWeaponUnlock = require(ReplicatedStorage.Shared.SuperWeaponUnlock)
 local VehicleService = require(script.Parent.VehicleService)
 local CarService = require(script.Parent.CarService)
@@ -213,10 +214,19 @@ end
 -- Chooses `copies` random spots per key for this server, so the hunt differs between servers.
 local function buildKeys()
 	for id, def in Config.KEYS :: any do
-		local spots = table.clone(def.spots)
+		local spots = {}
+		for n, s in def.spots do
+			table.insert(spots, { n = n, spot = s })
+		end
 		for _ = 1, math.min(def.copies, #spots) do
-			local spot = table.remove(spots, rng:NextInteger(1, #spots))
-			local part = makeMarker("Key_" .. id, Color3.fromRGB(255, 214, 0), Vector3.new(1, 0.4, 2), spot.x, spot.z, def.displayName)
+			local picked = table.remove(spots, rng:NextInteger(1, #spots))
+			local spot = picked.spot
+			-- Downtown and Suburbs keys lie inside the garage / house MapBuilder gave that spot (Shared/InteriorPlan).
+			local indoor = InteriorPlan.keySpot(id, picked.n)
+			local part = makeMarker("Key_" .. id, Color3.fromRGB(255, 214, 0), Vector3.new(1, 0.4, 2), if indoor then indoor.x else spot.x, if indoor then indoor.z else spot.z, def.displayName)
+			if indoor then
+				part.Position = Vector3.new(indoor.x, indoor.y + 0.4, indoor.z) -- on the furniture top; the floor is not the ground
+			end
 			part:SetAttribute("Place", spot.place)
 			addPrompt(part, "Take key", def.displayName, function(player)
 				if not canUse(player, part) then

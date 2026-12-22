@@ -226,6 +226,12 @@ function LootTables.containersPerRegion(zone: any): { [string]: number }
 	return if z then z.containersPerRegion else {}
 end
 
+-- Respawn multiplier for planned loot spots in a zone (1 = none).
+function LootTables.plannedRespawnMult(zone: any): number
+	local m = if type(zone) == "string" then (Config.PLANNED_RESPAWN_MULT :: any)[zone] else nil
+	return if type(m) == "number" and m >= 1 then m else 1
+end
+
 function LootTables.respawnSeconds(kind: any): number?
 	if type(kind) ~= "string" then
 		return nil
@@ -236,8 +242,11 @@ end
 
 -- openedAt: time the container was opened (nil = never opened, so it is ready). Ready exactly at openedAt + respawn time.
 -- Unknown kinds, non-numbers, NaN and a clock that went backwards are never ready.
-function LootTables.isRespawnReady(openedAt: any, now: any, kind: any): boolean
+function LootTables.isRespawnReady(openedAt: any, now: any, kind: any, mult: any?): boolean
 	local seconds = LootTables.respawnSeconds(kind)
+	if seconds ~= nil and type(mult) == "number" and mult >= 1 then
+		seconds *= mult
+	end
 	if seconds == nil or type(now) ~= "number" or now ~= now then
 		return false
 	end

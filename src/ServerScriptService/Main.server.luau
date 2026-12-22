@@ -19,6 +19,8 @@ MapBuilder.build()
 local SaveService = require(script.Parent.Systems.SaveService)
 SaveService.start()
 
+local PurchaseService = require(script.Parent.Systems.PurchaseService)
+PurchaseService.start()
 -- Game Pass ownership (server only); later services read GamePassService.owns.
 local GamePassService = require(script.Parent.Systems.GamePassService)
 GamePassService.start()
@@ -49,8 +51,13 @@ end
 local ZoneGateService = require(script.Parent.Systems.ZoneGateService)
 ZoneGateService.start()
 
+local ScrapService = require(script.Parent.Systems.ScrapService)
+ScrapService.start()
 local SafehouseService = require(script.Parent.Systems.SafehouseService)
 SafehouseService.start()
+
+local CosmeticsService = require(script.Parent.Systems.CosmeticsService)
+CosmeticsService.start()
 
 local PartyService = require(script.Parent.Systems.PartyService)
 PartyService.start()

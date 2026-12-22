@@ -7,8 +7,11 @@ local Balance = require(script.Parent.Parent.Configs.Monsters.CombatBalanceConfi
 local Ai = require(script.Parent.Parent.Configs.Monsters.MonsterAiConfig)
 local CoopScaling = require(script.Parent.CoopScaling)
 local SafehouseRules = require(script.Parent.SafehouseRules)
+local InteriorPlan = require(script.Parent.InteriorPlan)
 
 local SpawnRules = {}
+
+SpawnRules.BUILDING_MARGIN = 2 -- studs kept between a spawn point and any building footprint (indoors, roofs)
 
 local HP_PER_LEVEL = Spawn.HP_PER_LEVEL
 local DAMAGE_PER_LEVEL = Spawn.DAMAGE_PER_LEVEL
@@ -174,7 +177,7 @@ function SpawnRules.pickSpawnPoint(
 	end
 	local valid = {}
 	for _, c in ipairs(candidates) do
-		if isPos(c) and not SafehouseRules.blocksSpawn(c.x, c.z) then -- never inside a safehouse (radius + margin)
+		if isPos(c) and not SafehouseRules.blocksSpawn(c.x, c.z) and not InteriorPlan.insideFootprint(c.x, c.z, SpawnRules.BUILDING_MARGIN) then -- never inside a safehouse (radius + margin), nor inside or on a building
 			local near, ok = nil, true
 			for i, p in ipairs(players) do
 				if type(p) == "table" and isPos(p.pos) then

@@ -21,8 +21,8 @@ So friendly fire and PvP damage exist, probably by accident. The README describe
 | Crude humour | None. | No joke or toilet-humour content in `src/`; NPC text is limited to trader and tutorial prompts (`SafehouseConfig.luau`, `TutorialService.luau`) |
 | Language | None authored. Player chat is Roblox's own filtered chat. | No custom chat or text-input code found in `src/` |
 | Social hangouts | No. It is a co-op game with a party and revive, not a hangout. | `Configs/Coop/CoopConfig.luau` |
-| Paid random items | None. | No `MarketplaceService`, game pass, developer product or Robux references in `src/`; README: "no currency in the game yet". Loot rolls (`LootService`, `LootTablesConfig`) are earned in play, not bought. |
-| Gambling | None. | Same grep; no wagering or casino mechanic. Trader barters ammo for bandages (no currency). |
+| Paid random items | None. | No `MarketplaceService`, game pass, developer product or Robux references in `src/`; Scrap is earned in play and spent at the safehouse trader; it is never sold for Robux. Loot rolls (`LootService`, `LootTablesConfig`) are earned in play, not bought. |
+| Gambling | None. | Same grep; no wagering or casino mechanic. The trader sells fixed items for Scrap at fixed, shown prices; nothing random can be bought. |
 | Alcohol / drugs | None. | Healing items are bandages and medkits only (`HealthService`); I found no alcohol or drug items. |
 
 ## Expected rating

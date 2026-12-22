@@ -50,6 +50,10 @@ return {
 	-- Medium and low LOD zones get fewer parts than high ones; tests/Performance.spec.luau checks the order.
 	detailPartLimits = { Downtown = 1200, Suburbs = 1200, Industrial = 700, Wastes = 350, DeadZone = 300, Gate = 1200 },
 
+	-- Max parts of all enterable-building interiors (floors, walls, furniture, lamps) per zone (Configs/Zones/InteriorsConfig).
+	-- Only high-detail zones have interiors. tests/Interiors.spec.luau checks the built totals against these.
+	interiorPartLimits = { Downtown = 560, Suburbs = 680 },
+
 	-- RemoteEvent limits per client-to-server remote. Token bucket: `burst` tokens, refilled `perSecond` per second.
 	-- reach = max studs between the player's root and the world object the call names (omitted: no world object).
 	REMOTES = {
@@ -64,7 +68,7 @@ return {
 		SubmitGateCode = { burst = 3, perSecond = 1, reach = 20 },
 		StashDeposit = { burst = 6, perSecond = 4 },
 		StashWithdraw = { burst = 6, perSecond = 4 },
-		TraderTrade = { burst = 4, perSecond = 3 },
+		TraderBuy = { burst = 4, perSecond = 3 },
 		RequestSkipTutorial = { burst = 2, perSecond = 1 },
 		TutorialSkip = { burst = 2, perSecond = 1 },
 		TutorialStart = { burst = 2, perSecond = 1 },
@@ -72,6 +76,10 @@ return {
 		PartyRespond = { burst = 3, perSecond = 1 },
 		PartyLeave = { burst = 3, perSecond = 1 },
 		PartyJoin = { burst = 2, perSecond = 0.5 },
+		CosmeticBuyRobux = { burst = 2, perSecond = 0.5 },
+		CosmeticBuyScrap = { burst = 2, perSecond = 0.5 },
+		CosmeticEquip = { burst = 6, perSecond = 3 },
+		CosmeticUnequip = { burst = 6, perSecond = 3 },
 		FastTravel = { burst = 1, perSecond = 0.2 },
 		PromptGamePassPurchase = { burst = 2, perSecond = 0.5 },
 	},

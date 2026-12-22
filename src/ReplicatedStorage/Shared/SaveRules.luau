@@ -7,6 +7,8 @@ local SafehouseConfig = require("../Configs/Zones/SafehouseConfig")
 local ZoneGatesConfig = require("../Configs/Zones/ZoneGatesConfig")
 local SuperWeaponSources = require("../Configs/Weapons/SuperWeaponSources")
 local InventoryConfig = require("../Configs/Inventory/InventoryConfig")
+local ScrapConfig = require("../Configs/Economy/ScrapConfig")
+local CosmeticsConfig = require("../Configs/Economy/CosmeticsConfig")
 
 export type Stats = { kills: number, deaths: number, escapes: number, bestZone: number, playTime: number }
 export type StashEntry = { id: string, qty: number }
@@ -18,6 +20,10 @@ export type Profile = {
 	superWeapons: { string },
 	stats: Stats,
 	tutorialDone: boolean,
+	scrap: number,
+	cosmetics: { string },
+	equipped: { string }, -- equipped cosmetic ids (one per slot is enforced when applied)
+	purchases: { string }, -- processed Roblox PurchaseIds (idempotent receipts), newest last, capped
 	garageKind: string, -- Garage pass: the stored vehicle KIND only ("" = none)
 }
 export type Lock = { jobId: string, time: number }
@@ -77,6 +83,17 @@ function SaveRules.validItems(): { [string]: boolean }
 	return s
 end
 
+function SaveRules.validCosmetics(): { [string]: boolean }
+	local s: { [string]: boolean } = {}
+	for id in ScrapConfig.COSMETICS do
+		s[id] = true
+	end
+	for id in CosmeticsConfig.BY_ID do
+		s[id] = true
+	end
+	return s
+end
+
 function SaveRules.key(userId: number, config: any?): string
 	return cfg(config).KEY_PREFIX .. tostring(math.floor(userId))
 end
@@ -94,6 +111,10 @@ function SaveRules.defaultProfile(config: any?): Profile
 		superWeapons = {},
 		stats = SaveRules.defaultStats(),
 		tutorialDone = cfg(config).DEFAULT_TUTORIAL_DONE == true,
+		scrap = 0,
+		cosmetics = {},
+		equipped = {},
+		purchases = {},
 		garageKind = "",
 	}
 end
@@ -111,6 +132,27 @@ local function cleanIdList(raw: any, valid: { [string]: boolean }): { string }
 			seen[id] = true
 			table.insert(out, id)
 		end
+	end
+	return out
+end
+
+-- Receipt ids: short strings, once each, keeping the newest MAX_PURCHASES.
+SaveRules.MAX_PURCHASES = 500
+local function cleanPurchases(raw: any): { string }
+	local out: { string } = {}
+	if type(raw) ~= "table" then
+		return out
+	end
+	local seen: { [string]: boolean } = {}
+	for i = 1, #raw do
+		local id = raw[i]
+		if type(id) == "string" and #id >= 1 and #id <= 64 and not seen[id] then
+			seen[id] = true
+			table.insert(out, id)
+		end
+	end
+	while #out > SaveRules.MAX_PURCHASES do
+		table.remove(out, 1)
 	end
 	return out
 end
@@ -182,6 +224,10 @@ function SaveRules.sanitize(raw: any, config: any?, stashLimit: number?): Profil
 	p.stash = cleanStash(raw.stash, c, SaveRules.stashLimit(stashLimit, c))
 	p.garageKind = cleanKind(raw.garageKind)
 	p.stats = cleanStats(raw.stats, c)
+	p.scrap = clampInt(raw.scrap, 0, ScrapConfig.MAX_SCRAP) -- missing (v1 record), NaN, negative or huge -> 0..MAX_SCRAP
+	p.cosmetics = cleanIdList(raw.cosmetics, SaveRules.validCosmetics())
+	p.equipped = cleanIdList(raw.equipped, SaveRules.validCosmetics()) -- optional field, missing = nothing equipped
+	p.purchases = cleanPurchases(raw.purchases) -- optional field, missing = none (no version bump)
 	p.tutorialDone = if raw.tutorialDone == nil then c.DEFAULT_TUTORIAL_DONE == true else raw.tutorialDone == true -- records from before the tutorial have no field: false
 	-- Checkpoint only counts if that house is unlocked; else the most recently unlocked one; else the fallback.
 	local cp = raw.lastCheckpoint
@@ -220,7 +266,7 @@ function SaveRules.migrate(raw: any, config: any?, stashLimit: number?): (Profil
 	if isNum(v) and v > c.SCHEMA_VERSION then
 		return SaveRules.defaultProfile(c), "future"
 	end
-	-- Version 1 is the first layout, so older/missing versions need no field renames yet; add steps here per bump.
+	-- v1 -> v2: scrap and cosmetics did not exist; sanitize gives scrap = 0 and no cosmetics. Add steps here per bump.
 	local status = if v == c.SCHEMA_VERSION then "ok" else "migrated"
 	return SaveRules.sanitize(raw, c, stashLimit), status
 end
@@ -239,6 +285,10 @@ function SaveRules.serialize(profile: Profile, lock: Lock?, config: any?): { [st
 		superWeapons = p.superWeapons,
 		stats = p.stats,
 		tutorialDone = p.tutorialDone,
+		scrap = p.scrap,
+		cosmetics = p.cosmetics,
+		equipped = p.equipped,
+		purchases = p.purchases,
 		garageKind = p.garageKind,
 	}
 	if lock then

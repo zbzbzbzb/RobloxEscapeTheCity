@@ -2,7 +2,7 @@
 -- DataStore save settings. Plain data, no Roblox services. Every decision lives in Shared/SaveRules (pure).
 -- What persists and what resets is documented in the README section "Saving progress".
 return {
-	SCHEMA_VERSION = 1, -- bump when the record layout changes; SaveRules.migrate upgrades older records
+	SCHEMA_VERSION = 2, -- v2 adds scrap + cosmetics; bump when the record layout changes; SaveRules.migrate upgrades older records
 	STORE_NAME = "EscapeTheCityProgress",
 	KEY_PREFIX = "Player_", -- key = KEY_PREFIX .. UserId
 
