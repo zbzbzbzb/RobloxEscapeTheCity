@@ -1313,3 +1313,28 @@ Buildings now stand in rows along the roads, facing the street (`Shared/Building
 - [ ] Respawn pace: clear a Downtown street and check that items come back slowly (about 6 minutes for pickups). Players should not gear up much faster than before.
 - [ ] Vertical slice: with the switch on, only Downtown and Suburbs are built. With it off, every zone is, and the same seed gives the same layout.
 - [ ] Clear space: gates, safehouses, the spawn point and vehicle slots are reachable from the streets.
+
+## Enterable buildings (Map 3)
+About a third of the buildings in Downtown (13 of 35) and Suburbs (18 of 55) can be walked into, on the ground floor only. The rest stay solid blocks. Types: shop, house, garage, clinic, and one police station (Downtown). Each has a doorway on the road side (6 wide, 9 tall, no door to open), windows, a ceiling, one or two rooms and simple furniture made from parts (shelves, counters, beds, tables, lockers).
+
+| File | What it holds |
+|---|---|
+| `Configs/Zones/InteriorsConfig.luau` | Room layouts as plain data: templates per type (rooms, partitions, doorways, windows, furniture, loot), furniture parts, loot themes, the type mix per zone. |
+| `Shared/InteriorBuilder.luau` | The one shared builder: template + building footprint -> part definitions, rooms, loot spots, key spot. Pure. |
+| `Shared/InteriorPlan.luau` | Which buildings are enterable and of which type (seeded), themed loot roll, registry for the services. Pure. |
+| `MapBuilder.buildInterior` | Makes the parts of every interior from the builder's output (`Map.Interiors.<Zone>.<building>`). |
+
+- Loot: clinic = Medkit/Bandage, garage = RepairKit (tools) and the vehicle key, police station = ammo and armour, shop and house = small mixed stashes. Indoor loot sits on the floor or on furniture (`LootService.spawnIndoorContainer`).
+- The Downtown **Police Keycard** lies on the locker in the police station (`ZoneGatesConfig` spot `PoliceStation`; the configured x/z is only the fallback). Each `VehicleSpawnConfig.KEYS` spot with place `Garage` or `House` in Downtown/Suburbs gets the nearest free building and that type, and the key lies on its furniture.
+- Monsters: `SpawnRules.pickSpawnPoint` and the Howler/Hive summons skip every building footprint (2 studs margin), so nothing spawns indoors or on a roof. Monsters path in and out through the doorway (agent radius 2 fits; the spec flood-fills at that size).
+- Night: each room has one dim lamp (brightness 0.55, range 13) tagged `StreetLight`, so `DayNightService` turns it on at dusk and night only; the windows are 55% see-through glass.
+- Limits: interior parts per zone are capped by `PerformanceConfig.interiorPartLimits` (Downtown 560, Suburbs 680); `detailPartLimits`, LOD, StreamingEnabled and the vertical slice are unchanged (interiors only exist in the high-detail slice zones).
+- Spec: `tests/Interiors.spec.luau`. Counts and part totals: `output/SUMMARY-map3.md`.
+
+### [HUMAN] Studio checklist (not run on the Linux dev machine)
+- [ ] Walk into one of each type: shop, house, garage, clinic, and the police station (Downtown). Doorway is easy to walk through, no invisible wall, you can reach every room, nothing floats or sticks through a wall.
+- [ ] Check the loot: medical items in the clinic, RepairKit and the vehicle key in garages/houses, ammo and armour in the police station. Pick up the Police Keycard from the evidence locker and open the Downtown checkpoint with it.
+- [ ] Fight a monster inside one building at night: it follows you in through the doorway, paths round furniture between rooms, and can leave again. Check no monster appears inside a building or on a roof.
+- [ ] Look at night from outside and inside: you can see shapes through the windows, the room is dim but not bright, the lamps switch off in the morning.
+- [ ] Check the camera indoors: no clipping through the ceiling or walls, zooming in a small room is comfortable, the camera does not jump when you walk through the doorway.
+- [ ] Check frame rate and memory with several players near Downtown (StreamingEnabled on): interiors stream in and out without holes.

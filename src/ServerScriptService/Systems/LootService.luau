@@ -19,6 +19,7 @@ local WeaponConfigs = require(ReplicatedStorage.Shared.WeaponConfigs)
 local WeaponTiers = require(ReplicatedStorage.Shared.WeaponTiers)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local LootSpots = require(ReplicatedStorage.Shared.LootSpots)
+local InteriorPlan = require(ReplicatedStorage.Shared.InteriorPlan)
 local SliceConfig = require(ReplicatedStorage.Configs.VerticalSliceConfig)
 local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 
@@ -55,7 +56,7 @@ local function groundY(x: number, z: number): number?
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local skip: { Instance } = {}
 	local map = Workspace:FindFirstChild("Map")
-	for _, name in { "Details", "Blockouts", "Wall", "Gate" } do
+	for _, name in { "Details", "Blockouts", "Interiors", "Wall", "Gate" } do
 		local f = if map then map:FindFirstChild(name) else nil
 		if f then
 			table.insert(skip, f)
@@ -350,8 +351,10 @@ local function onContainerTriggered(box: Part, kind: string, zone: string, playe
 		return
 	end
 	setContainerOpen(box, true) -- first valid trigger wins
-	for _, item in LootTables.rollContainer(zone, kind, nil, SliceConfig) do
-		applyItem(player, item, true)
+	local theme = box:GetAttribute("Theme") -- indoor containers roll their place's theme (clinic: medical, garage: tools...)
+	local rolled = if type(theme) == "string" then InteriorPlan.rollTheme(theme, math.random) else LootTables.rollContainer(zone, kind, nil, SliceConfig)
+	for _, item in rolled do
+		applyItem(player, item :: any, true)
 	end
 	ScrapService.add(player, ScrapRules.containerScrap(kind, zone, math.random())) -- server roll; amount range from ScrapConfig
 	local openedAt = os.clock()
@@ -393,6 +396,35 @@ local function spawnContainer(region: BasePart?, zone: string, kind: string, at:
 	box.Parent = folder
 end
 
+-- Indoor loot (Shared/InteriorPlan): a small box resting on the floor or a piece of furniture, rolled from its theme.
+local function spawnIndoorContainer(zone: string, spot: any)
+	if not folder then
+		return
+	end
+	local size = Vector3.new(1.6, 1.2, 1.6)
+	local box = Instance.new("Part")
+	box.Name = ("Container_%s_%s"):format(zone, spot.theme)
+	box.Size = size
+	box.Position = Vector3.new(spot.x, spot.y + size.Y / 2, spot.z) -- spot.y is the floor or furniture top
+	box.Anchored = true
+	box.Color = Color3.fromRGB(190, 160, 90)
+	box.Material = Enum.Material.Metal
+	box:SetAttribute("Kind", "Crate")
+	box:SetAttribute("Zone", zone)
+	box:SetAttribute("Theme", spot.theme)
+	box:SetAttribute("Planned", true)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Search"
+	prompt.ObjectText = spot.label or spot.theme
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = box
+	prompt.Triggered:Connect(function(player: Player)
+		onContainerTriggered(box, "Crate", zone, player)
+	end)
+	box.Parent = folder
+end
+
 local PROMPT_REFRESH_SECONDS = 0.5
 local refreshPromptText: () -> () -- forward declaration; assigned below
 
@@ -430,6 +462,18 @@ function LootService.start()
 					spawnPickup(nil, zone, at)
 				else
 					spawnContainer(nil, zone, spot.kind, at)
+				end
+			end
+		end
+	end
+	local interiors = InteriorPlan.get()
+	if interiors then
+		for zone, entries in interiors.zones do
+			if SliceRules.isZoneAllowed(SliceConfig, zone) then
+				for _, entry in entries do
+					for _, spot in entry.built.loot do
+						spawnIndoorContainer(zone, spot)
+					end
 				end
 			end
 		end

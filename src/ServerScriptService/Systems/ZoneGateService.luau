@@ -18,6 +18,7 @@ local SliceRules = require(ReplicatedStorage.Shared.SliceRules)
 local ZoneMap = require(ReplicatedStorage.Shared.ZoneMap)
 local ZoneService = require(script.Parent.ZoneService)
 local SaveService = require(script.Parent.SaveService)
+local InteriorPlan = require(ReplicatedStorage.Shared.InteriorPlan)
 local SaveRules = require(ReplicatedStorage.Shared.SaveRules)
 local RemoteGuard = require(script.Parent.RemoteGuard)
 local GuardRules = require(ReplicatedStorage.Shared.RemoteGuardRules)
@@ -251,10 +252,17 @@ end
 -- One-time-per-player pickup of a key item (it stays for other players).
 local function buildKeyPickup(folder: Instance, gate: any)
 	local spot = gate.keyPickup
-	local part = makePart("Pickup_" .. gate.key, Vector3.new(1.5, 1.5, 1.5), spot.x, spot.z, Color3.fromRGB(255, 214, 0), folder)
+	-- Downtown's keycard lies on the evidence locker inside the police station (Shared/InteriorPlan); the configured
+	-- position is the fallback when no station was built.
+	local indoor = if gate.spot == "PoliceStation" then InteriorPlan.keycardSpot() else nil
+	local part = makePart("Pickup_" .. gate.key, Vector3.new(1.5, 1.5, 1.5), if indoor then indoor.x else spot.x, if indoor then indoor.z else spot.z, Color3.fromRGB(255, 214, 0), folder)
 	part.Material = Enum.Material.Neon
 	part.CanCollide = false
-	part.Position += Vector3.new(0, 1, 0)
+	if indoor then
+		part.Position = Vector3.new(indoor.x, indoor.y + 1, indoor.z) -- on the locker top; a ground ray would hit the ceiling
+	else
+		part.Position += Vector3.new(0, 1, 0)
+	end
 	addLabel(part, spot.label)
 	addPrompt(part, "Take", spot.label, function(player)
 		if not canUse(player, part) then
