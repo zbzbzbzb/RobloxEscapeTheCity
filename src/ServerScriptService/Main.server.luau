@@ -21,6 +21,9 @@ SaveService.start()
 
 local PurchaseService = require(script.Parent.Systems.PurchaseService)
 PurchaseService.start()
+-- Game Pass ownership (server only); later services read GamePassService.owns.
+local GamePassService = require(script.Parent.Systems.GamePassService)
+GamePassService.start()
 
 local ZoneService = require(script.Parent.Systems.ZoneService)
 ZoneService.start()
@@ -78,6 +81,10 @@ CarService.start()
 
 local VehicleSpawnerService = require(script.Parent.Systems.VehicleSpawnerService)
 VehicleSpawnerService.start()
+
+-- Game Pass effects that touch the world: starter kit, fast travel, garage, VIP rooms (needs inventory, safehouses, vehicles).
+local PassPerksService = require(script.Parent.Systems.PassPerksService)
+PassPerksService.start()
 
 -- Last: the tutorial watches pickups, the day phase and bikes started above.
 local TutorialService = require(script.Parent.Systems.TutorialService)

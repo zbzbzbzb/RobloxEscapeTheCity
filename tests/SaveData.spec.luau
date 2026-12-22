@@ -314,6 +314,19 @@ test("v1 record migrates to scrap = 0; sanitize clamps scrap and keeps only know
 	eq(Rules.deserialize(rec).cosmetics[1], "ScarfRed")
 end)
 
+test("GamePass: stash limit 16 for non-owners, 24 for owners; garage kind sanitised", function()
+	local stash = {}
+	for i = 1, 30 do stash[i] = { id = "Bandage", qty = 1 } end
+	eq(#Rules.sanitize({ stash = stash }).stash, 16)
+	eq(#Rules.sanitize({ stash = stash }, nil, 24).stash, 24)
+	eq(#Rules.sanitize({ stash = stash }, nil, 999).stash, 24) -- never above the pass size
+	eq(#Rules.sanitize({ stash = stash }, nil, 0 / 0).stash, 16)
+	eq(Rules.sanitize({ garageKind = "Car" }).garageKind, "Car")
+	eq(Rules.sanitize({ garageKind = "x; drop" }).garageKind, "")
+	eq(Rules.sanitize({ garageKind = 5 }).garageKind, "")
+	local rec = Rules.serialize(Rules.sanitize({ stash = stash }, nil, 24))
+	eq(#rec.stash, 24) -- an owner's 24 survives a save
+end)
 print(("%d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("SaveData spec failed")

@@ -60,6 +60,15 @@ local function render()
 	row("Safehouse: " .. lastSnap.house .. " (tap to close)", function()
 		gui.Enabled = false
 	end)
+	if lastSnap.travel and #lastSnap.travel > 0 then
+		row("Fast travel (unlocked safehouses)")
+		for _, zone in lastSnap.travel do
+			row("Travel to " .. zone, function()
+				gui.Enabled = false
+				Remotes.FastTravel:FireServer(zone)
+			end)
+		end
+	end
 	row(("Scrap: %d"):format(scrap))
 	if lastNotice ~= "" then
 		row(lastNotice) -- the server's reason when a purchase is refused (or the receipt)

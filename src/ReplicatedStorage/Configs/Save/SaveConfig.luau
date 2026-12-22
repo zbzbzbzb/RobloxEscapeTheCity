@@ -15,6 +15,7 @@ return {
 	AUTOSAVE_SECONDS = 120,
 	SHUTDOWN_WAIT_SECONDS = 25, -- BindToClose waits at most this long for the final saves (Roblox allows ~30)
 
+	MAX_STASH_SIZE_PASS = 24, -- stash slots for owners of the Bigger Stash pass (16 + 8, see Shared/GamePassRules); never above this
 	MAX_STASH_SIZE = 16, -- slots; equals SafehouseConfig.STASH_SLOTS (checked by tests/SaveData.spec)
 	MAX_STAT = 1000000000, -- upper clamp for every lifetime counter
 	MAX_ZONE_INDEX = 6, -- Constants.ZONES has 6 entries (Downtown .. Gate)
