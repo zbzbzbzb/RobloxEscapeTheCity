@@ -327,6 +327,13 @@ test("GamePass: stash limit 16 for non-owners, 24 for owners; garage kind saniti
 	local rec = Rules.serialize(Rules.sanitize({ stash = stash }, nil, 24))
 	eq(#rec.stash, 24) -- an owner's 24 survives a save
 end)
+test("only a loaded session may take a purchase", function()
+	eq(Rules.canPersist("loaded"), true)
+	for _, state in { "loading", "readonly", "failed", "lost" } do
+		eq(Rules.canPersist(state), false)
+	end
+end)
+
 print(("%d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("SaveData spec failed")

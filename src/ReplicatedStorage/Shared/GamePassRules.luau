@@ -197,6 +197,16 @@ local function contains(list: any, value: any): boolean
 	return false
 end
 
+-- Like applyScrap, but the part below 1 Scrap is carried to the next award, so VIP's +10% still counts on small drops.
+-- carry is in tenths (0..9); start at 0. Returns (whole Scrap, new carry).
+function GamePassRules.earnScrap(amount: any, owned: any, carry: number): (number, number)
+	if type(amount) ~= "number" or amount ~= amount or amount <= 0 or amount == math.huge then
+		return 0, carry
+	end
+	local tenths = math.floor(amount) * math.floor(GamePassRules.scrapMultiplier(owned) * 10 + 0.5) + carry
+	return tenths // 10, tenths % 10
+end
+
 -- Both safehouses must already be unlocked and different. Read-only: never unlocks anything.
 function GamePassRules.canFastTravel(from: any, to: any, unlockedList: any): (boolean, string)
 	if type(from) ~= "string" or type(to) ~= "string" then

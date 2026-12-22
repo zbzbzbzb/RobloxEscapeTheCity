@@ -1395,7 +1395,8 @@ Seven one-time passes, configured in `src/ReplicatedStorage/Configs/Monetization
 - No pass gives damage, a higher-tier weapon or a zone skip. `GamePassRules.validate` rejects those, and the spec proves it.
 - Fast travel never writes `SafehouseUnlocked` or gate attributes. The garage allows one respawn per life and only for vehicle kinds the player has found.
 - If a pass lapses, held items are kept. New items just can't go into the extra slots.
-- **Scrap hook:** there is no currency yet, so `scrapMultiplier` and `applyScrap` stay inert until a currency calls them.
+- **Scrap multiplier:** `ScrapService.earn` applies it to kill, boss and container Scrap. Fractions carry over to the next award (per session). Refunds are not multiplied.
+- **Robux cosmetics:** the prompt opens, and a receipt is accepted, only while the save session can write (loaded, not read-only).
 
 ### [HUMAN] checklist
 - [ ] Create the 7 Game Passes in Creator Hub.
@@ -1403,4 +1404,4 @@ Seven one-time passes, configured in `src/ReplicatedStorage/Configs/Monetization
 - [ ] Test purchases in Studio with test accounts, including a mid-session purchase.
 - [ ] Check the garage prompts and the VIP door's collision group in Studio.
 - [ ] Make the real VIP room and cosmetic pack art, then fill in the cosmetic ids.
-- [ ] Wire `applyScrap` into the currency once Scrap exists.
+- [ ] With a test account that owns 2x Scrap, check that a kill and a container pay double.

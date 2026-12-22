@@ -271,6 +271,12 @@ function SaveRules.migrate(raw: any, config: any?, stashLimit: number?): (Profil
 	return SaveRules.sanitize(raw, c, stashLimit), status
 end
 
+-- May a session in this state write to the DataStore? Only then is it safe to sell something that must be saved:
+-- "readonly" sessions are loaded but never rewrite the record, so a purchase made in one would be lost.
+function SaveRules.canPersist(state: any): boolean
+	return state == "loaded"
+end
+
 -- Plain-table record for the DataStore. `lock` is nil to leave the lock empty.
 function SaveRules.serialize(profile: Profile, lock: Lock?, config: any?): { [string]: any }
 	local c = cfg(config)
