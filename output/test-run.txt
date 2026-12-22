@@ -1,11 +1,4 @@
 Compiling 131 src files as part of every spec bundle (a syntax error in any fails the spec)
-=== AmmoReserve (real Luau) ===
-PASS reload takes only the rounds it needs from the carried count
-PASS reload with 0 carried fails with no_reserve and changes nothing
-PASS a partial stack only partly fills the magazine
-PASS ammo after respawn is never higher than before death
-PASS a new gun starts with a full magazine, so scarce-ammo guns (Railgun) can fire with 0 carried
-5 passed, 0 failed
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -145,15 +138,10 @@ PASS phase boundaries
 PASS wrap-around
 PASS clock time ranges
 PASS secondsUntilNight
-PASS secondsUntilDay phase starts and middles
-PASS secondsUntilDay phase boundaries
-PASS secondsUntilDay wraps by cycle length
-PASS secondsUntilDay + elapsed matches cycle maths
-PASS secondsUntilDay each phase
 PASS isNightDanger true for zones 1-3 at night only
 PASS isNightDanger false for other zones
 PASS lerpLighting night is darker with closer fog
-13 passed, 0 failed
+8 passed, 0 failed
 === DeadZoneElites (real Luau) ===
 PASS plates: config pool exists and front hits drain it before hp
 PASS plates: back hits bypass plates and take the weak-spot multiplier; rams use their own multiplier
@@ -612,11 +600,7 @@ PASS shotgun pellets add up and are clamped to the config
 PASS melee: same pipeline, no ammo use, no falloff, no reload
 PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
 PASS splash: damage is full at the centre, half at the edge, zero outside
-PASS reload moves min(missing, carried) and reports exactly that for consume
-PASS no carried ammo: startReload refuses with no_reserve (reserve param wins over the mirror)
-PASS respawn rule: weapon state is kept, so loaded + carried never rises on death
-PASS ammo ids: guns map to their stack id, melee to none
-23 passed, 0 failed
+19 passed, 0 failed
 === ZoneGates (real Luau) ===
 PASS exactly 4 gates on the 4 zone boundaries, centre to edge
 PASS the four gates use keycard, code, power and bridge
@@ -645,5 +629,654 @@ PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
 All 131 src files compiled on the real Luau VM
-exit 0
-lune/luau/selene/stylua: not installed (only luau-web runner)
+
+=== Movement spec step: node output/luau_run.mjs (all specs) ===
+Compiling 134 src files as part of every spec bundle (a syntax error in any fails the spec)
+=== Atmosphere (real Luau) ===
+PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
+PASS validate catches a bad id
+PASS every zone has music, fog and colour settings
+PASS every weapon config has fire/reload/hit sounds that come from AtmosphereConfig
+PASS every monster in the roster has all sound slots, and a warn radius and loop in AtmosphereConfig
+PASS every vehicle kind has an engine entry
+PASS DeadZone fog is red-dominant by day and by night
+PASS DeadZone night fog is red-dominant, dark and thicker than every other zone
+PASS fog gets thicker (smaller end) with each ring by day
+PASS fog with an unknown or nil zone falls back to Downtown and never errors
+PASS nightAmountForPhase
+PASS music follows the zone and switches day/night track
+PASS ambience: city by day, night bed at night, wind in the Wastes, hum in the Dead Zone
+PASS howls: night anywhere, always in Wastes/DeadZone, never by day in the safe zones
+PASS howl delay stays inside the configured range and is shorter in the Wastes at night
+PASS pickHowl always returns a listed id, even for r=1 or out of range
+PASS warningLevel: 0 beyond the radius, 1 when touching, rising as it nears
+PASS shouldWarn: in range once, then blocked by the cooldown, then allowed again
+PASS bigger monsters warn from further away
+PASS enginePitch rises with speed, clamps, and unknown kinds give 1
+PASS fadeStep moves toward the target without overshooting
+PASS colorCorrection: DeadZone tints red (R above G and B)
+PASS every zone has a music entry and an atmosphere entry with all fields
+PASS DeadZone fog and tint are red-dominant (R>G, R>B) and darker than Downtown
+PASS night tracks differ from day tracks when distinct ids are configured (each zone has separate slots)
+PASS fog and colour blend clamp at nightAmount 0 and 1
+PASS howls are silent by day/dawn in safe zones and play at night
+PASS every roster monster has a warning-sound profile with a positive range and volume
+PASS every vehicle kind has engine, horn and crash ids
+PASS every zone x phase has a complete look with values inside RANGES
+PASS every zone profile and phase look has all the new fields
+PASS night never goes below the brightness, ambient and fog floors in any zone, and at dusk/dawn
+PASS the raw night lighting config meets the floors and DayNightMath keeps them
+PASS safeLook rescues a config that is too dark
+PASS night is darker than day in every zone but dusk/dawn sit between
+PASS zone moods: Suburbs quiet and misty
+PASS zone moods: Industrial hazy and orange
+PASS zone moods: Wastes cold
+PASS zone moods: Dead Zone dark and red
+PASS unknown zone and phase fall back and stay valid
+PASS packLook/blendPacked blend smoothly and converge
+PASS lookAt: every zone, phase and k stays clamped and above the night floors; continuous across phase edges
+PASS zoneMood merges the phase override; dawn uses dusk; unknown zone -> Downtown
+PASS DayNightMath.phaseTarget: day -> dusk -> night -> dawn -> day is smooth and floored
+PASS lookAt: every field exists, is a number/RGB in RANGES, exposure in range, floors hold, for every zone x phase x k
+PASS lookAt: night (k 0..1) never drops below MIN_NIGHT_BRIGHTNESS, ambient, outdoor ambient or FogEnd floors in any zone incl. DeadZone
+PASS lookAt moods at blend points: Industrial fog redder than blue, Wastes bluer than red, DeadZone red and darker than Downtown
+PASS lookAt is continuous: no jump at phase edges and small steps inside every phase, for all fields
+PASS lookAt does not mutate config tables
+49 passed, 0 failed
+=== Balance (real Luau) ===
+PASS zone order is Downtown..DeadZone
+PASS strict rise by zone in day: danger, ttk, spawn pressure
+PASS strict rise by zone in dusk: danger, ttk, spawn pressure
+PASS strict rise by zone in night: danger, ttk, spawn pressure
+PASS night: all five zones rise strictly (stricter, every zone spawns)
+PASS Downtown has 0 spawns by day
+PASS Downtown is easy at night: pistol kills fast, long survival
+PASS survival floors per zone at night, and survival falls by zone
+PASS Wastes night is worse than Wastes day
+PASS Dead Zone elites: Legendary does at most 10%, Super does full damage
+PASS Dead Zone: Super works within the ttk window, Legendary is nearly useless
+PASS Warden: super weapons kill it inside the window for 1 and 4 players
+PASS Warden: Legendary takes far longer (or cannot kill)
+PASS Warden: survival per phase meets the floors and is not trivial
+PASS loot: Rare-or-better odds rise by zone, Super is never rolled
+PASS loot: tier weights give Super no entry in any zone (WeaponTiers)
+PASS co-op: 4 players are at least as dangerous per zone as 1 at night
+17 passed, 0 failed
+=== Bikes (real Luau) ===
+PASS Bicycle has 1 seat, Motorbike has 2
+PASS Motorbike is faster and more fragile than the default car
+PASS validateAll: both shipped configs have no errors
+PASS validate rejects bad seats, hp, steer range and non-tables
+PASS validate flags a Motorbike that is slower or tougher than the car
+PASS targetSpeed accelerates gradually, caps at maxSpeed, reverse is slower
+PASS targetSpeed coasts to 0 with no throttle
+PASS steerAngle: full lock at standstill, less at speed, clamped, signed
+PASS motorAngularVelocity scales with speed, inverse to wheel radius, forward sign
+PASS crash: only a big one-tick speed drop, damage grows with the drop
+PASS ramReady: first hit ok, blocked inside the cooldown, ok after
+PASS ram uses the shared RAM_* balance: slow bike = 0, fast bike hits
+PASS ramSelfDamage and applyDamage: hp never below 0, destroyed at 0
+PASS freeSeat: driver first, passenger only on the Motorbike, full = nil
+PASS canEnter distance, isFlipped, exit sides differ
+15 passed, 0 failed
+=== Cars (real Luau) ===
+PASS Car and truck both have 4 seats
+PASS truck is slower, tougher, rams harder and takes less ram self-damage than the car
+PASS BikeConfig.DEFAULT_CAR is the real Car config
+PASS validateAll: no errors for the shipped configs
+PASS validate rejects bad seats, hp, nan, ram, fuel and non-tables
+PASS targetSpeed: gradual, capped, reverse slower, coasts to 0
+PASS empty tank gives zero target speed (from rest and while rolling)
+PASS disabling fuel never stops the vehicle
+PASS burnFuel: burns with |throttle|, idle burns nothing, empty cuts throttle, never negative
+PASS steerAngle: full lock at rest, less at speed, clamped, signed
+PASS motorAngularVelocity scales with speed and inverse wheel radius
+PASS freeSeat over 4 seats: driver first, then passengers, then full
+PASS canShootFromSeat: passengers yes, driver no
+PASS applyDamage clamps at 0, flags destroyed, ignores bad amounts
+PASS monsterDamage scales the attack, never negative
+PASS ramDamage uses the shared RAM_* balance; truck deals more; below min speed = 0
+PASS ramSelfDamage: truck takes far less than the car for the same hit
+PASS ramReady: first ok, blocked in cooldown, ok after
+PASS explosionDamage: full at centre, falls off, edge fraction at radius, 0 outside/bad
+PASS window shooting: passenger seat parts may fire, the driver seat part may not
+PASS canEnter distance and isFlipped
+PASS occupantDamage: config says how much of a monster hit still reaches the player
+PASS fuelEnabled reflects the config flag and rejects bad input
+23 passed, 0 failed
+=== Coop (real Luau) ===
+PASS MAX_PLAYERS is within 4-12
+PASS multipliers are exactly 1 at one player
+PASS multipliers never decrease with more players
+PASS clamped at MAX_PLAYERS
+PASS bad input counts as one player
+PASS server cap never passes the hard cap
+PASS spawnPlan: more players, bigger batch; unchanged without players
+PASS spawnPlan: caps rise with players
+PASS canRide: keyed driver and passenger ok, unlocked ok
+PASS canRide: passenger without key rides with a keyed party member
+PASS canRide: solo player without the key is refused
+PASS party: invite, accept, members
+PASS party: bad invites
+PASS party: only the leader invites, no one in two parties
+PASS party: size limit
+PASS party: size limit holds when invites were sent before it filled
+PASS party: leave, leader handover, disband, cooldown
+PASS party: decline
+PASS party: join teammate rules
+19 passed, 0 failed
+=== DayNightMath (real Luau) ===
+PASS config defaults
+PASS phase boundaries
+PASS wrap-around
+PASS clock time ranges
+PASS secondsUntilNight
+PASS isNightDanger true for zones 1-3 at night only
+PASS isNightDanger false for other zones
+PASS lerpLighting night is darker with closer fog
+8 passed, 0 failed
+=== DeadZoneElites (real Luau) ===
+PASS plates: config pool exists and front hits drain it before hp
+PASS plates: back hits bypass plates and take the weak-spot multiplier; rams use their own multiplier
+PASS plates: splitPlates never creates or loses damage and is safe on bad input
+PASS solo player: a Legendary weapon takes very long, a Super is far faster, back hits help
+PASS wraith: 0 damage unless EnergyCells ammo or Daybreaker (UV)
+PASS wraith blink: lands behind the target, respects cooldown and range, result is clamped
+PASS hive mother: 10-minute simulation never exceeds live cap, caps, or cooldown
+PASS hive mother: time-to-kill estimate is finite, grows with the brood, and Supers beat Legendary
+PASS EliteRules config: plateHp only on the Juggernaut, validate still passes
+DeadZoneElites: 9 passed, 0 failed
+=== DeadZoneRoster (real Luau) ===
+PASS 4 ids exist in all four configs, validate passes, the placeholder id is gone
+PASS elites are armourClass Elite with high hp; Hiveling is much weaker and never spawns naturally
+PASS loot has EnergyCells ammo and a Legendary weapon on every elite
+PASS Juggernaut: Legendary Rifle does <=10% of raw, every real Legendary too, Super does full damage
+PASS Juggernaut: back hits and vehicle rams deal more than front hits
+PASS Hive Mother takes extra back damage too
+PASS Wraith: 0 damage from every non-energy weapon; >0 from Tesla, Plasma, Daybreaker
+PASS Hive Mother spawns: never above the live cap, never faster than the cooldown, never over spawner caps
+PASS Wraith blink: cooldown, distance window, lands behind the target
+PASS validate catches a broken elite (no energy loot)
+10 passed, 0 failed
+=== HealthMath (real Luau) ===
+PASS armour absorbs first and overflow hits health (50,30,40)
+PASS armour absorbs everything when enough (50,30,10)
+PASS negative damage changes nothing
+PASS NaN damage changes nothing
+PASS zero armour: all damage hits health
+PASS health never goes below 0
+PASS heal clamps to max
+PASS addArmour clamps to max
+PASS shouldGoDowned
+PASS pickRespawnPoint uses checkpoint, falls back to DowntownSpawn
+10 passed, 0 failed
+=== Hud (real Luau) ===
+PASS dangerLevel: day levels rise with the ring (night-only zones one lower)
+PASS dangerLevel: night is always one higher, capped at 5
+PASS dangerLevel: dusk keeps the base level; labels and levels stay in 1..5
+PASS dangerLevel: never lower at night than by day, and Wastes/DeadZone never drop below 4
+PASS dangerLevel: unknown zone or bad input gives level 0 and never errors
+PASS night-only zones agree with DayNightMath.isNightDanger
+PASS zone names and order match the Zone configs
+PASS zoneBanner: shows on entering, not for same zone, unknown zone or bad type
+PASS compassHeading: -Z is north, +X east, +Z south, -X west
+PASS compassHeading: zero vector is N/0, result always in [0,360), tiny west of north wraps
+PASS exitHint: from the centre the exit is due east, WALL_INNER studs
+PASS exitHint: bearing follows the player; at the Gate it says so
+PASS relativeAngle wraps across north
+13 passed, 0 failed
+=== Inventory (real Luau) ===
+PASS config limits are 4 hotbar and 8 backpack slots
+PASS weapons fill hotbar slots in order
+PASS full hotbar returns full + swapSlot and never exceeds the limit
+PASS swapIn replaces the slot and returns the displaced weapon
+PASS duplicate weapon is refused
+PASS items stack up to their max and spill into a new slot
+PASS full backpack: partial then full, never beyond 8 slots
+PASS a full backpack still tops up an existing partial stack
+PASS invalid input is rejected without changing state
+PASS move: into empty slot, swap, and merge stacks
+PASS drop: weapon, part of a stack, whole stack, empty/invalid
+PASS a drop frees room for a pickup that was full
+PASS consume removes across stacks
+PASS ammoLabel formats mag / reserve and is safe
+PASS every tier has a distinct colour through WeaponTiers.colorOf
+PASS every config stack size is a positive integer
+16 passed, 0 failed
+=== LootTables (real Luau) ===
+PASS validate: shipped config has no errors
+PASS Downtown never rolls Rare/Epic/Legendary/Super weapons
+PASS DeadZone weapons are only Epic or Legendary (both appear)
+PASS Super weapons never roll in any zone, container or monster drop
+PASS Gate and unknown zones roll nothing
+PASS every rolled item id exists (ammo, healing, armour, key, part, weapon)
+PASS zones: items match their zone (keys and parts come from that zone's list)
+PASS all 4 container kinds exist with positive respawn times and item counts in range
+PASS rollContainer is deterministic for a seed
+PASS isRespawnReady: boundary at exactly the respawn time
+PASS higher monster level gives at least as many items per kill
+PASS higher monster level gives a non-lower average weapon tier (expected and sampled)
+PASS level scaling keeps zone rules: Downtown monsters at level 10 still drop only Common/Uncommon extras
+PASS monster drop at level 1 equals the roster loot; level and bad input are clamped
+PASS levelForHp rises with hp and stays in 1..MAX_LEVEL
+PASS validate catches a broken config
+16 passed, 0 failed
+=== MapArt (real Luau) ===
+31 passed, 0 failed
+=== MapDetail (real Luau) ===
+MapDetail.spec: 22 passed, 0 failed
+=== MapDistances (real Luau) ===
+PASS spawn distances fit the half-size map
+PASS pickSpawnPoint refuses points near any player (even a non-target one)
+PASS pickSpawnPoint refuses every point inside a safehouse radius + margin
+PASS old v1 saves (no position field, as written by the old game) respawn at a valid point on the new map
+PASS the save record layout did not change: version 2 (adds scrap + cosmetics only), and no position is stored
+5 passed, 0 failed
+=== MapLayout (real Luau) ===
+PASS map sizes are the agreed ones
+PASS (a) every fixed position lies in its declared zone
+PASS (a) Warden arena is inside the Dead Zone ring, beside the Gate
+PASS (a) spawn is in Downtown; every safehouse is its zone's checkpoint; the Dead Zone one misses the arena
+PASS (b) positions that must be off the road are outside every road (with ROAD_CLEARANCE)
+PASS (b) the spawn and safehouse markers also keep ROAD_CLEARANCE off the roads
+PASS (c) no fixed position is inside a wall or barrier box
+PASS (c) no two fixed positions overlap (footprints), except parts of the same gate
+PASS (c) the safehouse stash and trader props stay clear of vehicle slots, fuel and key spots
+PASS (c) buildings placed by BuildingLayout never cover a fixed position, the arena or a barrier (20 seeds)
+PASS (d) full map: zones tile 0 .. WALL_INNER
+PASS (d) vertical slice: built zones tile 0 .. slice extent, and roads are clipped to it
+PASS (e) an old v1 save, whatever it unlocked, respawns inside the map, off buildings, walls and barriers
+13 passed, 0 failed
+=== MonsterAi (real Luau) ===
+PASS canSee: inside range and cone
+PASS canSee: out of range, behind, blocked
+PASS canSee: cone edge (90 deg total = 45 each side)
+PASS canHear: range scales with loudness
+PASS pickTarget: nearest detectable wins
+PASS pickTarget: ignores dead, downed and undetectable; falls back to sound
+PASS Idle -> Wander after delay, then back to Idle on arrival
+PASS Idle -> Chase on detection
+PASS Chase -> Attack in range, attack respects cooldown
+PASS Attack -> Chase when target steps out of range (hysteresis)
+PASS Chase -> GiveUp past giveUpDistance, then Return, then Idle at home
+PASS Chase -> GiveUp after loseSightTime unseen, not before
+PASS GiveUp when target dies or is downed mid-chase
+PASS shouldBeActive: radius boundary and no players
+PASS throttling: every monster gets ~TICK_RATE updates/s, spread across frames
+PASS config: TICK_RATE 5-10, ACTIVE_RADIUS set, stats valid for every MONSTERS id, hp not duplicated
+16 passed, 0 failed
+=== MonsterDamage (real Luau) ===
+PASS pen >= class: full damage minus resistance
+PASS pen < class: a further x0.1 (90% reduction)
+PASS armourClass names resolve through ARMOUR_CLASSES; unknown name gives 0
+PASS penetrationOf: tier default, config override, bad input
+PASS every non-Super roster weapon does <=10% of raw to every DeadZone elite
+PASS Super tier and Super-penetration config do full damage (minus resistance) to DeadZone elites
+PASS Downtown monsters take full damage from Common
+PASS NaN, negative, zero and malformed input give 0
+PASS resistance is clamped to [0, MAX_RESISTANCE]; never heals
+PASS result is rounded to 2 decimals
+10 passed, 0 failed
+=== MonsterRoster (real Luau) ===
+PASS every id exists in all four configs
+PASS roster has the 5 zone 1-3 ids plus the 5 Wastes ids plus the 4 Dead Zone ids
+PASS validate() reports no problems
+PASS model, animations, sounds present
+PASS loot tables non-empty with real weapon or ammo ids
+PASS rollLoot: rng 0 gives every entry, rng 0.999 none
+PASS Shambler is slowest and lowest HP
+PASS Runner is fastest, HP below Brute
+PASS Brute has highest HP and knockback > 0
+PASS Spitter attackRange >= 20
+PASS armour class never above Medium
+PASS spawn phases: night-only for Shambler/Runner/Crawler/Spitter incl. night
+PASS timeToKill: Pistol (Common) kills each in <= 30 shots
+PASS timeToKill: Rifle and Sniper (Rare) need no more shots than Pistol
+PASS timeToKill: unknown ids give nil
+15 passed, 0 failed
+=== MonsterRosterWiring (real Luau) ===
+PASS attackKind: only Spitter is ranged
+PASS knockback pushes away from attacker, Brute only
+PASS projectilePlan respects range and speed
+PASS pickCover picks the nearest within radius
+PASS roster still validates
+5 passed, 0 failed
+=== MonsterSpawner (real Luau) ===
+PASS config ids exist in CombatBalanceConfig and MonsterAiConfig
+PASS Downtown, Suburbs and Industrial: no spawns by day or dawn
+PASS Downtown and Suburbs spawn at night, not at dusk
+PASS Industrial spawns at dusk and night; Suburbs does not at dusk
+PASS Wastes spawns by day; more and higher-level at night
+PASS DeadZone spawns elites in every phase
+PASS Gate and unknown zones spawn nothing
+PASS plan levels stay inside the zone range
+PASS caps: per-player and per-server never exceeded
+PASS pickSpawnPoint: accepts a point inside the ring and out of sight
+PASS pickSpawnPoint: rejects visible points
+PASS pickSpawnPoint: rejects too-close and too-far points
+PASS pickSpawnPoint: too close to ANY player is rejected
+PASS pickSpawnPoint: visible to a second player is rejected
+PASS ringCandidates: every point lies in the 45-110 ring around the player, any zone size
+PASS ringCandidates + pickSpawnPoint: open ground gives a spawn point for every zone's player
+PASS pickSpawnPoint co-op: a point in both rings is credited to the TARGET player, not the first
+PASS pickSpawnPoint co-op: a point only in another player's ring is not given to the target
+PASS shouldDespawn: night-only types go at dawn and day, not at night/dusk
+PASS shouldDespawn: Wastes and DeadZone types stay at dawn and day
+PASS shouldDespawn: far from every player despawns, near one does not
+PASS rate and level rise outward Downtown -> DeadZone
+PASS levelStats scales hp and damage with level
+PASS bad input is safe
+24 passed, 0 failed
+=== Movement (real Luau) ===
+PASS config: walk is 16 and crouch < walk < sprint
+PASS speedFor: each mode gives its configured speed
+PASS speedFor: downed overrides every mode
+PASS nextMode: no input stays Walk
+PASS nextMode: sprint needs movement
+PASS nextMode: sprint starts with enough stamina, not with empty or too little
+PASS nextMode: a running sprint continues on low stamina but stops at 0
+PASS nextMode: crouch cancels sprint and wins when both are wanted
+PASS nextMode: crouch works standing still and with empty stamina
+PASS nextMode: leaving crouch with sprint held needs stamina to start
+PASS tickStamina: sprinting while moving drains
+PASS tickStamina: never goes below 0
+PASS tickStamina: never goes above max
+PASS tickStamina: regen waits for the delay, then refills
+PASS tickStamina: sprint mode standing still does not drain
+PASS tickStamina: dt 0 changes nothing
+16 passed, 0 failed
+=== Performance (real Luau) ===
+PASS config: every spawn zone has a zone cap and an LOD level
+PASS config: the global cap is not above SpawnConfig and zone caps stay under it
+PASS config: idle despawn sits inside the SpawnConfig despawn distance
+PASS config: AI tiers are sorted by distance and slow down with distance
+PASS config: streaming is on with a min radius below the target radius
+PASS config: every remote limit is sane
+PASS capRoom: the lower of global and zone room
+PASS capRoom: full or over gives 0, bad input gives 0
+PASS limitPlan: trims to the room and keeps order
+PASS a spawn loop never goes past the zone or global cap
+PASS pool: put then take reuses the same item (LIFO) and counts
+PASS pool: take for another id or an empty pool gives nil
+PASS pool: per-id and total limits refuse extra items
+PASS pool: reuse clears every per-life attribute the server sets
+PASS pool: poolRemove drops a specific item once
+PASS idle despawn: idle, long enough, far from every player -> yes
+PASS idle despawn: near any player, chasing, hurt or not idle long enough -> no
+PASS idle despawn: no players or bad input -> no
+PASS idle despawn: exactly at the distance stays
+PASS aiHz: falls with distance and is 0 past the last tier
+PASS aiPeriod: dormant is nil, nearer is shorter
+PASS pathBudgetLeft: stops at the per-frame limit
+PASS aiDue: over one second the update counts follow the tier rates
+PASS aiDue: far monsters cost at least 4x fewer updates than near ones
+PASS aiDue: staggered, so monsters do not all update on the same frame
+PASS LOD: far zones are low detail, near zones high
+PASS LOD: low detail is strictly cheaper than high
+PASS LOD: buildingCount scales down in far zones but never to 0 for a positive base
+PASS detail limits: every zone has one and medium/low LOD zones get fewer than high
+PASS bucket: allows a burst, then refuses, then refills over time
+PASS bucket: tokens never exceed the burst however long the wait
+PASS bucket: a clock that goes backwards or NaN does not grant tokens
+PASS bucket: a flood gets the player muted, then unmuted after MUTE_SECONDS
+PASS limitFor: known remotes use their limit, unknown ones the default
+PASS validators: isString respects the length and type
+PASS validators: isInt rejects floats, NaN, inf, out of range and strings
+PASS validators: isBool, isFinite and optional
+PASS checkArgs: all valid passes; the bad position is reported; extra arguments refused
+PASS withinReach: inside passes, outside and bad points fail
+PASS reach: a fire at a far target is refused, a revive from across the map is refused
+PASS every client-to-server remote has an explicit limit
+PASS fire and gate code have a reach, so world-object handlers get a distance check
+42 passed, 0 failed
+=== Safehouses (real Luau) ===
+PASS config has exactly 5 safehouses in zone order
+PASS validate returns no errors for the real config, with the real zone bounds
+PASS validate catches a missing, extra, misnamed or overlapping safehouse
+PASS validate catches a bad radius, bad trader offer and a house outside its zone
+PASS houses sit on the MapBuilder checkpoint markers (mid-ring, z = MapLayout.SAFEHOUSE_Z)
+PASS spawner filter: candidates inside a safehouse are dropped, others kept
+PASS blocksSpawn refuses points inside radius + margin and allows points outside
+PASS blocksSpawn works for every safehouse and rejects bad input safely
+PASS protects: a player inside the radius cannot be attacked, outside can
+PASS pushOut: a monster inside is moved just outside on the same ray; outside is untouched
+PASS reached: only within UNLOCK_RADIUS of the marker
+PASS unlock: adds once, keeps order, ignores unknown names, does not mutate input
+PASS parse/serialize roundtrip drops junk and duplicates
+PASS respawn: nothing unlocked falls back to DowntownSpawn
+PASS respawn: uses the last unlocked safehouse
+PASS canUse: must be near the house and have it unlocked
+PASS rateOk: first request passes, a quick second is refused, later passes
+PASS request args: only whole numbers in range are accepted
+PASS stash: add stacks to the max, spills to new slots, reports what fitted
+PASS stash: a full stash accepts nothing more and stashRoom agrees
+PASS stash: take removes up to the stack, empties the slot, rejects bad slots
+PASS stash never creates or loses items on deposit then withdraw
+PASS trader: all 5 houses (DeadZone too) have a named trader; stock is the ScrapConfig catalogue
+PASS every safehouse sits inside its own zone for houseAt, and houseByName accepts both names
+PASS areaDamageAllowed: spit/puddle never hurt a player inside a safehouse, even if targeted at its edge
+PASS areaDamageAllowed: outside a safehouse and within radius is hurt; beyond radius is not
+PASS areaDamageAllowed: bad input is refused
+27 passed, 0 failed
+=== SaveData (real Luau) ===
+PASS key uses the prefix and user id
+PASS default profile is empty with the fallback checkpoint
+PASS MAX_STASH_SIZE matches SafehouseConfig.STASH_SLOTS
+PASS round trip through the store keeps the profile
+PASS serialized record is plain data with the schema version
+PASS unknown ids are dropped
+PASS stash is clamped in size and quantity
+PASS stats are clamped and non-numbers become 0
+PASS per-run fields are not saved
+PASS lock acquired when the record is empty
+PASS lock acquired when it is already ours (refreshes time)
+PASS stale lock of another job is taken over and data is kept
+PASS lock refused while another job holds a fresh lock
+PASS release clears only our own lock
+PASS save is refused once the lock is lost
+PASS a record from a newer version is read-only
+PASS withRetry succeeds after N-1 failures
+PASS withRetry gives up after N and does not wait after the last try
+PASS backoff doubles and is capped
+PASS migration from no version / version 0 / junk
+PASS v1 record migrates to scrap = 0; sanitize clamps scrap and keeps only known cosmetics; schema bumped
+21 passed, 0 failed
+=== Scrap (real Luau) ===
+PASS validate returns no errors for the real config (with and without weapon configs)
+PASS validate rejects an epic, a legendary and a super weapon entry
+PASS validate rejects bad prices, quantities and unknown ids
+PASS validate rejects a missing kind, a missing safehouse and a flat zone multiplier
+PASS all 5 safehouses (DeadZone included) offer every kind; weapons are common/uncommon
+PASS catalogue items exist in the inventory config (ammo, medkit, armour, repair kit)
+PASS a tougher monster drops more Scrap than a weaker one in the same zone
+PASS the same monster drops more in an outer zone than in an inner zone
+PASS every monster id has a tier, drops are positive integers within the cap, hp ordering is respected per zone
+PASS containerScrap: range per container type, rises outward, roll is clamped
+PASS clamp keeps balances in 0..MAX_SCRAP
+PASS canBuy / applyBuy: balance, ownership and room
+PASS findEntry resolves a server-side price; unknown ids give nil
+PASS splitShares: whole numbers, sum to the total, proportional to damage, bad input ignored
+PASS the Warden pays as DeadZone (a zone that has a multiplier)
+15 passed, 0 failed
+=== SuperWeapons (real Luau) ===
+PASS 5 super configs: valid, ids match, tier Super, red-tier ammo/class known
+PASS config check rejects bad pierce, chain and nightMultiplier
+PASS Super is never rolled as loot: not in ROLLABLE or any zone weights, sweep over every zone
+PASS pickWeapon over the roster plus all super configs never returns a Super weapon
+PASS every super weapon does FULL penetration damage to every DeadZone elite (and the Gate warden)
+PASS Legendary weapons do <=10% of raw to DeadZone elites; no rollable weapon beats that
+PASS super weapons are a real upgrade: effective DPS on an elite is >=10x the best Legendary
+PASS sources: every super weapon has a source, at least 3 different types, none unknown
+PASS sources: every position lies inside its declared zone (keys, parts and sources)
+PASS sources: bunker keys exist, puzzle solution uses its switches, recipe parts exist, boss has a profile
+PASS night bonus: only night monsters, only with nightMultiplier, never below 1
+PASS pierce: damage falls x0.75 per monster, stops at maxTargets, bad input gives 0
+PASS chain: nearest first, hops from the previous target, range/jump limits, no repeats or shooter
+PASS bunker keys: all required keys needed, missing one is named
+PASS puzzle: right order solves, wrong switch resets, first switch restarts at 1, bad input resets
+PASS boss drop: only players with >= minShare of the damage, sorted; none when nobody hit it
+PASS crafting: needs every part, consumes the recipe, does not change the input, extras kept
+PASS canClaim: range, alive, downed, already owned and bad input
+18 passed, 0 failed
+=== Tutorial (real Luau) ===
+PASS steps are weapon, night, bike in that order
+PASS a new state starts at step 1, not done
+PASS a saved-done player starts done and the HUD is hidden
+PASS the full happy path finishes the tutorial
+PASS a bike before the weapon does not skip steps
+PASS night counts only when you reach the morning
+PASS dawn without a night first does not complete the night step
+PASS dying in the night restarts that night
+PASS apply never changes its input
+PASS garbage events are ignored
+PASS skip completes at once and is flagged
+PASS view shows the current step title and counts
+PASS every action has a tooltip for every scheme
+PASS keyboard tooltips match the keys the controllers bind
+PASS gamepad tooltips match the bound buttons
+PASS no two keyboard actions share a key
+PASS scheme detection from device flags and last input
+PASS every step has relevant tooltip actions that exist
+PASS an old save without tutorialDone still loads, as not done
+PASS the SaveConfig default for tutorialDone is false and applies to records without the field
+PASS tutorialDone round-trips through serialize and deserialize
+PASS a hostile tutorialDone value is not trusted
+PASS saveTransform writes tutorialDone and a future record is still not overwritten
+PASS nextStep spec events walk all three steps
+PASS nextStep skip completes; isComplete false at start
+PASS inputKind and tooltipsFor
+PASS shouldShowTutorial and step markers
+PASS inputKind maps MouseButton1 to KeyboardMouse; other events do not advance FindWeapon
+28 passed, 0 failed
+=== VehicleSpawn (real Luau) ===
+PASS validateAll: shipped config has no problems
+PASS validate rejects bad cap, unknown kind, spot outside zone, non-table
+PASS outer zones have a higher average vehicle tier (better or tougher)
+PASS Downtown has Bicycle and Car; Wastes/DeadZone reach ArmouredTruck and Motorbike
+PASS locked fraction and fuel amount never drop going outwards
+PASS rollKind: deterministic weighted pick, ends of range, Gate and bad input
+PASS rollKind: frequencies match weights over a sweep
+PASS canSpawn enforces the cap exactly
+PASS isAbandoned: needs empty time AND no player nearby
+PASS needsKey / hasKey follow the Key_<id> attribute pattern
+PASS refuel adds and clamps to tankSize; bad input is safe
+PASS every locked-capable zone's keys exist with spots in House/Garage
+PASS every kind and zone referenced exists in the Bike/Car/Zones configs
+13 passed, 0 failed
+=== VerticalSlice (real Luau) ===
+PASS slice is enabled and has exactly 2 zones: Downtown and Suburbs
+PASS 3-4 allowlisted guns, each a valid existing weapon config that is not Melee
+PASS melee allowlist is only Bat, and Bat is a real Melee config
+PASS weapons outside the allowlist are rejected
+PASS exactly 2 night monster ids, present in Balance, MonsterAi and Spawn configs
+PASS each slice monster is spawned only at night in its own allowed zone
+PASS filterMonsters keeps only the slice ids from the real spawn tables
+PASS one bike kind and one car kind, both in BikeConfig/CarConfig
+PASS filtered vehicle weights for Downtown and Suburbs are non-empty and only Bicycle/Car
+PASS exactly 1 openable gate: DowntownSuburbs; every other real gate stays sealed
+PASS DowntownSuburbs is a keycard puzzle whose keycard pickup lies inside Downtown
+PASS SuburbsIndustrial is sealed and the end-of-slice message is set
+PASS Downtown/Suburbs loot never yields a weapon outside the allowlist (many rand01 values)
+PASS a tier with no allowed weapon falls back to the closest allowed one
+PASS filterWeapons works on ids and on entries with an id
+PASS ENABLED=false passes everything through unchanged
+PASS a nil or non-table config behaves as disabled
+PASS rollContainer with the slice on only returns Pistol/Shotgun/SMG/Rifle/Bat weapons (all zones, kinds, many seeds)
+PASS rollMonsterDrop with the slice on only returns slice weapons, for every monster and level
+PASS loot rolls are unchanged when the slice is off or no config is passed (same seed, same result)
+PASS map zones: slice on keeps only Downtown and Suburbs; off keeps all five
+PASS map roads are clipped to the Suburbs edge; none reach Industrial; off passes through
+PASS outer wall, Gate and Warden arena are built only when the slice is off
+23 passed, 0 failed
+=== Warden (real Luau) ===
+PASS config: Gate_Warden id is still in balance and AI configs
+PASS scaledHp rises with players and stops at the cap
+PASS phaseFor: 1/2/3 at the configured thresholds
+PASS phase 1: Legendary does 0 to plates and hp
+PASS phase 1: Super hit drains plates first, then overflows to hp
+PASS phase 2: plates gone, Legendary now hurts a little, Super much more
+PASS summonPlan: only phase 2, only Dead Zone elite ids, respects caps and interval
+PASS enrageStats: damage and speed up only in phase 3
+PASS isVictory only at hp 0
+PASS killing blow: phase 3 hits end at hp 0 exactly and victory follows
+PASS inArena: centre and edge inside, outside and nil not
+PASS Warden still validates with the roster (MonsterRoster untouched)
+12 passed, 0 failed
+=== WastesRoster (real Luau) ===
+PASS Wastes ids exist in all four configs and validate passes
+PASS SpawnConfig Wastes has a day monster; the night variant is dusk/night only
+PASS phaseStats: base by day, buffed (>1x hp and damage) at night
+PASS phaseStats: non-Wastes monsters and the Broodmother boss are never buffed
+PASS Common Pistol does <= 10% damage to every Wastes monster; Rare Rifle and Epic LMG do more
+PASS every Wastes loot table has a Rare/Epic weapon and only real ids
+PASS Stalker: hidden far away, revealed when close or just attacked/hurt, ambush x2 only from hidden
+PASS Howler: call clamped by callCount, maxCalled, cooldown and the spawner caps
+PASS Mutant Hound prefers a seated target and chases vehicles faster
+PASS Wastes armour never above Heavy, night variant is the toughest-per-hit
+PASS SpawnRules.phaseStats: zone nightStatMult (all > 1) applies at night only
+11 passed, 0 failed
+=== WeaponTiers (real Luau) ===
+PASS colours: grey/green/blue/purple/gold for the five tiers, all distinct
+PASS weights: every zone has 5 non-negative weights with a positive total
+PASS Downtown never rolls Epic or Legendary (20000 rolls)
+PASS DeadZone never rolls Common (20000 rolls)
+PASS Super is never rolled in any zone, with extreme rng values too
+PASS average tier rises outward: Downtown < Suburbs < Industrial < Wastes < DeadZone
+PASS rollTier: nil for unknown zone and Gate; deterministic; Super flagged not rollable
+PASS weaponsForTier lists ids of that tier, sorted
+PASS pickWeapon: picks within the tier, falls back to a lower tier, nil for no configs
+PASS pickWeapon on the real roster returns a weapon of the rolled tier for every rollable tier
+PASS LootRules.canPickUp: range, alive, already taken, unknown weapon, bad input
+PASS roster: every config validates and its tier is in the TIERS list and rollable
+PASS all 5 rollable tiers have a colour, and the colours are pairwise distinct
+PASS fixed sweep of rand01 (0..0.999, step 0.001): never Super; average tier index non-decreasing outward
+14 passed, 0 failed
+=== Weapons (real Luau) ===
+PASS configs: 11 weapons, all valid, ids match, all five tiers covered
+PASS configs: splashRadius is validated, and set on the launcher and flamethrower
+PASS configs: bad tier, bad ammo and missing field are rejected
+PASS spam: firing faster than fireRate is refused by state and validator
+PASS range: beyond range + tolerance is refused, inside is accepted
+PASS cone: aiming away from the target is refused
+PASS cone: close shot at a head 2 studs above the root is accepted
+PASS self-hit and dead shooter are refused
+PASS validator rejects NaN and malformed vectors
+PASS far-origin: a claimed shooter position far from the target is out of range
+PASS empty mag: firing is refused with no state change until reloaded
+PASS reload-lock: cannot fire while reloading; reload completes only after reloadTime
+PASS reload: refused when full, no reserve, or melee
+PASS headshot multiplies damage
+PASS falloff reduces gun damage at long range, floor at 50%
+PASS shotgun pellets add up and are clamped to the config
+PASS melee: same pipeline, no ammo use, no falloff, no reload
+PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
+PASS splash: damage is full at the centre, half at the edge, zero outside
+19 passed, 0 failed
+=== ZoneGates (real Luau) ===
+PASS exactly 4 gates on the 4 zone boundaries, centre to edge
+PASS the four gates use keycard, code, power and bridge
+PASS validate(config) returns no errors
+PASS validate with real zone bounds: every control, key and note sits in the `from` zone
+PASS validate catches a missing gate, a bad code, a wrong boundary and a duplicate id
+PASS validate catches a puzzle spot in the wrong zone
+PASS isValidCode: only 4 ASCII digits in a string
+PASS codeMatches: right code only, bad input never matches
+PASS notes: digits assembled in position order give the gate code
+PASS canInteract: alive, not downed, in range, not too fast
+PASS codeAttempt: five wrong codes lock the keypad, then it opens again
+PASS checkZone: nothing past a closed gate is allowed, gates must be opened in order
+PASS checkZone: the Gate zone and DeadZone need all four gates
+PASS highestAllowedZone follows the first closed gate
+PASS pushBack: puts the player inside the allowed ring on the same ray, never further out
+PASS pushBack from a fast vehicle deep inside a locked zone still lands in the allowed zone
+PASS super weapon sources are unchanged: three locked sources and the gate keys do not clash
+PASS gateForBoundary finds each gate and nothing for a non-boundary
+PASS canEnterZone: you cannot skip a ring
+PASS makeCode always gives 4 digits, even from a bad rand
+PASS checkCode rejects non-digits, wrong length and wrong types; a wrong code is just false
+PASS powerStep: switch before all fuses gives no power
+PASS powerStep: all fuses then switch powers; extra fuses are capped; input not mutated
+PASS canOperate: the bridge stays locked without power, even with the key
+PASS canOperate: keycard, range and already-open checks
+25 passed, 0 failed
+All 134 src files compiled on the real Luau VM

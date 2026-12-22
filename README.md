@@ -965,6 +965,41 @@ General checks:
 - [ ] Each weapon fires, reloads and hits with its own sound; levels are balanced against music.
 - [ ] Check the dusk/dawn fog for flicker (server and client both write fog) and the look on low graphics settings.
 
+## Movement (sprint and crouch)
+
+Sprint and crouch for every player. **None of this has run in Roblox Studio.**
+
+| Piece | File | Role |
+|---|---|---|
+| Settings | `Configs/Movement/MovementConfig.luau` | speeds, crouch hip-height multiplier, stamina numbers |
+| Rules (pure, no Roblox globals) | `Shared/MovementRules.luau` | `speedFor(mode, downed)`, `nextMode(...)`, `tickStamina(...)` |
+| Client | `Input/MovementController.client.luau` | binds input, sets `WalkSpeed`/`HipHeight`/`CameraOffset` each Heartbeat, stamina bar |
+
+### Keys
+| Action | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Sprint (hold) | Left Shift | L3 (left stick click) | `Sprint` button |
+| Crouch (toggle) | C | R3 (right stick click) | `Crouch` button |
+
+Crouch beats sprint (pressing crouch cancels sprint). Sprint needs movement and stamina. Player attributes: `MovementMode` (`Walk`/`Sprint`/`Crouch`) and `Stamina`. The controller does not set `WalkSpeed` while the `Downed` attribute is true (HealthService sets the crawl speed and restores `MovementConfig.WALK_SPEED`) or while the humanoid is seated. Everything resets on `CharacterAdded`.
+
+### Settings (`MovementConfig`)
+`WALK_SPEED` 16, `SPRINT_SPEED` 24, `CROUCH_SPEED` 8, `CROUCH_HIP_HEIGHT_MULT` 0.6, `STAMINA_MAX` 100, `STAMINA_DRAIN_PER_SEC` 20, `STAMINA_REGEN_PER_SEC` 15, `STAMINA_REGEN_DELAY` 1.5 s, `STAMINA_MIN_TO_SPRINT` 15.
+
+### Shift-lock clash
+Roblox's default Shift-lock also uses Left Shift. Either set `StarterPlayer.EnableMouseLockOption = false` in Studio, or change the sprint key in `MovementController.client.luau` (the `BindAction` call for `Sprint`) and the `Sprint` tooltip in `TutorialConfig`.
+
+### [HUMAN] Studio checklist (none of this has run in Roblox)
+- [ ] Hold Left Shift while moving: speed rises to 24 and the stamina bar appears and drains; release: speed returns to 16 and the bar refills after about 1.5 s.
+- [ ] Shift-lock is off (or the key was changed) and sprint still works.
+- [ ] At 0 stamina sprint stops and cannot restart until stamina is 15 or more.
+- [ ] C toggles crouch: speed 8, body and camera lower; C again stands up. Pressing C while sprinting stops the sprint. Note what happens when you stand up under a low ceiling (not handled).
+- [ ] Gamepad: hold L3 sprints, R3 toggles crouch. Touch emulator: `Sprint` and `Crouch` buttons show and do not overlap jump, hotbar or the other action buttons.
+- [ ] Get downed: crawl speed is unchanged by Shift or C; after revive speed is 16 and stance is normal.
+- [ ] Sit on a bike: Shift and C change nothing; after leaving the seat movement works again.
+- [ ] Respawn: stamina is full, mode is Walk, camera offset is normal. Check the `MovementMode` and `Stamina` attributes on the Player.
+- [ ] Tutorial controls list shows Sprint and Crouch for each device.
+
 ## Main menu, tutorial and onboarding
 
 First minutes in Downtown: a title screen, then three guided steps (find a weapon, survive one night, find a bike), with control tooltips for keyboard/mouse, touch and gamepad. **None of the UI or the server service has run in Roblox Studio.**
