@@ -71,6 +71,21 @@ function DayNightMath.secondsUntilNight(t: number): number
 	return (L[4] - into) + L[1] + L[2]
 end
 
+-- Seconds until the next start of day (dawn end). 0 while it is day.
+-- Dawn returns the remaining dawn; night adds the dawn; dusk adds the full night and dawn.
+function DayNightMath.secondsUntilDay(t: number): number
+	local phase, into = DayNightMath.locate(t)
+	local L = lengths()
+	if phase == "day" then
+		return 0
+	elseif phase == "dawn" then
+		return L[4] - into
+	elseif phase == "night" then
+		return (L[3] - into) + L[4]
+	end
+	return (L[2] - into) + L[3] + L[4]
+end
+
 function DayNightMath.isNightDanger(zone: string, phase: string): boolean
 	return phase == "night" and Config.DANGER_ZONES_AT_NIGHT[zone] == true
 end
