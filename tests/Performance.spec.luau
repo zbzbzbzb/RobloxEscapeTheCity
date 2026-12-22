@@ -363,7 +363,7 @@ end)
 test("every client-to-server remote has an explicit limit", function()
 	local names = {
 		"RequestFireWeapon", "RequestReloadWeapon", "UseHealingItem", "ReviveRequest", "RequestExitVehicle",
-		"EquipSlot", "MoveSlot", "DropSlot", "SubmitGateCode", "StashDeposit", "StashWithdraw", "TraderTrade",
+		"EquipSlot", "MoveSlot", "DropSlot", "SubmitGateCode", "StashDeposit", "StashWithdraw", "TraderBuy",
 		"RequestSkipTutorial", "TutorialSkip", "TutorialStart", "PartyInvite", "PartyRespond", "PartyLeave", "PartyJoin",
 	}
 	for _, n in ipairs(names) do

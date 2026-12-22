@@ -9,6 +9,8 @@ local Workspace = game:GetService("Workspace")
 
 local HealthService = require(script.Parent.HealthService)
 local InventoryService = require(script.Parent.InventoryService)
+local ScrapService = require(script.Parent.ScrapService)
+local ScrapRules = require(ReplicatedStorage.Shared.ScrapRules)
 local HealthConfig = require(ReplicatedStorage.Configs.Health.HealthConfig)
 local LootRules = require(ReplicatedStorage.Shared.LootRules)
 local LootTables = require(ReplicatedStorage.Shared.LootTables)
@@ -301,6 +303,7 @@ local function onContainerTriggered(box: Part, kind: string, zone: string, playe
 	for _, item in LootTables.rollContainer(zone, kind, nil, SliceConfig) do
 		applyItem(player, item, true)
 	end
+	ScrapService.add(player, ScrapRules.containerScrap(kind, zone, math.random())) -- server roll; amount range from ScrapConfig
 	local openedAt = os.clock()
 	box:SetAttribute("OpenedAt", openedAt)
 	local seconds = LootTables.respawnSeconds(kind) or 300

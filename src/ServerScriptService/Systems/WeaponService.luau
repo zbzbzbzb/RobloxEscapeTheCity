@@ -17,6 +17,8 @@ local WeaponSplash = require(ReplicatedStorage.Shared.WeaponSplash)
 local SuperWeaponMath = require(ReplicatedStorage.Shared.SuperWeaponMath)
 local SuperWeaponService = require(script.Parent.SuperWeaponService)
 local SaveService = require(script.Parent.SaveService)
+local ScrapService = require(script.Parent.ScrapService)
+local WardenConfig = require(ReplicatedStorage.Configs.Monsters.WardenConfig)
 local WeaponState = require(ReplicatedStorage.Shared.WeaponState)
 local HealthService = require(script.Parent.HealthService)
 local MonsterAiService = require(script.Parent.MonsterAiService)
@@ -39,6 +41,9 @@ local function wardenHit(model: Model, amount: number, config: any): number
 end
 
 local function recordBossDamage(model: Model, player: Player, amount: number)
+	if model:GetAttribute("MonsterId") == WardenConfig.ID then
+		ScrapService.noteBossDamage(model, player, amount) -- Warden Scrap is split by damage share on death
+	end
 	if SuperWeaponService.isStarted() then
 		SuperWeaponService.recordDamage(model, player, amount)
 	end
@@ -210,6 +215,7 @@ local function applyToTarget(shooter: Player, targetModel: Model, amount: number
 		recordBossDamage(targetModel, shooter, dealt)
 		if wasAlive and hum.Health <= 0 then
 			SaveService.addStat(shooter, "kills", 1)
+			ScrapService.awardKill(shooter, targetModel)
 		end
 	end
 	return dealt
@@ -500,8 +506,12 @@ function WeaponService.ramMonster(driver: Player, targetModel: Model, speed: num
 		targetModel:SetAttribute("PlateHp", state.plates)
 	end
 	if dealt > 0 then
+		local wasAlive = hum.Health > 0
 		hum:TakeDamage(dealt)
 		recordBossDamage(targetModel, driver, dealt)
+		if wasAlive and hum.Health <= 0 then
+			ScrapService.awardKill(driver, targetModel)
+		end
 	end
 	return dealt
 end

@@ -102,8 +102,8 @@ test("old v1 saves (no position field, as written by the old game) respawn at a 
 	valid((respawnFor({ version = 1, lastCheckpoint = 42, safehouses = "x" })))
 end)
 
-test("the save record layout did not change: version 1 still, and no position is stored", function()
-	eq(SaveConfig.SCHEMA_VERSION, 1)
+test("the save record layout did not change: version 2 (adds scrap + cosmetics only), and no position is stored", function()
+	eq(SaveConfig.SCHEMA_VERSION, 2)
 	local rec = SaveRules.serialize(SaveRules.defaultProfile(), nil)
 	eq(rec.position, nil)
 	eq(SaveRules.respawnPoint, nil)
