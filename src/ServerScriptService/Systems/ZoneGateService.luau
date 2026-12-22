@@ -3,7 +3,9 @@
 -- Rules are in Shared/GateRules (pure), data in Configs/Zones/ZoneGatesConfig. This service owns the Instances and state.
 -- Per-player state: attributes Key_<Name> (items, same pattern as SuperWeaponService) and Gate_<GateId> (Player-scope gates).
 -- World-scope gates (power, bridge) open for everyone and stay open until the server restarts (not saved yet).
--- Enforcement: ZoneService.ZoneChanged -> enforce(); a player (or their vehicle) in a locked zone is put back.
+-- Enforcement: ZoneService.ZoneChanged -> enforce() at once, plus a poll every ZoneService.CHECK_INTERVAL that enforces for every
+-- living player (a player pushed back who re-crosses before the next zone change is still caught). A player (or their vehicle)
+-- in a locked zone is put back on every poll; only the HUD notice is rate-limited (NOTICE_COOLDOWN per player).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -33,6 +35,8 @@ local controls: { [string]: BasePart } = {}
 local takenKeys: { [Player]: { [string]: boolean } } = {}
 local lastAction: { [Player]: number } = {}
 local codeState: { [Player]: { [string]: any } } = {}
+local lastLockNotice: { [Player]: number } = {}
+local NOTICE_COOLDOWN = 2 -- seconds between lock notices per player
 
 local ZoneGateService = {}
 
@@ -405,7 +409,11 @@ function ZoneGateService.enforce(player: Player, reportedZone: string?)
 	local target = Vector3.new(x, groundY(x, z) + 5, z)
 	local safe = lastSafe[player]
 	if safe and GateRules.canEnterZone(Config, ZoneMap.getZoneAt(safe), open) then
-		target = safe + Vector3.new(0, 3, 0) -- last position seen in an allowed zone
+		local candidate = safe + Vector3.new(0, 3, 0) -- last position seen in an allowed zone
+		-- only use it if the spot itself is allowed; otherwise keep the push-back position
+		if GateRules.canEnterZone(Config, ZoneMap.getZoneAt(candidate), open) then
+			target = candidate
+		end
 	end
 
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -440,6 +448,12 @@ function ZoneGateService.enforce(player: Player, reportedZone: string?)
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.CFrame = CFrame.new(target)
 	end
+	local nowClock = os.clock()
+	local lastNotice = lastLockNotice[player]
+	if lastNotice and nowClock - lastNotice < NOTICE_COOLDOWN then
+		return -- pushed back already; do not spam the HUD
+	end
+	lastLockNotice[player] = nowClock
 	local kindName = if gate then KIND_NAMES[gate.kind] or "way" else "way"
 	if gate and not SliceRules.isGateOpenable(SliceConfig, gate.id) then
 		-- vertical slice: the end of the playable part (SuperWeaponNotice is the existing HUD notice remote)
@@ -541,6 +555,21 @@ function ZoneGateService.start()
 		codeState[player] = nil
 		holdStart[player] = nil
 		lastSafe[player] = nil
+		lastLockNotice[player] = nil
+	end)
+	-- poll: enforce every living player each interval, whether or not their zone changed
+	task.spawn(function()
+		while true do
+			for _, p in Players:GetPlayers() do
+				if isAlive(p) then
+					local ok, err = pcall(ZoneGateService.enforce, p, ZoneService.getPlayerZone(p))
+					if not ok then
+						warn("[ZoneGateService] enforce failed: " .. tostring(err))
+					end
+				end
+			end
+			task.wait(ZoneService.CHECK_INTERVAL)
+		end
 	end)
 	-- remember where each player last stood in an allowed zone (used as the push-back target)
 	task.spawn(function()

@@ -610,5 +610,6 @@ PASS powerStep: switch before all fuses gives no power
 PASS powerStep: all fuses then switch powers; extra fuses are capped; input not mutated
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
-25 passed, 0 failed
+PASS pushBack target: just past each boundary is locked, push-back lands inside the allowed zone
+26 passed, 0 failed
 All 128 src files compiled on the real Luau VM
