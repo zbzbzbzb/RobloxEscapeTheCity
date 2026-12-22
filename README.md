@@ -61,16 +61,18 @@ Consumers:
 Server-controlled clock. One cycle = day 480s + dusk 30s + night 300s + dawn 30s = 840s.
 
 - **Config** (`Configs/Atmosphere/DayNightConfig.luau`): `DAY_SECONDS`, `NIGHT_SECONDS`, `DUSK_SECONDS`, `DAWN_SECONDS`, `CLOCK` ranges, `DAY_LIGHTING`/`NIGHT_LIGHTING` (Ambient, OutdoorAmbient, Brightness, fog), `DAY_DENSITY`/`NIGHT_DENSITY`, `DANGER_ZONES_AT_NIGHT`.
-- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
+- **Pure maths** (`Shared/DayNightMath.luau`): `getPhase(t)`, `getClockTime(t)`, `secondsUntilNight(t)`, `secondsUntilDay(t)` (0 in day; remaining dawn in dawn; remaining night + dawn at night; remaining dusk + night + dawn in dusk), `isNightDanger(zone, phase)`, `lerpLighting(nightAmount)`, `nightAmount(t)`. `t` wraps by modulo.
 - **Service** (`Systems/DayNightService.luau`, started from `Main.server.luau`): `start()` (idempotent), `getPhase()`, `isNight()`, `isDangerFor(zone)`, signal `PhaseChanged:Connect(function(new, old) end)`. Only the server writes `Lighting.ClockTime`; clients never do.
 - **Events:** `Remotes.PhaseChanged` (FireAllClients with `'day'|'dusk'|'night'|'dawn'`) and the server signal above.
-- **Attributes on Workspace:** `DayPhase` (string) and `NightStartsAt` (server time, compare with `workspace:GetServerTimeNow()`).
+- **Attributes on Workspace:** `DayPhase` (string) `NightStartsAt` and `DayStartsAt` (server times, compare with `workspace:GetServerTimeNow()`). `DayStartsAt` is when the next day begins (now, in day).
 - **Danger:** `isNightDanger` is true for Downtown, Suburbs and Industrial at night only.
 - **Street lights:** `MapBuilder` places lamps tagged `StreetLight` with a disabled `PointLight`. The service enables them at dusk/night and disables them at dawn/day, including lamps added later.
 - **HUD:** `UI/DayNightHud.client.luau` shows the countdown and a phase banner.
 - **Tests:** `tests/DayNightMath.spec.luau` (needs Lune or Luau; output in `output/test-run.txt`).
 
 **[HUMAN] Studio play-test:** run `rojo serve`, press Play and wait through a full cycle (or lower `DAY_SECONDS`/`NIGHT_SECONDS`). Check that the sky, ambient and fog darken at dusk, street lights switch on and off at the right phases, the HUD countdown matches, and the banner appears. Lighting, fog and lights cannot be checked on this machine.
+
+**[HUMAN] Studio check:** at night the HUD reads `Night: survive! Day in m:ss`, and at dawn `Dawn - day in m:ss`. Both counts must reach 0:00 exactly when day starts (the phase changes to day and the banner/lighting switch). Check that `workspace:GetAttribute("DayStartsAt")` matches the end of dawn. Not verifiable on this machine.
 
 ## Health, armour, death and respawn
 - **Config** (`Configs/Health/HealthConfig.luau`): `MAX_HEALTH` 100, `MAX_ARMOUR` 100, `HEALING_ITEMS` (Bandage heal 25 / 2s, Medkit heal 75 / 5s), `HEAL_COOLDOWN`, `RESPAWN_DELAY`, `LOOT_ON_DEATH = "keep"`, and `DOWNED` (`ENABLED`, `BLEEDOUT_SECONDS`, `REVIVE_SECONDS`, `REVIVE_RANGE`, ...).
@@ -832,7 +834,7 @@ Each HUD element has exactly one owner script (all under `StarterPlayer/StarterP
 |---|---|---|---|
 | Health + armour bars, downed/healing status | `HealthHud` | Humanoid.Health, player attr `Armour`/`Downed` | bottom-left |
 | Ammo counter (the only one), weapon name, hotbar | `InventoryHud` | player attrs `HudWeaponId/HudMag/HudReserve` | bottom-centre |
-| Clock: `Day/Dusk - night in m:ss`, `Night: survive! Dawn in m:ss` | `DayNightHud` | Workspace attrs `DayPhase`, `NightStartsAt` | top-right (y 8) |
+| Clock: `Day/Dusk - night in m:ss`, `Night: survive! Day in m:ss`, `Dawn - day in m:ss` (both count to the start of day) | `DayNightHud` | Workspace attrs `DayPhase`, `NightStartsAt`, `DayStartsAt` | top-right (y 8) |
 | Phase banner (Dusk falls...) | `DayNightHud` | `Remotes.PhaseChanged` | 20% height |
 | Zone-name banner on entering | `ZoneHud` | `Remotes.ZoneChanged(zone, old)` | 30% height |
 | Danger pill (1-5, "Zone - Danger: High (4/5)") | `ZoneHud` | zone + Workspace attr `DayPhase` | top-right (y 46) |

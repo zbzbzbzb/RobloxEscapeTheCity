@@ -71,6 +71,60 @@ test("secondsUntilNight", function()
 	near(Math.secondsUntilNight(D + U + N), W + D + U)
 end)
 
+test("secondsUntilDay phase starts and middles", function()
+	eq(Math.secondsUntilDay(0), 0) -- day start
+	eq(Math.secondsUntilDay(D / 2), 0) -- day middle
+	near(Math.secondsUntilDay(D), U + N + W) -- dusk start
+	near(Math.secondsUntilDay(D + U / 2), U / 2 + N + W) -- dusk middle
+	near(Math.secondsUntilDay(D + U), N + W) -- night start
+	near(Math.secondsUntilDay(D + U + N / 2), N / 2 + W) -- night middle
+	near(Math.secondsUntilDay(D + U + N), W) -- dawn start
+	near(Math.secondsUntilDay(D + U + N + W / 2), W / 2) -- dawn middle
+end)
+
+test("secondsUntilDay phase boundaries", function()
+	eq(Math.secondsUntilDay(D - 0.001), 0) -- just before dusk
+	near(Math.secondsUntilDay(D + U - 0.001), N + W + 0.001) -- just before night
+	near(Math.secondsUntilDay(D + U + N - 0.001), W + 0.001) -- just before dawn
+	near(Math.secondsUntilDay(D + U + N + W - 0.001), 0.001) -- just before day
+	eq(Math.secondsUntilDay(D + U + N + W), 0) -- exactly day
+end)
+
+test("secondsUntilDay wraps by cycle length", function()
+	local C = D + U + N + W
+	for _, t in { 0, 5, D, D + 7, D + U, D + U + 100, D + U + N, D + U + N + 10 } do
+		near(Math.secondsUntilDay(t + C), Math.secondsUntilDay(t))
+		near(Math.secondsUntilDay(t + 3 * C), Math.secondsUntilDay(t))
+		near(Math.secondsUntilDay(t - C), Math.secondsUntilDay(t))
+	end
+end)
+
+test("secondsUntilDay + elapsed matches cycle maths", function()
+	local C = D + U + N + W
+	-- Outside day, t + secondsUntilDay(t) is the next cycle start (a multiple of C).
+	for _, t in { D, D + 1, D + U, D + U + 50, D + U + N, C - 1 } do
+		local total = t + Math.secondsUntilDay(t)
+		near(total, C)
+		eq(Math.getPhase(total), "day")
+	end
+	-- Time already spent in the dark part (dusk start -> now) + remaining = U + N + W.
+	for _, t in { D + 3, D + U + 20, D + U + N + 5 } do
+		near((t - D) + Math.secondsUntilDay(t), U + N + W)
+	end
+end)
+
+test("secondsUntilDay each phase", function()
+	eq(Math.secondsUntilDay(0), 0)
+	eq(Math.secondsUntilDay(D - 1), 0)
+	near(Math.secondsUntilDay(D), U + N + W)
+	near(Math.secondsUntilDay(D + 10), U - 10 + N + W)
+	near(Math.secondsUntilDay(D + U), N + W)
+	near(Math.secondsUntilDay(D + U + N - 5), 5 + W)
+	near(Math.secondsUntilDay(D + U + N), W)
+	near(Math.secondsUntilDay(D + U + N + W - 1), 1)
+	eq(Math.secondsUntilDay(D + U + N + W), 0) -- wraps to day
+end)
+
 test("isNightDanger true for zones 1-3 at night only", function()
 	for _, zone in { "Downtown", "Suburbs", "Industrial" } do
 		eq(Math.isNightDanger(zone, "night"), true)
