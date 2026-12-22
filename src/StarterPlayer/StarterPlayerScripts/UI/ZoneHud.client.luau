@@ -2,7 +2,8 @@
 -- Zone HUD: zone-name banner on entering, danger pill, compass with exit marker.
 -- Read-only. Listens to Remotes.ZoneChanged and the Workspace DayPhase attribute. All rules are in Shared/HudRules.
 -- Health/armour (HealthHud), ammo (InventoryHud), night countdown (DayNightHud) and boss bar (BossHud) are NOT here.
--- Layout: top-right stack = clock (DayNightHud, y 8), danger pill (y 46), compass (y 78). Banner sits at 30% height,
+-- Layout: top-right stack = clock (DayNightHud, y 8), danger pill (y 46), compass (y 78), nav rows (y 126, 3 x 18 px).
+-- Nav icons (goal / vehicle / safehouse) ride on the compass strip; the rows below show label + distance. Data = NavUpdate. Banner sits at 30% height,
 -- below the phase banner (20%) and above the boss win text (40%).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 
 local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"))
 local HudRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("HudRules"))
+local NavView = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("NavView"))
 
 local player = Players.LocalPlayer
 
@@ -152,6 +154,62 @@ marker.TextSize = 16
 marker.TextColor3 = Color3.fromRGB(255, 220, 80)
 marker.Parent = compass
 
+-- nav markers: server snapshot (NavUpdate) gives positions even for targets that are not streamed in
+local ICON_COLORS = {
+	goal = Color3.fromRGB(255, 220, 80),
+	vehicle = Color3.fromRGB(120, 200, 255),
+	safehouse = Color3.fromRGB(90, 160, 255),
+}
+local KINDS = { "goal", "vehicle", "safehouse" }
+local navIcons: { [string]: TextLabel } = {}
+local navRows: { [string]: TextLabel } = {}
+local navFrame = Instance.new("Frame")
+navFrame.Name = "NavRows"
+navFrame.AnchorPoint = Vector2.new(1, 0)
+navFrame.Position = UDim2.new(1, -8, 0, 126)
+navFrame.Size = UDim2.fromOffset(280, 54)
+navFrame.BackgroundTransparency = 1
+navFrame.Parent = gui
+local navList = Instance.new("UIListLayout")
+navList.Parent = navFrame
+for i, kind in KINDS do
+	local icon = Instance.new("TextLabel")
+	icon.Name = "NavIcon_" .. kind
+	icon.AnchorPoint = Vector2.new(0.5, 0)
+	icon.Size = UDim2.fromOffset(20, 18)
+	icon.Position = UDim2.new(0.5, 0, 0, 24)
+	icon.BackgroundTransparency = 1
+	icon.Font = Enum.Font.GothamBold
+	icon.TextSize = 14
+	icon.Text = NavView.ICONS[kind]
+	icon.TextColor3 = ICON_COLORS[kind]
+	icon.Visible = false
+	icon.ZIndex = 3
+	icon.Parent = compass
+	navIcons[kind] = icon
+	local row = Instance.new("TextLabel")
+	row.Name = "NavRow_" .. kind
+	row.LayoutOrder = i
+	row.Size = UDim2.new(1, 0, 0, 18)
+	row.BackgroundColor3 = Color3.new(0, 0, 0)
+	row.BackgroundTransparency = 0.55
+	row.BorderSizePixel = 0
+	row.Font = Enum.Font.GothamBold
+	row.TextSize = 13
+	row.TextColor3 = ICON_COLORS[kind]
+	row.TextXAlignment = Enum.TextXAlignment.Right
+	row.Text = ""
+	row.Visible = false
+	row.Parent = navFrame
+	navRows[kind] = row
+end
+local navSnap: any = nil
+Remotes.NavUpdate.OnClientEvent:Connect(function(snap: any)
+	if type(snap) == "table" then
+		navSnap = snap
+	end
+end)
+
 RunService.RenderStepped:Connect(function()
 	local cam = Workspace.CurrentCamera
 	if not cam then
@@ -167,6 +225,22 @@ RunService.RenderStepped:Connect(function()
 		exitLabel.Text = hint.text
 		local rel = math.clamp(HudRules.relativeAngle(h, hint.bearing), -90, 90)
 		marker.Position = UDim2.fromScale(0.5 + rel / 180 * 0.9, 0)
+		local shown: { [string]: boolean } = {}
+		for _, e in NavView.compassEntries(navSnap, root.Position.X, root.Position.Z, h) do
+			local icon, row = navIcons[e.kind], navRows[e.kind]
+			shown[e.kind] = true
+			icon.Visible = true
+			icon.Position = UDim2.new(e.fraction, 0, 0, 24)
+			icon.TextTransparency = if e.offStrip then 0.5 else 0
+			row.Visible = true
+			row.Text = NavView.distanceText(e)
+		end
+		for _, kind in KINDS do
+			if not shown[kind] then
+				navIcons[kind].Visible = false
+				navRows[kind].Visible = false
+			end
+		end
 	end
 end)
 

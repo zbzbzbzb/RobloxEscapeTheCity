@@ -279,6 +279,28 @@ local CONTAINER_LOOK = {
 	Body = { size = Vector3.new(2, 0.8, 5), color = Color3.fromRGB(80, 90, 70), label = "Body" },
 }
 
+local CONTAINER_LABEL_RANGE = 30 -- studs: the "Search" label shows from this far
+
+-- Small label so players know a box can be searched; hidden beyond CONTAINER_LABEL_RANGE.
+local function addContainerLabel(box: Part, text: string)
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "SearchLabel"
+	gui.Size = UDim2.fromOffset(110, 26)
+	gui.StudsOffset = Vector3.new(0, box.Size.Y / 2 + 1.5, 0)
+	gui.AlwaysOnTop = true
+	gui.MaxDistance = CONTAINER_LABEL_RANGE
+	gui.Parent = box
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextColor3 = Color3.fromRGB(255, 235, 170)
+	label.TextStrokeTransparency = 0.3
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.Parent = gui
+end
+
 local spawnDropPickup: (drop: LootTables.Item, position: Vector3, index: number) -> ()
 
 local function playerSpot(player: Player): Vector3
@@ -333,6 +355,10 @@ local function setContainerOpen(box: Part, open: boolean)
 	local prompt = box:FindFirstChildOfClass("ProximityPrompt")
 	if prompt then
 		prompt.Enabled = not open
+	end
+	local label = box:FindFirstChild("SearchLabel")
+	if label and label:IsA("BillboardGui") then
+		label.Enabled = not open
 	end
 end
 
@@ -390,6 +416,7 @@ local function spawnContainer(region: BasePart?, zone: string, kind: string, at:
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = box
+	addContainerLabel(box, "Search: " .. look.label)
 	prompt.Triggered:Connect(function(player: Player)
 		onContainerTriggered(box, kind, zone, player)
 	end)
@@ -419,6 +446,7 @@ local function spawnIndoorContainer(zone: string, spot: any)
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = box
+	addContainerLabel(box, "Search: " .. (spot.label or spot.theme))
 	prompt.Triggered:Connect(function(player: Player)
 		onContainerTriggered(box, "Crate", zone, player)
 	end)

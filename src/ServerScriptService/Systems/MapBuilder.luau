@@ -579,12 +579,28 @@ local function buildCheckpoints(map: Instance)
 			"Checkpoint_" .. cfg.name,
 			Vector3.new(14, 1, 14),
 			Vector3.new(at.x, 0.5, at.z),
-			Color3.fromRGB(80, 200, 120),
+			Color3.fromRGB(70, 150, 255), -- blue, not the green of loot pickups
 			folder
 		)
-		marker.Material = Enum.Material.Neon
+		marker.Material = Enum.Material.SmoothPlastic -- loot glows (Neon); safehouse pads do not
 		marker.CanCollide = false
 		marker.CanTouch = true
+		local sign = Instance.new("BillboardGui")
+		sign.Name = "SafehouseSign"
+		sign.Size = UDim2.fromOffset(180, 40)
+		sign.StudsOffset = Vector3.new(0, 10, 0)
+		sign.AlwaysOnTop = true
+		sign.MaxDistance = 150
+		sign.Parent = marker
+		local signText = Instance.new("TextLabel")
+		signText.Size = UDim2.fromScale(1, 1)
+		signText.BackgroundTransparency = 1
+		signText.Text = "Safehouse"
+		signText.TextColor3 = Color3.fromRGB(150, 200, 255)
+		signText.TextStrokeTransparency = 0.3
+		signText.Font = Enum.Font.GothamBold
+		signText.TextScaled = true
+		signText.Parent = sign
 		marker:SetAttribute("ZoneName", cfg.name)
 		marker:SetAttribute("CheckpointName", marker.Name)
 		CollectionService:AddTag(marker, "Checkpoint")
