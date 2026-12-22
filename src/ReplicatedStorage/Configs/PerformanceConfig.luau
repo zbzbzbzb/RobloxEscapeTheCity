@@ -72,6 +72,10 @@ return {
 		PartyRespond = { burst = 3, perSecond = 1 },
 		PartyLeave = { burst = 3, perSecond = 1 },
 		PartyJoin = { burst = 2, perSecond = 0.5 },
+		CosmeticBuyRobux = { burst = 2, perSecond = 0.5 },
+		CosmeticBuyScrap = { burst = 2, perSecond = 0.5 },
+		CosmeticEquip = { burst = 6, perSecond = 3 },
+		CosmeticUnequip = { burst = 6, perSecond = 3 },
 	},
 	DEFAULT_REMOTE = { burst = 4, perSecond = 2 },
 	-- A player who trips the rate limit this many times inside ABUSE_WINDOW seconds is ignored for MUTE_SECONDS.

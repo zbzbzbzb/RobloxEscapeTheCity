@@ -44,6 +44,11 @@ local NAMES = {
 	"PartyLeave",
 	"PartyUpdate",
 	"PartyJoin",
+	"CosmeticBuyRobux",
+	"CosmeticBuyScrap",
+	"CosmeticEquip",
+	"CosmeticUnequip",
+	"CosmeticNotice",
 }
 
 local container = script
