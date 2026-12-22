@@ -284,6 +284,57 @@ test("splash: damage is full at the centre, half at the edge, zero outside", fun
 	eq(Damage.splash(Pistol, 0), 0) -- no splashRadius
 end)
 
+test("reload moves min(missing, carried) and reports exactly that for consume", function()
+	local s = State.new(Pistol, 0)
+	for i = 1, Pistol.magSize do
+		State.fire(s, i)
+	end
+	eq((State.startReload(s, 100, 5)), true)
+	local ok, _, moved = State.finishReload(s, 100 + Pistol.reloadTime, 5)
+	eq(ok, true)
+	eq(moved, 5) -- carried < missing: only 5 rounds move
+	eq(s.ammo, 5)
+	eq(s.reserve, 0)
+	-- plenty carried: moves exactly the missing rounds
+	local s2 = State.new(Pistol, 0)
+	State.fire(s2, 0)
+	State.fire(s2, 1)
+	State.startReload(s2, 10, 100)
+	local _, _, moved2 = State.finishReload(s2, 10 + Pistol.reloadTime, 100)
+	eq(moved2, 2)
+	eq(s2.reserve, 98)
+end)
+
+test("no carried ammo: startReload refuses with no_reserve (reserve param wins over the mirror)", function()
+	local s = State.new(Pistol, 99)
+	State.fire(s, 0)
+	local ok, why = State.startReload(s, 5, 0)
+	eq(ok, false)
+	eq(why, "no_reserve")
+	eq(s.reloading, false)
+end)
+
+test("respawn rule: weapon state is kept, so loaded + carried never rises on death", function()
+	-- Model of WeaponService: state survives CharacterAdded, carried stacks are kept (loot kept on death).
+	local carried = 7
+	local s = State.new(Pistol, 0)
+	for i = 1, 4 do
+		State.fire(s, i)
+	end
+	local before = s.ammo + carried
+	-- "respawn": nothing is reset. A reload afterwards only moves rounds between the two pools.
+	State.startReload(s, 50, carried)
+	local _, _, moved = State.finishReload(s, 50 + Pistol.reloadTime, carried)
+	carried -= moved
+	eq(s.ammo + carried, before)
+	eq(s.ammo + carried <= Pistol.magSize + 7, true)
+end)
+
+test("ammo ids: guns map to their stack id, melee to none", function()
+	eq(Types.forClass(Pistol.class), "PistolAmmo")
+	eq(Types.forClass(Bat.class), "None")
+end)
+
 print(("%d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("tests failed")
