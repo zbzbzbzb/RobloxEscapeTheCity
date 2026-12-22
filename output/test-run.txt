@@ -1,4 +1,11 @@
 Compiling 131 src files as part of every spec bundle (a syntax error in any fails the spec)
+=== AmmoReserve (real Luau) ===
+PASS reload takes only the rounds it needs from the carried count
+PASS reload with 0 carried fails with no_reserve and changes nothing
+PASS a partial stack only partly fills the magazine
+PASS ammo after respawn is never higher than before death
+PASS a new gun starts with a full magazine, so scarce-ammo guns (Railgun) can fire with 0 carried
+5 passed, 0 failed
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -600,7 +607,11 @@ PASS shotgun pellets add up and are clamped to the config
 PASS melee: same pipeline, no ammo use, no falloff, no reload
 PASS splash: one entry per model (nearest part), never the shooter, nothing outside the radius
 PASS splash: damage is full at the centre, half at the edge, zero outside
-19 passed, 0 failed
+PASS reload moves min(missing, carried) and reports exactly that for consume
+PASS no carried ammo: startReload refuses with no_reserve (reserve param wins over the mirror)
+PASS respawn rule: weapon state is kept, so loaded + carried never rises on death
+PASS ammo ids: guns map to their stack id, melee to none
+23 passed, 0 failed
 === ZoneGates (real Luau) ===
 PASS exactly 4 gates on the 4 zone boundaries, centre to edge
 PASS the four gates use keycard, code, power and bridge
@@ -629,3 +640,5 @@ PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
 All 131 src files compiled on the real Luau VM
+exit 0
+lune/luau/selene/stylua: not installed (only luau-web runner)
