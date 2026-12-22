@@ -37,4 +37,7 @@ return {
 	-- Loot: odds of Rare-or-better weapon per roll rise zone by zone; Super is never rolled.
 	LOOT_MIN_STEP = 0.05,
 	LOOT_SUPER_ODDS = 0,
+	-- Map 2 (more loot spots): Downtown/Suburbs gear (weapon+armour+medkit) and items per hour at full clearing may grow
+	-- at most this many times over the old region loot (BalanceSim.lootSupply).
+	LOOT_MAX_SUPPLY_GROWTH = 2.0,
 }

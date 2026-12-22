@@ -380,4 +380,47 @@ function BalanceSim.wardenThreat(phase: number): WardenThreat
 	return { phase = phase, bossDps = boss, summonDps = summon, dps = dps, survival = if dps > 0 then eff / dps else INF }
 end
 
+-- ===== loot supply =====
+-- Items a zone offers if a player (or party) cleared every pickup/container and waited for the respawns, per hour.
+-- kinds = number of spots per kind: "gun" (ground pickup, 1 item) or a container kind (Crate/Locker/Car/Body).
+-- Gear = weapon + armour + medkit share of the zone's category weights (what makes a player stronger).
+export type Supply = { stock: number, itemsPerHour: number, gearPerHour: number, gearShare: number }
+function BalanceSim.gearShare(zone: string): number
+	local z: any = LootConfig.ZONES[zone]
+	local total, gear = 0, 0
+	for cat, w in z.categories do
+		total += w
+		if cat == "weapon" or cat == "armour" or cat == "medkit" then
+			gear += w
+		end
+	end
+	return if total > 0 then gear / total else 0
+end
+
+function BalanceSim.lootSupply(zone: string, kinds: { [string]: number }, respawnMult: number?): Supply
+	local mult = respawnMult or 1
+	local stock, perHour = 0, 0
+	for kind, n in kinds do
+		local items, seconds = 1, LootConfig.PICKUPS.RESPAWN_SECONDS
+		if kind ~= "gun" then
+			local k: any = LootConfig.CONTAINER_KINDS[kind]
+			items, seconds = (k.items.min + k.items.max) / 2, k.respawnSeconds
+		end
+		seconds *= mult
+		stock += n * items
+		perHour += n * items * 3600 / seconds
+	end
+	local g = BalanceSim.gearShare(zone)
+	return { stock = stock, itemsPerHour = perHour, gearPerHour = perHour * g, gearShare = g }
+end
+
+-- What the old region system placed: PICKUPS.PER_REGION guns and containersPerRegion per ring box.
+function BalanceSim.legacyKinds(zone: string, regions: number): { [string]: number }
+	local out: { [string]: number } = { gun = regions * LootConfig.PICKUPS.PER_REGION }
+	for kind, n in (LootConfig.ZONES[zone] :: any).containersPerRegion do
+		out[kind] = regions * n
+	end
+	return out
+end
+
 return BalanceSim

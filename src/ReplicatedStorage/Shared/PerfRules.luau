@@ -177,4 +177,11 @@ function PerfRules.detailLimit(zone: any): number
 	return lowest
 end
 
+-- Max interior parts for a zone (PerformanceConfig.interiorPartLimits); 0 for a zone without enterable buildings.
+function PerfRules.interiorLimit(zone: any): number
+	local limits = (Config :: any).interiorPartLimits
+	local v = if type(zone) == "string" then limits[zone] else nil
+	return v or 0
+end
+
 return PerfRules

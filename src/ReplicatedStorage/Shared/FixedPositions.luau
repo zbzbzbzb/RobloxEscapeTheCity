@@ -115,6 +115,9 @@ function FixedPositions.avoidRects(): { { x: number, z: number, hx: number, hz: 
 	for _, e in FixedPositions.list() do
 		table.insert(rects, { x = e.x, z = e.z, hx = e.half + 2, hz = e.half + 2 })
 	end
+	for _, h in Houses.HOUSES do -- the whole sanctuary (monster-free radius) stays free of buildings too
+		table.insert(rects, { x = h.x, z = h.z, hx = h.radius, hz = h.radius })
+	end
 	local a = FixedPositions.arena()
 	table.insert(rects, { x = a.x, z = a.z, hx = a.hx + 2, hz = a.hz + 2 })
 	for _, b in FixedPositions.solidBoxes() do

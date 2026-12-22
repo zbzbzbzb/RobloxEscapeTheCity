@@ -1319,3 +1319,59 @@ The Suburbs-Industrial gate uses a 4-digit code (notes in Suburbs), the Industri
 - [ ] Gate barriers line up with the roads (24 wide) and the Gate opening (40 wide); no gaps beside a barrier.
 - [ ] Monsters never appear next to you or inside a safehouse; the map feels full at night and streaming (512) shows no pop-in at the edges.
 - [ ] Warden arena fits in the Dead Zone ring by the Gate; lamps (spacing 60) and buildings don't overlap roads or fixed items.
+
+## Map 2: buildings in rows and planned loot spots
+
+Buildings now stand in rows along the roads, facing the street (`Shared/BuildingLayout`, pure and seeded). Downtown and Suburbs also have side streets (`sideStreets` in their zone configs, read by `ZoneMap.getSideStreets`), so there are proper blocks. Downtown buildings are tall and close to the pavement. Suburbs houses are low, set back, and have a garden. Loot in Downtown and Suburbs comes from `Shared/LootSpots` (by doors, in alleys, by wrecks, in yards, with pavement as a fallback), about one spot every 40-50 studs. Industrial, Wastes and Dead Zone still use region loot. `LootService.randomSpot` no longer lands loot on roofs: it skips building and detail parts, rejects any hit higher than 2 studs above ground, and rejects roads and building footprints.
+
+### Buildings, loot spots and parts per zone (default seed, `Performance.spec` and `LootSpots.spec` on the real Luau VM)
+
+| Zone | Buildings | Loot spots | Building parts | Detail parts (limit) | Total parts |
+|---|---|---|---|---|---|
+| Downtown | 35 (30-40) | 51-53 | 105 | 1200 (1200) | 1305 |
+| Suburbs | 55 (50-60) | 106-107 | 220 | 1200 (1200) | 1420 |
+| Industrial | 38 | region loot | 114 | 700 (700) | 814 |
+| Wastes | 14 | region loot | 42 | 350 (350) | 392 |
+| Dead Zone | 11 | region loot | 33 | 300 (300) | 333 |
+
+- Loot spot counts are for 3 seeds (the default, 11 and 2024). The worst distance from a street point to the nearest spot is 32.3-36.6 studs (target 50).
+- Wastes and Dead Zone show fewer buildings than their configs (24 and 19) because `PerfRules.buildingCount` scales low-LOD zones down. Industrial is medium LOD and keeps its config count.
+- Part counts use the spec's stand-in roads and detail props, so they are estimates. A real count needs Studio. Houses add a lawn, and every building adds a door. Both are inside the 4-parts-per-building budget the spec checks. `PerformanceConfig` limits are unchanged.
+- Loot respawn on planned spots is slower (`PLANNED_RESPAWN_MULT`: Downtown x3, Suburbs x1.25), so refill income is at most 2x the old. Details are in `output/balance-report.md`. `weaponTiers` are unchanged.
+- Tests: `tests/BuildingLayout.spec.luau`, `tests/LootSpots.spec.luau`, `tests/LootSupply.spec.luau`, `tests/Performance.spec.luau`.
+
+### [HUMAN] Studio and low-end phone checklist (nothing here was run in Studio or on a device)
+- [ ] FPS: Downtown and Suburbs hold an acceptable frame rate in Studio and on a low-end phone, with the most buildings in view (the Downtown centre and a long Suburbs street).
+- [ ] Streaming pop-in: with StreamingEnabled, buildings, gardens and loot stream in and out without gaps, floating parts or errors while you run or drive along a street.
+- [ ] Part counts: count the descendants of `Map.Details.<Zone>` and of the buildings folder. They match the table, and no zone goes over its `PerformanceConfig` limit.
+- [ ] Layout: buildings face the road, Downtown looks tall and tight, Suburbs houses have a garden, and side streets make clear blocks. No building touches a road, gate, safehouse, spawn point or vehicle slot.
+- [ ] Loot visibility: guns and containers can be seen from the street by doors, in alleys, by wrecks and in yards. A player walking any street finds something within about 50 studs.
+- [ ] No loot on roofs: look at roofs from a high point and with a fly camera. Rejoin and reload a few times with the same seed. No gun or container sits on a roof, inside a building, in a road or on a prop.
+- [ ] Respawn pace: clear a Downtown street and check that items come back slowly (about 6 minutes for pickups). Players should not gear up much faster than before.
+- [ ] Vertical slice: with the switch on, only Downtown and Suburbs are built. With it off, every zone is, and the same seed gives the same layout.
+- [ ] Clear space: gates, safehouses, the spawn point and vehicle slots are reachable from the streets.
+
+## Enterable buildings (Map 3)
+About a third of the buildings in Downtown (13 of 35) and Suburbs (18 of 55) can be walked into, on the ground floor only. The rest stay solid blocks. Types: shop, house, garage, clinic, and one police station (Downtown). Each has a doorway on the road side (6 wide, 9 tall, no door to open), windows, a ceiling, one or two rooms and simple furniture made from parts (shelves, counters, beds, tables, lockers).
+
+| File | What it holds |
+|---|---|
+| `Configs/Zones/InteriorsConfig.luau` | Room layouts as plain data: templates per type (rooms, partitions, doorways, windows, furniture, loot), furniture parts, loot themes, the type mix per zone. |
+| `Shared/InteriorBuilder.luau` | The one shared builder: template + building footprint -> part definitions, rooms, loot spots, key spot. Pure. |
+| `Shared/InteriorPlan.luau` | Which buildings are enterable and of which type (seeded), themed loot roll, registry for the services. Pure. |
+| `MapBuilder.buildInterior` | Makes the parts of every interior from the builder's output (`Map.Interiors.<Zone>.<building>`). |
+
+- Loot: clinic = Medkit/Bandage, garage = RepairKit (tools) and the vehicle key, police station = ammo and armour, shop and house = small mixed stashes. Indoor loot sits on the floor or on furniture (`LootService.spawnIndoorContainer`).
+- The Downtown **Police Keycard** lies on the locker in the police station (`ZoneGatesConfig` spot `PoliceStation`; the configured x/z is only the fallback). Each `VehicleSpawnConfig.KEYS` spot with place `Garage` or `House` in Downtown/Suburbs gets the nearest free building and that type, and the key lies on its furniture.
+- Monsters: `SpawnRules.pickSpawnPoint` and the Howler/Hive summons skip every building footprint (2 studs margin), so nothing spawns indoors or on a roof. Monsters path in and out through the doorway (agent radius 2 fits; the spec flood-fills at that size).
+- Night: each room has one dim lamp (brightness 0.55, range 13) tagged `StreetLight`, so `DayNightService` turns it on at dusk and night only; the windows are 55% see-through glass.
+- Limits: interior parts per zone are capped by `PerformanceConfig.interiorPartLimits` (Downtown 560, Suburbs 680); `detailPartLimits`, LOD, StreamingEnabled and the vertical slice are unchanged (interiors only exist in the high-detail slice zones).
+- Spec: `tests/Interiors.spec.luau`. Counts and part totals: `output/SUMMARY-map3.md`.
+
+### [HUMAN] Studio checklist (not run on the Linux dev machine)
+- [ ] Walk into one of each type: shop, house, garage, clinic, and the police station (Downtown). Doorway is easy to walk through, no invisible wall, you can reach every room, nothing floats or sticks through a wall.
+- [ ] Check the loot: medical items in the clinic, RepairKit and the vehicle key in garages/houses, ammo and armour in the police station. Pick up the Police Keycard from the evidence locker and open the Downtown checkpoint with it.
+- [ ] Fight a monster inside one building at night: it follows you in through the doorway, paths round furniture between rooms, and can leave again. Check no monster appears inside a building or on a roof.
+- [ ] Look at night from outside and inside: you can see shapes through the windows, the room is dim but not bright, the lamps switch off in the morning.
+- [ ] Check the camera indoors: no clipping through the ceiling or walls, zooming in a small room is comfortable, the camera does not jump when you walk through the doorway.
+- [ ] Check frame rate and memory with several players near Downtown (StreamingEnabled on): interiors stream in and out without holes.

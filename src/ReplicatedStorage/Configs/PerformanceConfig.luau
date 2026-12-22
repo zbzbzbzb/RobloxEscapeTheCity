@@ -50,6 +50,10 @@ return {
 	-- Medium and low LOD zones get fewer parts than high ones; tests/Performance.spec.luau checks the order.
 	detailPartLimits = { Downtown = 1200, Suburbs = 1200, Industrial = 700, Wastes = 350, DeadZone = 300, Gate = 1200 },
 
+	-- Max parts of all enterable-building interiors (floors, walls, furniture, lamps) per zone (Configs/Zones/InteriorsConfig).
+	-- Only high-detail zones have interiors. tests/Interiors.spec.luau checks the built totals against these.
+	interiorPartLimits = { Downtown = 560, Suburbs = 680 },
+
 	-- RemoteEvent limits per client-to-server remote. Token bucket: `burst` tokens, refilled `perSecond` per second.
 	-- reach = max studs between the player's root and the world object the call names (omitted: no world object).
 	REMOTES = {

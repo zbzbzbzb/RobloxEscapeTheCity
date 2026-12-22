@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 
 local SpawnConfig = require(ReplicatedStorage.Configs.Monsters.SpawnConfig)
 local SpawnRules = require(ReplicatedStorage.Shared.SpawnRules)
+local InteriorPlan = require(ReplicatedStorage.Shared.InteriorPlan)
 local CoopScaling = require(ReplicatedStorage.Shared.CoopScaling)
 local MonsterRoster = require(ReplicatedStorage.Shared.MonsterRoster)
 local SafehouseRules = require(ReplicatedStorage.Shared.SafehouseRules)
@@ -342,7 +343,7 @@ local function onHowl(howlerModel: Model, id: string)
 		local r = SpawnConfig.HOWLER_MIN_RADIUS + math.random() * (sp.callRadius - SpawnConfig.HOWLER_MIN_RADIUS)
 		local spot = root.Position + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
 		local hit = Workspace:Raycast(spot + Vector3.new(0, 60, 0), Vector3.new(0, -200, 0))
-		if hit then
+		if hit and not InteriorPlan.insideFootprint(hit.Position.X, hit.Position.Z, SpawnRules.BUILDING_MARGIN) then -- summons never appear inside a building
 			local callId = sp.callIds[math.random(#sp.callIds)]
 			local newModel = spawnMonster(t.owner, zone, callId, level, hit.Position + Vector3.new(0, 3, 0))
 			if newModel then
@@ -384,7 +385,7 @@ local function hiveStep(model: Model, t: Tracked, now: number)
 		local angle = math.random() * math.pi * 2
 		local spot = root.Position + Vector3.new(math.cos(angle) * sp.spawnRadius, 0, math.sin(angle) * sp.spawnRadius)
 		local hit = Workspace:Raycast(spot + Vector3.new(0, 60, 0), Vector3.new(0, -200, 0))
-		if hit then
+		if hit and not InteriorPlan.insideFootprint(hit.Position.X, hit.Position.Z, SpawnRules.BUILDING_MARGIN) then -- summons never appear inside a building
 			local child = spawnMonster(t.owner, zone, sp.minionId, level, hit.Position + Vector3.new(0, 3, 0))
 			if child then
 				child:SetAttribute("SpawnedBy", model.Name)
