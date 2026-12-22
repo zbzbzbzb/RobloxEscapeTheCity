@@ -105,6 +105,12 @@ function SaveService.isLoaded(player: Player): boolean
 	return s ~= nil and (s.state == "loaded" or s.state == "readonly")
 end
 
+-- Loaded AND able to write. Use this, not isLoaded, before taking Robux.
+function SaveService.canPersist(player: Player): boolean
+	local s = sessions[player]
+	return s ~= nil and SaveRules.canPersist(s.state)
+end
+
 function SaveService.markDirty(player: Player)
 	local s = sessions[player]
 	if s then

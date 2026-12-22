@@ -356,7 +356,7 @@ local function onContainerTriggered(box: Part, kind: string, zone: string, playe
 	for _, item in rolled do
 		applyItem(player, item :: any, true)
 	end
-	ScrapService.add(player, ScrapRules.containerScrap(kind, zone, math.random())) -- server roll; amount range from ScrapConfig
+	ScrapService.earn(player, ScrapRules.containerScrap(kind, zone, math.random())) -- server roll; amount range from ScrapConfig
 	local openedAt = os.clock()
 	box:SetAttribute("OpenedAt", openedAt)
 	local seconds = (LootTables.respawnSeconds(kind) or 300) * mult

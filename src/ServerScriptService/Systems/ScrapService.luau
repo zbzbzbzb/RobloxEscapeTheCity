@@ -1,7 +1,7 @@
 --!strict
 -- Server-only Scrap wallet. The balance lives here (never on the client); SaveService persists it through a hook, so the only
 -- DataStore access is still SaveService's UpdateAsync. Every number comes from ScrapConfig, every rule from ScrapRules.
--- Other services call add / spend / awardKill / noteBossDamage / payBoss; there is no remote that adds Scrap.
+-- Other services call add / earn / spend / awardKill / noteBossDamage / payBoss; there is no remote that adds Scrap.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -9,6 +9,8 @@ local Remotes = require(ReplicatedStorage.Remotes)
 local ScrapConfig = require(ReplicatedStorage.Configs.Economy.ScrapConfig)
 local CosmeticsConfig = require(ReplicatedStorage.Configs.Economy.CosmeticsConfig)
 local ScrapRules = require(ReplicatedStorage.Shared.ScrapRules)
+local GamePassRules = require(ReplicatedStorage.Shared.GamePassRules)
+local GamePassService = require(script.Parent.GamePassService)
 local SaveService = require(script.Parent.SaveService)
 
 local ScrapService = {}
@@ -16,6 +18,7 @@ local ScrapService = {}
 type Wallet = { balance: number, cosmetics: { [string]: boolean } }
 
 local wallets: { [Player]: Wallet } = {}
+local carries: { [Player]: number } = {} -- tenths of a Scrap left over from the pass multiplier
 local paid: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- a corpse pays once
 local bossDamage: { [Model]: { [number]: number } } = setmetatable({}, { __mode = "k" }) :: any -- boss -> userId -> damage
 local started = false
@@ -71,6 +74,13 @@ function ScrapService.add(player: Player, amount: number): number
 		publish(player)
 	end
 	return added
+end
+
+-- Scrap earned by playing: the 2x Scrap and VIP multipliers apply here. Refunds use add() so they are never multiplied.
+function ScrapService.earn(player: Player, amount: number): number
+	local whole, carry = GamePassRules.earnScrap(amount, GamePassService.ownedSet(player), carries[player] or 0)
+	carries[player] = carry
+	return ScrapService.add(player, whole)
 end
 
 -- Takes Scrap. Refuses (false) rather than going below 0.
@@ -143,7 +153,7 @@ function ScrapService.awardKill(killer: Player, model: Model): number
 	paid[model] = true
 	local zone = model:GetAttribute("SpawnZone")
 	local amount = ScrapRules.dropFor(id, zone, isElite(model), false)
-	return ScrapService.add(killer, amount)
+	return ScrapService.earn(killer, amount)
 end
 
 -- Boss credit follows damage dealt (WeaponService reports it, same idea as SuperWeaponService.recordDamage).
@@ -172,7 +182,7 @@ function ScrapService.payBoss(model: Model)
 	for userId, amount in shares do
 		local player = Players:GetPlayerByUserId(userId)
 		if player and amount > 0 then
-			ScrapService.add(player, amount)
+			ScrapService.earn(player, amount)
 		end
 	end
 end
@@ -196,6 +206,7 @@ function ScrapService.start()
 		profile.cosmetics = cosmeticList(w)
 	end, function(player)
 		wallets[player] = nil
+		carries[player] = nil
 	end)
 end
 

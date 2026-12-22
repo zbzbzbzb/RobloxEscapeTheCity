@@ -101,5 +101,23 @@ test("fast travel: refusal never needs an unlock and the unlocked list is untouc
 	check(not ok, "locked target") eq(#list, 2)
 end)
 
+do
+	local function run(owned, drops)
+		local total, carry = 0, 0
+		for _, d in drops do
+			local n
+			n, carry = R.earnScrap(d, owned, carry)
+			total += n
+		end
+		return total
+	end
+	local ones = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }
+	local ok = run({}, ones) == 10 and run({ DoubleScrap = true }, ones) == 20 and run({ VIP = true }, ones) == 11
+		and run({ DoubleScrap = true, VIP = true }, ones) == 22
+	if ok then passed += 1 print("PASS earnScrap carries the fraction across small drops") else failed += 1 print("FAIL earnScrap totals") end
+	local n, carry = R.earnScrap(0 / 0, { VIP = true }, 7)
+	if n == 0 and carry == 7 then passed += 1 print("PASS earnScrap ignores junk") else failed += 1 print("FAIL earnScrap junk") end
+end
+
 print(passed .. " passed, " .. failed .. " failed")
 if failed > 0 then error("failures") end

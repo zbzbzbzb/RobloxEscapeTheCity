@@ -2,7 +2,7 @@
 -- The ONLY MarketplaceService.ProcessReceipt handler in the game. Other systems (cosmetics now, M4 later) plug in with
 -- registerProduct(productId, grantFn); there must never be a second ProcessReceipt assignment.
 -- Rules: idempotent on PurchaseId (ids live in profile.purchases and are saved together with the grant); anything that
--- cannot be completed safely (player gone, profile not loaded, no grant, save failed) returns NotProcessedYet so Roblox retries.
+-- cannot be completed safely (player gone, profile not loaded or read-only, no grant, save failed) returns NotProcessedYet so Roblox retries.
 -- The logic is in PurchaseService.new(deps) so it is testable without Roblox; start() wires the real services.
 -- Nothing here has run in Roblox Studio.
 local PurchaseService = {}
@@ -99,7 +99,7 @@ function PurchaseService.start()
 			return Players:GetPlayerByUserId(userId)
 		end,
 		getProfile = function(player)
-			return if SaveService.isLoaded(player) then profiles[player] else nil
+			return if SaveService.canPersist(player) then profiles[player] else nil
 		end,
 		markDirty = SaveService.markDirty,
 		save = SaveService.save,

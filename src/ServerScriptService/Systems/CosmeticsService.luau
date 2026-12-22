@@ -209,6 +209,11 @@ end
 
 -- Robux purchase request. All checks run BEFORE the prompt opens (CosmeticRules.requestPrompt).
 function CosmeticsService.requestRobux(player: Player, itemId: string): (boolean, string)
+	-- Before the load finishes the owned set is empty (an owned item would be sold again), and a read-only or failed
+	-- session cannot save the grant.
+	if not SaveService.canPersist(player) then
+		return false, "your progress is still loading or cannot be saved right now"
+	end
 	return CosmeticRules.requestPrompt(CosmeticsConfig.BY_ID[itemId], ownedSet(player), function(productId)
 		MarketplaceService:PromptProductPurchase(player, productId)
 	end)
