@@ -303,6 +303,24 @@ test("canOperate: keycard, range and already-open checks", function()
 	eq(ok, false)
 end)
 
+test("pushBack target: just past each boundary is locked, push-back lands inside the allowed zone", function()
+	local zones = { "Downtown", "Suburbs", "Industrial", "Wastes", "DeadZone", "Gate" }
+	for n = 1, #Config.GATES do
+		local boundary = ZONE_CONFIGS[n].outerHalfSize
+		local px, pz = boundary + 1, 0
+		local beyond = zones[n + 1] -- zoneAt has no config for the Gate ring
+		eq((Rules.checkZone(Config, beyond, {})), false)
+		local open = {}
+		for i = 1, n - 1 do
+			open[Config.GATES[i].id] = true
+		end
+		eq((Rules.checkZone(Config, beyond, open)), false)
+		local x, z = Rules.pushBack(px, pz, boundary, Config.PUSHBACK_MARGIN)
+		eq(Rules.canEnterZone(Config, zoneAt(x, z), open), true)
+		eq(math.max(math.abs(x), math.abs(z)) <= boundary - Config.PUSHBACK_MARGIN + 1e-6, true)
+	end
+end)
+
 print(("%d passed, %d failed"):format(passed, failed))
 if failed > 0 then
 	error("ZoneGates spec failed")
