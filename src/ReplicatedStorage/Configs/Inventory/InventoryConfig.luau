@@ -24,5 +24,8 @@ return {
 		FocusLens = 3,
 		CoolantCell = 3,
 		PlasmaCore = 3,
+		-- Scrap trader items (Configs/Economy/ScrapConfig)
+		RepairKit = 5,
+		ArmourPlate = 3,
 	} :: { [string]: number },
 } :: any

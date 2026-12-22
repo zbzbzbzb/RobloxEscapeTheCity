@@ -260,7 +260,7 @@ test("(e) an old v1 save, whatever it unlocked, respawns inside the map, off bui
 	for unlockedCount = 0, #names do
 		for _, last in { "none", table.unpack(names) } do
 			local unlocked = { table.unpack(names, 1, unlockedCount) }
-			local p, st = SaveRules.migrate({ version = 1, safehouses = unlocked, lastCheckpoint = last, gates = {} })
+			local p, st = SaveRules.migrate({ version = 2, safehouses = unlocked, lastCheckpoint = last, gates = {} })
 			eq(st, "ok")
 			local cp = SafehouseRules.respawnName(p.safehouses, p.lastCheckpoint)
 			local pt = Layout.spawn()

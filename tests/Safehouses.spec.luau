@@ -64,10 +64,7 @@ test("validate catches a bad radius, bad trader offer and a house outside its zo
 	c.HOUSES[1].radius = -1
 	assert(#Rules.validate(c) > 0)
 	c = copy(Config)
-	c.HOUSES[2].trader.offers[1].give.qty = 0
-	assert(#Rules.validate(c) > 0)
-	c = copy(Config)
-	c.HOUSES[2].trader.offers[1].cost.id = c.HOUSES[2].trader.offers[1].give.id
+	c.HOUSES[2].trader = nil
 	assert(#Rules.validate(c) > 0)
 	c = copy(Config)
 	c.HOUSES[2].x = 100
@@ -249,36 +246,13 @@ test("stash never creates or loses items on deposit then withdraw", function()
 	eq(total, added)
 end)
 
-test("trader: offers exist for 4 houses, DeadZone is stash only; offer items are known inventory ids", function()
-	local withTrader = 0
+test("trader: all 5 houses (DeadZone too) have a named trader; stock is the ScrapConfig catalogue", function()
+	local Scrap = require("../src/ReplicatedStorage/Configs/Economy/ScrapConfig")
 	for _, h in ipairs(Config.HOUSES) do
-		if h.trader then
-			withTrader += 1
-			for _, o in ipairs(h.trader.offers) do
-				assert(Inv.stackMax(o.give.id) >= 1)
-				assert(o.give.qty <= Inv.stackMax(o.give.id), o.give.id .. " exceeds a stack")
-			end
-		end
+		assert(h.trader and h.trader.name ~= "", h.name .. " needs a trader")
+		assert(#Scrap.CATALOGUE[h.name] >= 6, h.name .. " catalogue")
 	end
-	eq(withTrader, 4)
-	eq(Config.HOUSES[5].trader, nil)
-end)
-
-test("trader: offerOf and canTrade refuse bad index, missing cost and a full backpack", function()
-	local h = Config.HOUSES[2]
-	local o = Rules.offerOf(h, 1)
-	assert(o)
-	eq(Rules.offerOf(h, 0), nil)
-	eq(Rules.offerOf(h, 99), nil)
-	eq(Rules.offerOf(h, "1"), nil)
-	eq(Rules.offerOf(Config.HOUSES[5], 1), nil)
-	local ok, why = Rules.canTrade(o, o.cost.qty - 1, true)
-	eq(ok, false)
-	ok, why = Rules.canTrade(o, o.cost.qty, false)
-	eq(why, "backpack full")
-	ok = Rules.canTrade(o, o.cost.qty, true)
-	eq(ok, true)
-	eq((Rules.canTrade(nil, 5, true)), false)
+	eq(#Config.HOUSES, 5)
 end)
 
 test("every safehouse sits inside its own zone for houseAt, and houseByName accepts both names", function()

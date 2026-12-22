@@ -57,21 +57,8 @@ function SafehouseRules.validate(config: any, zoneConfigs: { any }?): { string }
 		elseif c.UNLOCK_RADIUS > h.radius then
 			table.insert(errors, tag .. ": UNLOCK_RADIUS must fit inside the safehouse radius")
 		end
-		if h.trader ~= nil then
-			if type(h.trader.offers) ~= "table" or #h.trader.offers == 0 then
-				table.insert(errors, tag .. ": trader needs offers")
-			else
-				for j, o in h.trader.offers do
-					local okOffer = type(o) == "table" and type(o.give) == "table" and type(o.cost) == "table"
-					if not okOffer or type(o.give.id) ~= "string" or type(o.cost.id) ~= "string" then
-						table.insert(errors, tag .. " offer " .. j .. ": bad give/cost")
-					elseif not (isNum(o.give.qty) and o.give.qty >= 1 and isNum(o.cost.qty) and o.cost.qty >= 1) then
-						table.insert(errors, tag .. " offer " .. j .. ": qty must be >= 1")
-					elseif o.give.id == o.cost.id then
-						table.insert(errors, tag .. " offer " .. j .. ": give and cost are the same item")
-					end
-				end
-			end
+		if type(h.trader) ~= "table" or type(h.trader.name) ~= "string" or h.trader.name == "" then
+			table.insert(errors, tag .. ": every safehouse needs a trader with a name")
 		end
 		if zoneConfigs and isNum(h.x) and isNum(h.z) and isNum(h.radius) then
 			local zc
@@ -332,28 +319,6 @@ function SafehouseRules.stashTake(stash: Stash, slot: any, qty: any, config: any
 		stash[slot :: number] = nil
 	end
 	return id, n
-end
-
--- ===== trader =====
-function SafehouseRules.offerOf(house: any, index: any): any?
-	if type(house) ~= "table" or house.trader == nil or not SafehouseRules.isSlot(index, #house.trader.offers) then
-		return nil
-	end
-	return house.trader.offers[index :: number]
-end
-
--- (ok, reason). `have` = how many of the cost item the player carries.
-function SafehouseRules.canTrade(offer: any, have: number, roomForGive: boolean): (boolean, string?)
-	if type(offer) ~= "table" then
-		return false, "no such offer"
-	end
-	if have < offer.cost.qty then
-		return false, "not enough " .. offer.cost.id
-	end
-	if not roomForGive then
-		return false, "backpack full"
-	end
-	return true, nil
 end
 
 return SafehouseRules

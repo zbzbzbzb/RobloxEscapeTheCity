@@ -64,7 +64,7 @@ return {
 		SubmitGateCode = { burst = 3, perSecond = 1, reach = 20 },
 		StashDeposit = { burst = 6, perSecond = 4 },
 		StashWithdraw = { burst = 6, perSecond = 4 },
-		TraderTrade = { burst = 4, perSecond = 3 },
+		TraderBuy = { burst = 4, perSecond = 3 },
 		RequestSkipTutorial = { burst = 2, perSecond = 1 },
 		TutorialSkip = { burst = 2, perSecond = 1 },
 		TutorialStart = { burst = 2, perSecond = 1 },

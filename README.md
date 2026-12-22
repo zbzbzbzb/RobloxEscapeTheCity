@@ -732,23 +732,34 @@ Each zone boundary has one barrier. A gate is only passable after its puzzle is 
 
 ## Safehouses and checkpoints
 
-One safehouse per zone (Downtown, Suburbs, Industrial, Wastes, DeadZone). A safehouse **is** the existing `Map.Checkpoints/Checkpoint_<Zone>` marker, so there is still only one respawn system (`HealthService`). Safehouses give a respawn point, a monster-free circle, a per-player stash and (4 of 5) a barter trader.
+One safehouse per zone (Downtown, Suburbs, Industrial, Wastes, DeadZone). A safehouse **is** the existing `Map.Checkpoints/Checkpoint_<Zone>` marker, so there is still only one respawn system (`HealthService`). Safehouses give a respawn point, a monster-free circle, a per-player stash and a Scrap trader (all 5).
 
 - **Data:** `Configs/Zones/SafehouseConfig.luau` (5 houses at x = mid-ring, z = 60, radius 40; `UNLOCK_RADIUS` 18, `INTERACT_RANGE` 22, `RATE_SECONDS` 0.4, `STASH_SLOTS` 16, `SPAWN_MARGIN` 6). **Pure rules:** `Shared/SafehouseRules.luau` (`validate`, `blocksSpawn`, `filterSpawnPoints`, `protects`, `pushOut`, `reached`, `unlock`, `respawnName`, `canUse`, stash and trader helpers). **Service:** `Systems/SafehouseService.luau` (started from `Main.server.luau`). **UI:** `UI/SafehouseHud.client.luau`.
 - **Unlock:** a living player within 18 studs of the marker unlocks that house (player attribute `SafehouseUnlocked`, comma list) and `LastCheckpoint` is set to it, also when re-visiting an unlocked one. The old touch handler in `HealthService` was removed, so only one thing sets `LastCheckpoint`.
 - **Respawn:** `HealthService.placeAtRespawn` asks `SafehouseRules.respawnName`: `LastCheckpoint` if it is unlocked, else the most recently unlocked house, else `DowntownSpawn`.
 - **Monsters:** `MonsterSpawnerService` drops candidate points inside radius + margin (`SafehouseRules.filterSpawnPoints`, plus a check in `spawnMonster` that also covers `spawnAt`). `MonsterAiService` treats a player inside a radius as not alive/not visible (`SafehouseRules.protects`), re-checks before every attack, and pushes a monster that ends up inside back to the edge (`pushOut`). There is no physical wall.
-- **Stash / trader:** prompts on `Map.Safehouses/Stash_<Zone>` and `Trader_<Zone>` fire `OpenSafehouse`. Stash is per player, shared by all houses, backpack items only (no weapons), in server memory (not saved). Trader barters ammo/healing items (no currency exists).
-- **Remotes (all 6 in `NAMES`):** `OpenSafehouse`, `SafehouseNotice` (unlock banner), `StashChanged` (server to client); `StashDeposit(backpackSlot, qty)`, `StashWithdraw(stashSlot, qty)`, `TraderTrade(offerIndex)` (client to server). The server checks: character alive, not Downed, inside an unlocked house (radius + `INTERACT_RANGE`), whole-number slot/qty in range, one request per 0.4 s per player, then what the stash/backpack can hold. Refusal messages reuse `SuperWeaponNotice`.
+- **Stash / trader:** prompts on `Map.Safehouses/Stash_<Zone>` and `Trader_<Zone>` fire `OpenSafehouse`. Stash is per player, shared by all houses, backpack items only (no weapons), in server memory (not saved). Every house has a trader that sells fixed items for **Scrap** (see "Scrap and the trader" below). Scrap and owned cosmetics are saved; the stash is not.
+- **Remotes (all 6 in `NAMES`):** `OpenSafehouse`, `SafehouseNotice` (unlock banner), `StashChanged` (server to client); `StashDeposit(backpackSlot, qty)`, `StashWithdraw(stashSlot, qty)`, `TraderBuy(entryIndex)` (client to server); `ScrapChanged(balance)` (server to client). The server checks: character alive, not Downed, inside an unlocked house (radius + `INTERACT_RANGE`), whole-number slot/qty in range, one request per 0.4 s per player, then what the stash/backpack can hold. Refusal messages reuse `SuperWeaponNotice`.
 - **Tests:** `tests/Safehouses.spec.luau` (25 tests); `output/test-run.txt` has all 21 specs on the real Luau VM, 0 failed (the run output has no per-file compile lines, so "every `src` file compiled" is not confirmed). The services and UI were compiled, **not executed**.
-- **Known limits:** unlocks and stash are lost when the player leaves (saving belongs to the DataStore task); the trader is barter-only; there is no pure `trade` function (the server applies trades through `InventoryService`, tests cover `canTrade` only); `SafehouseConfig` is readable by clients; the props are greybox parts.
+- **Scrap and the trader (M1):** all numbers are in `Configs/Economy/ScrapConfig.luau`, all rules in `Shared/ScrapRules.luau`, the wallet in `Systems/ScrapService.luau`. Monsters pay the killer by tier x zone multiplier; the Gate Warden pays split by damage share; loot containers add a ranged amount (`LootService`). The save record has `scrap` (0..`MAX_SCRAP`) and `cosmetics` (known ids only); v1 records migrate to scrap 0. `TraderBuy(entryIndex)` goes through `gate()`, the rate limit and an int 1..50 argument check; the server picks the catalogue entry, takes the price, then grants the item and refunds if delivery fails. Armour plates apply at once; repair kits are plain inventory items (no repair mechanic exists yet). Scrap is never sold for Robux; there are no random rewards or timers.
+- **Known limits:** unlocks and stash are lost when the player leaves (saving belongs to the DataStore task); trades are Scrap-only (`ScrapRules.canBuy/applyBuy`); `SafehouseConfig` is readable by clients; the props are greybox parts.
+
+**[HUMAN] Scrap and trader Studio play-test checklist** (not verifiable on this machine; only the pure rules and save maths run on the Luau VM):
+- [ ] Kill a weak and a tough monster in Downtown, then the same type further out: the Scrap gained rises with tier and with zone.
+- [ ] Open a Crate, Locker, Car and Body: each adds Scrap within its range, and only once per container.
+- [ ] In each of the 5 safehouses (DeadZone "Last Light" too) open the trader: name, quantity and price show before buying, and the list matches `ScrapConfig`.
+- [ ] Buy each kind (ammo, medkit, armour, weapon, repair kit, cosmetic): Scrap drops by exactly the price; with too little Scrap, a full backpack or an owned cosmetic the server refusal text appears and Scrap is unchanged.
+- [ ] Spam the trader prompt: the rate limit refuses extra requests; Scrap never goes below 0.
+- [ ] Leave and rejoin (real DataStore, Studio API access on): Scrap and cosmetics persist; an old save loads with Scrap 0.
+- [ ] Co-op Gate Warden fight: Scrap is split by damage share.
+- [ ] Confirm no Robux prompt, random reward or countdown appears anywhere in the trader.
 
 ### [HUMAN] Studio checklist (none of this has run in Roblox)
-- [ ] Rojo sync, Play: `workspace.Map.Safehouses` has 5 stash chests and 4 traders next to the green markers, not inside walls or floating.
+- [ ] Rojo sync, Play: `workspace.Map.Safehouses` has 5 stash chests and 5 traders next to the green markers, not inside walls or floating.
 - [ ] Walk to each marker: "unlocked" notice, `SafehouseUnlocked` and `LastCheckpoint` attributes update. Die: you respawn at the last unlocked one; a fresh player respawns at DowntownSpawn.
 - [ ] At night stand inside each circle: no monster spawns in it, none walks in, none hits you; step out and they attack again. Check a ranged Spitter and a Wraith blink near the edge.
 - [ ] Stash: open, store a stack, take it back; fill the stash and the backpack, nothing is lost or duplicated. Trade each offer; refused when short of items or the backpack is full.
-- [ ] Exploits: fire `StashDeposit/StashWithdraw/TraderTrade` from far away, from a locked house, while downed, with bad/huge/non-number args and spammed: nothing happens.
+- [ ] Exploits: fire `StashDeposit/StashWithdraw/TraderBuy` from far away, from a locked house, while downed, with bad/huge/non-number args and spammed: nothing happens.
 - [ ] Phone UI: panel fits, rows >= 44 px. Art: real safehouse buildings, lights and a visible boundary.
 
 ## Saving progress
@@ -782,7 +793,7 @@ One key per player, `Player_<UserId>`, in the store `EscapeTheCityProgress`. One
 
 ```lua
 {
-  version = 1,                       -- SaveConfig.SCHEMA_VERSION
+  version = 2,                       -- SaveConfig.SCHEMA_VERSION (v2 adds scrap + cosmetics)
   lock = { jobId = "...", time = 0 },-- nil when released
   safehouses = { "Suburbs", ... },   -- unlocked safehouse zone names
   lastCheckpoint = "DowntownSpawn",
@@ -1069,7 +1080,7 @@ All numbers are in `src/ReplicatedStorage/Configs/PerformanceConfig.luau`. The l
 ### Anti-exploit
 - `Systems/RemoteGuard.luau` is the only file that calls `OnServerEvent`. Every client-to-server remote goes through `RemoteGuard.connect(remote, validators, handler, options)`, which gives a per-player token-bucket rate limit, a validator per argument (extra arguments are refused) and, where the call names a world object, a reach check against the player's character. A player who keeps tripping the limit is muted for 15 s.
 - Reach checks: `RequestFireWeapon` (target model, 650 studs), `ReviveRequest` (target player, 14), `SubmitGateCode` (the keypad, 20). Stash and trader calls check the player stands in an unlocked safehouse (`gate()`), and the handlers keep their own checks as a second layer.
-- The server computes damage (WeaponDamage from the server config and its own ray casts), loot (LootService), prices and trades (safehouse config) and slot contents. The client sends ids, slot numbers and an aim point only. There is no currency in the game yet; when it arrives it must be changed only on the server.
+- The server computes damage (WeaponDamage from the server config and its own ray casts), loot (LootService), prices and trades (safehouse config) and slot contents. The client sends ids, slot numbers and an aim point only. Scrap is the only currency; it changes only on the server (`ScrapService`) and `TraderBuy` re-reads the price from `ScrapConfig`.
 - Check: `grep -rn OnServerEvent src` shows only `RemoteGuard.luau`.
 
 ### Tests

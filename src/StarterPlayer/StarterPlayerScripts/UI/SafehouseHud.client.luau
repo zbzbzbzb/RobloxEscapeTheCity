@@ -27,6 +27,8 @@ layout.Parent = frame
 
 local backpack: { any } = {}
 local lastSnap: any = nil
+local scrap = 0
+local lastNotice = ""
 
 local function clear()
 	for _, c in frame:GetChildren() do
@@ -58,6 +60,20 @@ local function render()
 	row("Safehouse: " .. lastSnap.house .. " (tap to close)", function()
 		gui.Enabled = false
 	end)
+	row(("Scrap: %d"):format(scrap))
+	if lastNotice ~= "" then
+		row(lastNotice) -- the server's reason when a purchase is refused (or the receipt)
+	end
+	if lastSnap.trader ~= "" then
+		row("Trader: " .. lastSnap.trader .. " (fixed prices, paid in Scrap)")
+		for i, o in lastSnap.offers do
+			-- Name, quantity and price are all visible before the tap; the server re-reads the price from config.
+			local label = if o.owned then ("%s - owned"):format(o.label) else ("%s x%d - %d Scrap"):format(o.label, o.qty, o.price)
+			row(label, if o.owned then nil else function()
+				Remotes.TraderBuy:FireServer(i)
+			end)
+		end
+	end
 	row("Stash (tap to take)")
 	for i, e in lastSnap.stash do
 		if e then
@@ -74,14 +90,6 @@ local function render()
 			end)
 		end
 	end
-	if lastSnap.trader ~= "" then
-		row("Trader: " .. lastSnap.trader)
-		for i, o in lastSnap.offers do
-			row(("%d %s for %d %s"):format(o.give.qty, o.give.id, o.cost.qty, o.cost.id), function()
-				Remotes.TraderTrade:FireServer(i)
-			end)
-		end
-	end
 end
 
 Remotes.InventoryChanged.OnClientEvent:Connect(function(s: any)
@@ -92,13 +100,25 @@ Remotes.InventoryChanged.OnClientEvent:Connect(function(s: any)
 end)
 Remotes.OpenSafehouse.OnClientEvent:Connect(function(snap: any)
 	lastSnap = snap
+	scrap = snap.scrap or scrap
+	lastNotice = ""
 	gui.Enabled = true
 	render()
 end)
 Remotes.StashChanged.OnClientEvent:Connect(function(snap: any)
 	lastSnap = snap
+	scrap = snap.scrap or scrap
 	if gui.Enabled then
 		render()
+	end
+end)
+
+Remotes.ScrapChanged.OnClientEvent:Connect(function(balance: any)
+	if type(balance) == "number" then
+		scrap = balance
+		if gui.Enabled then
+			render()
+		end
 	end
 end)
 
@@ -121,6 +141,10 @@ local bannerToken = 0
 Remotes.SafehouseNotice.OnClientEvent:Connect(function(text: any)
 	if type(text) ~= "string" then
 		return
+	end
+	lastNotice = text
+	if gui.Enabled then
+		render()
 	end
 	bannerToken += 1
 	local mine = bannerToken

@@ -45,6 +45,8 @@ end
 local ZoneGateService = require(script.Parent.Systems.ZoneGateService)
 ZoneGateService.start()
 
+local ScrapService = require(script.Parent.Systems.ScrapService)
+ScrapService.start()
 local SafehouseService = require(script.Parent.Systems.SafehouseService)
 SafehouseService.start()
 
