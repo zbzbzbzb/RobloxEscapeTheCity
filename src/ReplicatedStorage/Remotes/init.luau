@@ -43,6 +43,8 @@ local NAMES = {
 	"PartyLeave",
 	"PartyUpdate",
 	"PartyJoin",
+	"PromptGamePassPurchase",
+	"FastTravel",
 }
 
 local container = script

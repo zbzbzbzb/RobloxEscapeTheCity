@@ -1271,3 +1271,31 @@ The Suburbs-Industrial gate uses a 4-digit code (notes in Suburbs), the Industri
 - [ ] Gate barriers line up with the roads (24 wide) and the Gate opening (40 wide); no gaps beside a barrier.
 - [ ] Monsters never appear next to you or inside a safehouse; the map feels full at night and streaming (512) shows no pop-in at the edges.
 - [ ] Warden arena fits in the Dead Zone ring by the Gate; lamps (spacing 60) and buildings don't overlap roads or fixed items.
+
+## Game Passes
+
+Seven one-time passes, configured in `src/ReplicatedStorage/Configs/Monetization/GamePassConfig.luau` (ids are placeholders, `passId = 0`). Pure rules are in `Shared/GamePassRules.luau`, and the server side is in `GamePassService` and `PassPerksService`.
+
+| Pass | Robux | Effect |
+|---|---|---|
+| Bigger backpack | 199-399 | 8 -> 12 inventory slots |
+| 2x Scrap | 299-599 | Scrap multiplier 2 |
+| Garage | 249-499 | Store one vehicle you have found at a safehouse and respawn it once per life |
+| Fast travel | 149-299 | Travel between safehouses you have already unlocked |
+| Bigger stash | 99-249 | Stash 16 -> 24 |
+| VIP | 299-499 | Name tag, VIP safehouse room, +10% Scrap (2x + VIP = 2.2), cosmetic pack |
+| Starter kit | 149-299 | Spawn with Bat + Revolver (Common/Uncommon) |
+
+- Ownership is checked on the server only (`UserOwnsGamePassAsync` in pcall with retries) and cached per player. `PromptGamePassPurchaseFinished` re-checks ownership server-side. The client only asks to open the prompt.
+- No pass gives damage, a higher-tier weapon or a zone skip. `GamePassRules.validate` rejects those, and the spec proves it.
+- Fast travel never writes `SafehouseUnlocked` or gate attributes. The garage allows one respawn per life and only for vehicle kinds the player has found.
+- If a pass lapses, held items are kept. New items just can't go into the extra slots.
+- **Scrap hook:** there is no currency yet, so `scrapMultiplier` and `applyScrap` stay inert until a currency calls them.
+
+### [HUMAN] checklist
+- [ ] Create the 7 Game Passes in Creator Hub.
+- [ ] Paste their ids into `GamePassConfig` (`passId`) and set prices within the ranges.
+- [ ] Test purchases in Studio with test accounts, including a mid-session purchase.
+- [ ] Check the garage prompts and the VIP door's collision group in Studio.
+- [ ] Make the real VIP room and cosmetic pack art, then fill in the cosmetic ids.
+- [ ] Wire `applyScrap` into the currency once Scrap exists.

@@ -72,6 +72,8 @@ return {
 		PartyRespond = { burst = 3, perSecond = 1 },
 		PartyLeave = { burst = 3, perSecond = 1 },
 		PartyJoin = { burst = 2, perSecond = 0.5 },
+		FastTravel = { burst = 1, perSecond = 0.2 },
+		PromptGamePassPurchase = { burst = 2, perSecond = 0.5 },
 	},
 	DEFAULT_REMOTE = { burst = 4, perSecond = 2 },
 	-- A player who trips the rate limit this many times inside ABUSE_WINDOW seconds is ignored for MUTE_SECONDS.
