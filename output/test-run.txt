@@ -1,4 +1,4 @@
-Compiling 131 src files as part of every spec bundle (a syntax error in any fails the spec)
+Compiling 137 src files as part of every spec bundle (a syntax error in any fails the spec)
 === Atmosphere (real Luau) ===
 PASS every sound id in AtmosphereConfig is a well-formed rbxassetid
 PASS validate catches a bad id
@@ -132,6 +132,16 @@ PASS party: leave, leader handover, disband, cooldown
 PASS party: decline
 PASS party: join teammate rules
 19 passed, 0 failed
+=== Cosmetics (real Luau) ===
+PASS super weapon list has 5 entries
+PASS config validation passes
+PASS no super weapon has a skin
+PASS every productId is 0
+PASS Scrap-buyable items are exactly neon skins, bike colours and the ranger outfit at fixed prices
+PASS camo and gold skins and car kits are Robux only
+PASS ScrapConfig cosmetics unchanged (5) and not overlapping the new ids
+PASS nothing is for sale for Scrap itself and no random items
+8 passed, 0 failed
 === DayNightMath (real Luau) ===
 PASS config defaults
 PASS phase boundaries
@@ -378,6 +388,39 @@ PASS reach: a fire at a far target is refused, a revive from across the map is r
 PASS every client-to-server remote has an explicit limit
 PASS fire and gate code have a reach, so world-object handlers get a distance check
 42 passed, 0 failed
+=== Purchase (real Luau) ===
+PASS duplicate PurchaseId grants only once
+PASS different PurchaseIds each grant
+PASS failed save returns NotProcessedYet and nothing stays granted
+PASS failing grant records no purchase
+PASS unknown product returns NotProcessedYet
+PASS player gone / profile not loaded returns NotProcessedYet
+PASS id 0 items never prompt
+PASS owned items never prompt
+PASS unowned item with real id prompts exactly once with that id
+PASS unknown item never prompts
+10 passed, 0 failed
+=== Purchases (real Luau) ===
+PASS real config is valid
+PASS every productId is 0
+PASS no item targets a super weapon
+PASS scrap prices exact
+PASS validate catches super skin
+PASS validate catches duplicate, price range, productId, scrap
+PASS canPrompt
+PASS canEquip
+PASS grant then idempotent on PurchaseId
+PASS save failure -> NotProcessedYet, retry saves without a second grant
+PASS missing player / unloaded profile / unknown product / failing grant -> NotProcessedYet
+PASS registerProduct refuses 0 and duplicates
+PASS purchases survive serialize round trip and sanitize junk
+PASS requestPrompt: id 0 items never call the prompt
+PASS requestPrompt: owned items never call the prompt; unowned real ids do
+PASS every item has a look and a slot; slots match canEquip
+PASS canEquip refuses unowned items
+PASS slot attribute names are valid and one per slot
+PASS equipped ids survive a save round trip; junk dropped
+19 passed, 0 failed
 === Safehouses (real Luau) ===
 PASS config has exactly 5 safehouses in zone order
 PASS validate returns no errors for the real config, with the real zone bounds
@@ -628,4 +671,4 @@ PASS powerStep: all fuses then switch powers; extra fuses are capped; input not 
 PASS canOperate: the bridge stays locked without power, even with the key
 PASS canOperate: keycard, range and already-open checks
 25 passed, 0 failed
-All 131 src files compiled on the real Luau VM
+All 137 src files compiled on the real Luau VM

@@ -19,6 +19,9 @@ MapBuilder.build()
 local SaveService = require(script.Parent.Systems.SaveService)
 SaveService.start()
 
+local PurchaseService = require(script.Parent.Systems.PurchaseService)
+PurchaseService.start()
+
 local ZoneService = require(script.Parent.Systems.ZoneService)
 ZoneService.start()
 
@@ -49,6 +52,9 @@ local ScrapService = require(script.Parent.Systems.ScrapService)
 ScrapService.start()
 local SafehouseService = require(script.Parent.Systems.SafehouseService)
 SafehouseService.start()
+
+local CosmeticsService = require(script.Parent.Systems.CosmeticsService)
+CosmeticsService.start()
 
 local PartyService = require(script.Parent.Systems.PartyService)
 PartyService.start()
